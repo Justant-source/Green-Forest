@@ -854,6 +854,7 @@ public class AdminController {
             @RequestParam String tier,
             @RequestParam(required = false, defaultValue = "1.00") String evMultiplier,
             @RequestParam(required = false, defaultValue = "0") int displayOrder,
+            @RequestParam(required = false) Boolean guaranteed,
             @RequestParam(required = false) MultipartFile image) throws IOException {
         AdminCreatePrizeRequest req = new AdminCreatePrizeRequest();
         req.setName(name);
@@ -863,6 +864,7 @@ public class AdminController {
         req.setTier(com.vgc.entity.GachaPrizeTier.valueOf(tier));
         req.setEvMultiplier(new BigDecimal(evMultiplier));
         req.setDisplayOrder(displayOrder);
+        req.setGuaranteed(guaranteed);
         GachaPrize prize = gachaService.createPrize(req);
         if (image != null && !image.isEmpty()) {
             gachaService.uploadAndSetPrizeImage(prize.getId(), image.getBytes(), image.getOriginalFilename());
@@ -882,6 +884,7 @@ public class AdminController {
             @RequestParam(required = false) String evMultiplier,
             @RequestParam(required = false) Boolean active,
             @RequestParam(required = false) Integer displayOrder,
+            @RequestParam(required = false) Boolean guaranteed,
             @RequestParam(required = false) MultipartFile image) throws IOException {
         AdminUpdatePrizeRequest req = new AdminUpdatePrizeRequest();
         req.setName(name);
@@ -893,6 +896,7 @@ public class AdminController {
         if (evMultiplier != null) req.setEvMultiplier(new BigDecimal(evMultiplier));
         req.setActive(active);
         req.setDisplayOrder(displayOrder);
+        req.setGuaranteed(guaranteed);
         GachaPrize prize = gachaService.updatePrize(id, req);
         if (image != null && !image.isEmpty()) {
             gachaService.uploadAndSetPrizeImage(id, image.getBytes(), image.getOriginalFilename());

@@ -1,6 +1,6 @@
 ---
 title: L3 — 컨트롤러 분류 · HTTP 매핑
-last_updated: 2026-10-21
+last_updated: 2026-10-28
 ---
 
 # backend/30-components/controller-structure

@@ -1,6 +1,6 @@
 ---
 title: L3 — 페이지 · Context · 컴포넌트
-last_updated: 2026-09-10
+last_updated: 2026-10-28
 ---
 
 # frontend/30-components/component-tree
@@ -20,12 +20,12 @@ last_updated: 2026-09-10
 | `/posts/[id]` | `frontend/src/app/posts/[id]/page.tsx` |
 | `/posts/[id]/edit` | `frontend/src/app/posts/[id]/edit/page.tsx` |
 | `/posts/[id]/survey-edit` | `frontend/src/app/posts/[id]/survey-edit/page.tsx` |
-| `/admin` | `frontend/src/app/admin/page.tsx` |
+| `/admin` | `frontend/src/app/admin/page.tsx` (뽑기 탭: 선물 뽑기 묶음 수정·묶음 활성화/비활성화 포함) |
 | `/events` | `frontend/src/app/events/page.tsx` |
 | `/events/[id]` | `frontend/src/app/events/[id]/page.tsx` |
 | `/attendance` | `frontend/src/app/attendance/page.tsx` |
 | `/attendance/me` | `frontend/src/app/attendance/me/page.tsx` |
-| `/gacha` | `frontend/src/app/gacha/page.tsx` |
+| `/gacha` | `frontend/src/app/gacha/page.tsx` (회원 선물 뽑기 보장 상품 섹션 포함) |
 | `/gacha/me` | `frontend/src/app/gacha/me/page.tsx` |
 | `/quests` | `frontend/src/app/quests/page.tsx` |
 | `/garden` | `frontend/src/app/garden/page.tsx` |

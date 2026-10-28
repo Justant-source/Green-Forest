@@ -42,6 +42,13 @@ export default function GachaPage() {
     loadData();
   }, [loadData]);
 
+  // 재고가 순식간에 변할 수 있으므로 모달이 닫혀 있는 동안 10초마다 목록 갱신
+  useEffect(() => {
+    if (selectedPrize || secretPrize) return;
+    const t = setInterval(loadData, 10000);
+    return () => clearInterval(t);
+  }, [loadData, selectedPrize, secretPrize]);
+
   // loadData를 onClose에서만 호출 — 애니메이션 중 카드 확률이 갱신되는 현상 방지
   const handleDraw = async (): Promise<GachaDrawResult> => {
     if (!selectedPrize) throw new Error("No prize selected");
@@ -68,6 +75,9 @@ export default function GachaPage() {
     loadData();
   };
 
+  const guaranteedPrizes = prizes.filter((p) => p.guaranteed === true);
+  const regularPrizes = prizes.filter((p) => p.guaranteed !== true);
+
   return (
     <div className="min-h-screen bg-gray-50 pb-20">
       <div className="max-w-lg mx-auto px-4 pt-6 space-y-4">
@@ -84,17 +94,48 @@ export default function GachaPage() {
         {loading ? (
           <div className="text-center text-gray-400 py-8">불러오는 중...</div>
         ) : (
-          <div className="space-y-3">
-            {prizes.map((p) => (
-              <GachaPrizeCard
-                key={p.id}
-                prize={p}
-                onDraw={() => setSelectedPrize(p)}
-                remainingDraws={quota.remainingToday}
-                isAdmin={isAdmin}
-                onSecretDraw={() => handleOpenSecretDraw(p)}
-              />
-            ))}
+          <div className="space-y-4">
+            {/* 회원 선물 섹션 */}
+            {guaranteedPrizes.length > 0 && (
+              <div className="space-y-2">
+                <h2 className="text-sm font-bold text-green-700 px-1">
+                  🎁 회원 선물 뽑기 (1인 1회 · 100% 당첨)
+                </h2>
+                <div className="space-y-3">
+                  {guaranteedPrizes.map((p) => (
+                    <GachaPrizeCard
+                      key={p.id}
+                      prize={p}
+                      onDraw={() => setSelectedPrize(p)}
+                      remainingDraws={quota.remainingToday}
+                      isAdmin={isAdmin}
+                      onSecretDraw={() => handleOpenSecretDraw(p)}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 일반 뽑기 섹션 */}
+            {regularPrizes.length > 0 && (
+              <div className="space-y-2">
+                {guaranteedPrizes.length > 0 && (
+                  <h2 className="text-sm font-bold text-gray-700 px-1">확률 뽑기</h2>
+                )}
+                <div className="space-y-3">
+                  {regularPrizes.map((p) => (
+                    <GachaPrizeCard
+                      key={p.id}
+                      prize={p}
+                      onDraw={() => setSelectedPrize(p)}
+                      remainingDraws={quota.remainingToday}
+                      isAdmin={isAdmin}
+                      onSecretDraw={() => handleOpenSecretDraw(p)}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

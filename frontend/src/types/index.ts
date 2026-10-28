@@ -536,6 +536,7 @@ export interface GachaPrizeInfo {
   currentProbability: number;
   displayOrder: number;
   active?: boolean;
+  guaranteed?: boolean;
   evMultiplier?: number; // admin only
   probabilityBreakdown?: GachaProbabilityBreakdown;
 }
@@ -628,6 +629,7 @@ export interface AdminCreatePrizeRequest {
   tier: 'COMMON' | 'RARE' | 'EPIC' | 'LEGENDARY';
   evMultiplier?: number;
   displayOrder?: number;
+  guaranteed?: boolean;
 }
 
 export interface AdminDeliveryItem {
@@ -678,6 +680,7 @@ export interface AdminUpdatePrizeRequest {
   evMultiplier?: number;
   active?: boolean;
   displayOrder?: number;
+  guaranteed?: boolean;
   tier?: 'COMMON' | 'RARE' | 'EPIC' | 'LEGENDARY';
 }
 

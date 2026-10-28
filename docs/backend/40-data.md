@@ -1,6 +1,6 @@
 ---
 title: L4 Data — MySQL 스키마 · 마이그레이션
-last_updated: 2026-10-21
+last_updated: 2026-10-28
 ---
 
 # backend/40-data — MySQL 스키마 · 마이그레이션
@@ -133,6 +133,7 @@ erDiagram
 | `backend/db-migrations/birth_month_day_and_registration.sql` |
 | `backend/db-migrations/prod_2026_08_05_birth_and_photo_exhibition.sql` |
 | `backend/db-migrations/set_quest_has_status.sql` |
+| `backend/db-migrations/prod_2026_10_28_gacha_guaranteed.sql` |
 
 prod 반영은 운영자가 이 SQL(또는 `SHOW CREATE TABLE` 복사본)을 **직접** 실행한다.
 

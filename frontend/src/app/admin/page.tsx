@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -832,7 +832,7 @@ export default function AdminPage() {
             remainingStock: String(p.remainingStock),
             tier: p.tier,
             evMultiplier: String(p.evMultiplier ?? 1),
-            active: true,
+            active: p.active !== false,
           });
           setEditPrizeImageFile(null);
           setEditPrizeImagePreview(p.imageUrl ?? null);
@@ -856,6 +856,166 @@ export default function AdminPage() {
             );
           } catch {
             alert("순서 변경 실패");
+            setPrizes([...(await adminListAllPrizes())].sort((a, b) => a.displayOrder - b.displayOrder));
+          }
+        };
+
+        const renderPrizeCard = (p: GachaPrizeInfo, idx: number, inBundle: boolean) => (
+<div key={p.id} className={`border-2 rounded-xl ${TIER_BORDER[p.tier]} ${p.active === false ? "bg-gray-100 opacity-60" : TIER_BG[p.tier]}`}>
+                    {/* 헤더 행 */}
+                    <div className="flex items-center gap-2 px-4 py-3">
+                      {/* 순서 버튼 */}
+                      {!inBundle && (                      <div className="flex flex-col gap-0.5">
+                        <button onClick={() => handleMoveOrder(idx, -1)} disabled={idx === 0 || prizes[idx - 1]?.guaranteed === true} className="w-6 h-5 flex items-center justify-center text-gray-400 hover:text-gray-700 disabled:opacity-20 text-xs leading-none">▲</button>
+                        <button onClick={() => handleMoveOrder(idx, 1)} disabled={idx === prizes.length - 1 || prizes[idx + 1]?.guaranteed === true} className="w-6 h-5 flex items-center justify-center text-gray-400 hover:text-gray-700 disabled:opacity-20 text-xs leading-none">▼</button>
+                      </div>)}
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${TIER_BADGE[p.tier]}`}>{p.tierLabel}</span>
+                          <span className="font-medium text-sm">{p.name}</span>
+                          {!p.remainingStock && <span className="text-xs text-red-400 font-medium">품절</span>}
+                        </div>
+                        <div className="text-xs text-gray-500 mt-0.5">
+                          {p.guaranteed ? `재고 ${p.remainingStock}개 | 100% 당첨 · 1인 1회 | 💧30` : `${p.cashValue.toLocaleString()}원 | 재고 ${p.remainingStock}개 | 확률 ${(p.currentProbability * 100).toFixed(2)}%`}
+                        </div>
+                      </div>
+
+                      <div className="flex gap-2 shrink-0">
+                        <button
+                          onClick={() => editingPrizeId === p.id ? setEditingPrizeId(null) : openEdit(p)}
+                          className="text-xs px-3 py-1.5 bg-forest-500 text-white rounded-lg hover:bg-forest-600 font-medium"
+                        >
+                          {editingPrizeId === p.id ? "닫기" : "수정"}
+                        </button>
+                        {p.active === false ? (
+                          <button
+                            onClick={async () => {
+                              try {
+                                await adminUpdatePrize(p.id, { active: true });
+                                setPrizes([...(await adminListAllPrizes())].sort((a, b) => a.displayOrder - b.displayOrder));
+                              } catch { alert("활성화 실패"); }
+                            }}
+                            className="text-xs px-3 py-1.5 border border-green-400 text-green-600 rounded-lg hover:bg-green-50 font-medium"
+                          >
+                            활성화
+                          </button>
+                        ) : (
+                          <button
+                            onClick={async () => {
+                              if (!confirm(`"${p.name}"을 비활성화하시겠습니까?`)) return;
+                              try {
+                                await adminDeactivatePrize(p.id);
+                                setPrizes([...(await adminListAllPrizes())].sort((a, b) => a.displayOrder - b.displayOrder));
+                              } catch { alert("비활성화 실패"); }
+                            }}
+                            className="text-xs px-3 py-1.5 border border-red-300 text-red-500 rounded-lg hover:bg-red-50 font-medium"
+                          >
+                            비활성화
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* 수정 폼 (펼침) */}
+                    {editingPrizeId === p.id && editPrizeForm && (
+                      <div className="border-t border-gray-200 px-4 py-4 space-y-3 bg-white rounded-b-xl">
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className="text-xs text-gray-500 mb-1 block">상품명</label>
+                            <input type="text" value={editPrizeForm.name} onChange={(e) => setEditPrizeForm({ ...editPrizeForm, name: e.target.value })} className={inputCls} />
+                          </div>
+                          <div>
+                            <label className="text-xs text-gray-500 mb-1 block">등급</label>
+                            <select value={editPrizeForm.tier} onChange={(e) => setEditPrizeForm({ ...editPrizeForm, tier: e.target.value as "COMMON" | "RARE" | "EPIC" | "LEGENDARY" })} className={inputCls}>
+                              <option value="COMMON">일반</option>
+                              <option value="RARE">레어</option>
+                              <option value="EPIC">에픽</option>
+                              <option value="LEGENDARY">레전더리</option>
+                            </select>
+                          </div>
+                        </div>
+                        <div>
+                          <label className="text-xs text-gray-500 mb-1 block">설명</label>
+                          <input type="text" value={editPrizeForm.description} onChange={(e) => setEditPrizeForm({ ...editPrizeForm, description: e.target.value })} placeholder="(선택)" className={inputCls} />
+                        </div>
+                        <div>
+                          <label className="text-xs text-gray-500 mb-1 block">이미지</label>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0] ?? null;
+                              setEditPrizeImageFile(file);
+                              if (file) {
+                                const reader = new FileReader();
+                                reader.onload = (ev) => setEditPrizeImagePreview(ev.target?.result as string);
+                                reader.readAsDataURL(file);
+                              }
+                            }}
+                            className="w-full text-xs text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-forest-50 file:text-forest-600 hover:file:bg-forest-100"
+                          />
+                          {editPrizeImagePreview && (
+                            <img src={editPrizeImagePreview} alt="미리보기" className="mt-2 w-16 h-16 object-cover rounded-lg border border-gray-200" />
+                          )}
+                        </div>
+                        <div className="grid grid-cols-3 gap-3">
+                          <div>
+                            <label className="text-xs text-gray-500 mb-1 block">현금가치 (원)</label>
+                            <input type="number" value={editPrizeForm.cashValue} onChange={(e) => setEditPrizeForm({ ...editPrizeForm, cashValue: e.target.value })} className={inputCls} />
+                          </div>
+                          <div>
+                            <label className="text-xs text-gray-500 mb-1 block">남은 재고</label>
+                            <input type="number" value={editPrizeForm.remainingStock} onChange={(e) => setEditPrizeForm({ ...editPrizeForm, remainingStock: e.target.value })} className={inputCls} />
+                          </div>
+                          <div>
+                            <label className="text-xs text-gray-500 mb-1 block">EV 배율</label>
+                            <input type="number" step="0.01" value={editPrizeForm.evMultiplier} onChange={(e) => setEditPrizeForm({ ...editPrizeForm, evMultiplier: e.target.value })} className={inputCls} />
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <input type="checkbox" id={`active-${p.id}`} checked={editPrizeForm.active} onChange={(e) => setEditPrizeForm({ ...editPrizeForm, active: e.target.checked })} className="w-4 h-4" />
+                          <label htmlFor={`active-${p.id}`} className="text-sm text-gray-700">활성화</label>
+                        </div>
+                        <div className="flex gap-2 pt-1">
+                          <button
+                            onClick={async () => {
+                              try {
+                                await adminUpdatePrize(p.id, {
+                                  name: editPrizeForm.name,
+                                  description: editPrizeForm.description || undefined,
+                                  cashValue: Number(editPrizeForm.cashValue),
+                                  remainingStock: Number(editPrizeForm.remainingStock),
+                                  tier: editPrizeForm.tier,
+                                  evMultiplier: Number(editPrizeForm.evMultiplier),
+                                  active: editPrizeForm.active,
+                                }, editPrizeImageFile ?? undefined);
+                                setPrizes([...(await adminListAllPrizes())].sort((a, b) => a.displayOrder - b.displayOrder));
+                                setEditingPrizeId(null);
+                                setEditPrizeImageFile(null);
+                                setEditPrizeImagePreview(null);
+                              } catch { alert("수정 실패"); }
+                            }}
+                            className="px-4 py-2 bg-forest-500 text-white rounded-lg text-sm font-medium hover:bg-forest-600"
+                          >
+                            저장
+                          </button>
+                          <button onClick={() => setEditingPrizeId(null)} className="px-4 py-2 border border-gray-300 text-gray-600 rounded-lg text-sm font-medium hover:bg-gray-50">취소</button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+        );
+
+        const guaranteedPrizes = prizes.filter((p) => p.guaranteed);
+        const bundleActiveCount = guaranteedPrizes.filter((p) => p.active !== false).length;
+        const setBundleActive = async (active: boolean) => {
+          if (!confirm(`선물 뽑기 묶음 ${guaranteedPrizes.length}개를 ${active ? "활성화" : "비활성화"}하시겠습니까?`)) return;
+          try {
+            await Promise.all(guaranteedPrizes.map((g) => adminUpdatePrize(g.id, { active })));
+            setPrizes([...(await adminListAllPrizes())].sort((a, b) => a.displayOrder - b.displayOrder));
+          } catch {
+            alert(active ? "묶음 활성화 실패" : "묶음 비활성화 실패");
             setPrizes([...(await adminListAllPrizes())].sort((a, b) => a.displayOrder - b.displayOrder));
           }
         };
@@ -1000,151 +1160,38 @@ export default function AdminPage() {
             <div>
               <h3 className="font-semibold text-sm mb-3">상품 목록</h3>
               <div className="space-y-2 max-w-2xl">
-                {prizes.map((p, idx) => (
-                  <div key={p.id} className={`border-2 rounded-xl ${TIER_BORDER[p.tier]} ${p.active === false ? "bg-gray-100 opacity-60" : TIER_BG[p.tier]}`}>
-                    {/* 헤더 행 */}
-                    <div className="flex items-center gap-2 px-4 py-3">
-                      {/* 순서 버튼 */}
-                      <div className="flex flex-col gap-0.5">
-                        <button onClick={() => handleMoveOrder(idx, -1)} disabled={idx === 0} className="w-6 h-5 flex items-center justify-center text-gray-400 hover:text-gray-700 disabled:opacity-20 text-xs leading-none">▲</button>
-                        <button onClick={() => handleMoveOrder(idx, 1)} disabled={idx === prizes.length - 1} className="w-6 h-5 flex items-center justify-center text-gray-400 hover:text-gray-700 disabled:opacity-20 text-xs leading-none">▼</button>
-                      </div>
-
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${TIER_BADGE[p.tier]}`}>{p.tierLabel}</span>
-                          <span className="font-medium text-sm">{p.name}</span>
-                          {!p.remainingStock && <span className="text-xs text-red-400 font-medium">품절</span>}
-                        </div>
-                        <div className="text-xs text-gray-500 mt-0.5">
-                          {p.cashValue.toLocaleString()}원 | 재고 {p.remainingStock}개 | 확률 {(p.currentProbability * 100).toFixed(2)}%
-                        </div>
-                      </div>
-
-                      <div className="flex gap-2 shrink-0">
+                {guaranteedPrizes.length > 0 && (
+                  <div className="border-2 border-green-300 bg-green-50/60 rounded-2xl p-3 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2 px-1">
+                      <span className="font-bold text-sm text-green-800">🎁 선물 뽑기 묶음 ({guaranteedPrizes.length}개)</span>
+                      <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${bundleActiveCount === guaranteedPrizes.length ? "bg-green-200 text-green-800" : bundleActiveCount === 0 ? "bg-gray-300 text-gray-700" : "bg-yellow-200 text-yellow-800"}`}>
+                        {bundleActiveCount === guaranteedPrizes.length ? "전체 활성" : bundleActiveCount === 0 ? "전체 비활성" : `일부 활성 (${bundleActiveCount}/${guaranteedPrizes.length})`}
+                      </span>
+                      <span className="text-xs text-gray-500">총 남은 재고 {guaranteedPrizes.reduce((n, g) => n + g.remainingStock, 0)}개 · 💧30 · 100% 당첨 · 1인 1회</span>
+                      <div className="ml-auto flex gap-2">
                         <button
-                          onClick={() => editingPrizeId === p.id ? setEditingPrizeId(null) : openEdit(p)}
-                          className="text-xs px-3 py-1.5 bg-forest-500 text-white rounded-lg hover:bg-forest-600 font-medium"
+                          onClick={() => setBundleActive(true)}
+                          disabled={bundleActiveCount === guaranteedPrizes.length}
+                          className="text-xs px-3 py-1.5 border border-green-400 text-green-600 rounded-lg hover:bg-green-50 font-medium disabled:opacity-40"
                         >
-                          {editingPrizeId === p.id ? "닫기" : "수정"}
+                          묶음 활성화
                         </button>
-                        {p.active === false ? (
-                          <button
-                            onClick={async () => {
-                              try {
-                                await adminUpdatePrize(p.id, { active: true });
-                                setPrizes([...(await adminListAllPrizes())].sort((a, b) => a.displayOrder - b.displayOrder));
-                              } catch { alert("활성화 실패"); }
-                            }}
-                            className="text-xs px-3 py-1.5 border border-green-400 text-green-600 rounded-lg hover:bg-green-50 font-medium"
-                          >
-                            활성화
-                          </button>
-                        ) : (
-                          <button
-                            onClick={async () => {
-                              if (!confirm(`"${p.name}"을 비활성화하시겠습니까?`)) return;
-                              try {
-                                await adminDeactivatePrize(p.id);
-                                setPrizes([...(await adminListAllPrizes())].sort((a, b) => a.displayOrder - b.displayOrder));
-                              } catch { alert("비활성화 실패"); }
-                            }}
-                            className="text-xs px-3 py-1.5 border border-red-300 text-red-500 rounded-lg hover:bg-red-50 font-medium"
-                          >
-                            비활성화
-                          </button>
-                        )}
+                        <button
+                          onClick={() => setBundleActive(false)}
+                          disabled={bundleActiveCount === 0}
+                          className="text-xs px-3 py-1.5 border border-red-300 text-red-500 rounded-lg hover:bg-red-50 font-medium disabled:opacity-40"
+                        >
+                          묶음 비활성화
+                        </button>
                       </div>
                     </div>
-
-                    {/* 수정 폼 (펼침) */}
-                    {editingPrizeId === p.id && editPrizeForm && (
-                      <div className="border-t border-gray-200 px-4 py-4 space-y-3 bg-white rounded-b-xl">
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <label className="text-xs text-gray-500 mb-1 block">상품명</label>
-                            <input type="text" value={editPrizeForm.name} onChange={(e) => setEditPrizeForm({ ...editPrizeForm, name: e.target.value })} className={inputCls} />
-                          </div>
-                          <div>
-                            <label className="text-xs text-gray-500 mb-1 block">등급</label>
-                            <select value={editPrizeForm.tier} onChange={(e) => setEditPrizeForm({ ...editPrizeForm, tier: e.target.value as "COMMON" | "RARE" | "EPIC" | "LEGENDARY" })} className={inputCls}>
-                              <option value="COMMON">일반</option>
-                              <option value="RARE">레어</option>
-                              <option value="EPIC">에픽</option>
-                              <option value="LEGENDARY">레전더리</option>
-                            </select>
-                          </div>
-                        </div>
-                        <div>
-                          <label className="text-xs text-gray-500 mb-1 block">설명</label>
-                          <input type="text" value={editPrizeForm.description} onChange={(e) => setEditPrizeForm({ ...editPrizeForm, description: e.target.value })} placeholder="(선택)" className={inputCls} />
-                        </div>
-                        <div>
-                          <label className="text-xs text-gray-500 mb-1 block">이미지</label>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0] ?? null;
-                              setEditPrizeImageFile(file);
-                              if (file) {
-                                const reader = new FileReader();
-                                reader.onload = (ev) => setEditPrizeImagePreview(ev.target?.result as string);
-                                reader.readAsDataURL(file);
-                              }
-                            }}
-                            className="w-full text-xs text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-forest-50 file:text-forest-600 hover:file:bg-forest-100"
-                          />
-                          {editPrizeImagePreview && (
-                            <img src={editPrizeImagePreview} alt="미리보기" className="mt-2 w-16 h-16 object-cover rounded-lg border border-gray-200" />
-                          )}
-                        </div>
-                        <div className="grid grid-cols-3 gap-3">
-                          <div>
-                            <label className="text-xs text-gray-500 mb-1 block">현금가치 (원)</label>
-                            <input type="number" value={editPrizeForm.cashValue} onChange={(e) => setEditPrizeForm({ ...editPrizeForm, cashValue: e.target.value })} className={inputCls} />
-                          </div>
-                          <div>
-                            <label className="text-xs text-gray-500 mb-1 block">남은 재고</label>
-                            <input type="number" value={editPrizeForm.remainingStock} onChange={(e) => setEditPrizeForm({ ...editPrizeForm, remainingStock: e.target.value })} className={inputCls} />
-                          </div>
-                          <div>
-                            <label className="text-xs text-gray-500 mb-1 block">EV 배율</label>
-                            <input type="number" step="0.01" value={editPrizeForm.evMultiplier} onChange={(e) => setEditPrizeForm({ ...editPrizeForm, evMultiplier: e.target.value })} className={inputCls} />
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <input type="checkbox" id={`active-${p.id}`} checked={editPrizeForm.active} onChange={(e) => setEditPrizeForm({ ...editPrizeForm, active: e.target.checked })} className="w-4 h-4" />
-                          <label htmlFor={`active-${p.id}`} className="text-sm text-gray-700">활성화</label>
-                        </div>
-                        <div className="flex gap-2 pt-1">
-                          <button
-                            onClick={async () => {
-                              try {
-                                await adminUpdatePrize(p.id, {
-                                  name: editPrizeForm.name,
-                                  description: editPrizeForm.description || undefined,
-                                  cashValue: Number(editPrizeForm.cashValue),
-                                  remainingStock: Number(editPrizeForm.remainingStock),
-                                  tier: editPrizeForm.tier,
-                                  evMultiplier: Number(editPrizeForm.evMultiplier),
-                                  active: editPrizeForm.active,
-                                }, editPrizeImageFile ?? undefined);
-                                setPrizes([...(await adminListAllPrizes())].sort((a, b) => a.displayOrder - b.displayOrder));
-                                setEditingPrizeId(null);
-                                setEditPrizeImageFile(null);
-                                setEditPrizeImagePreview(null);
-                              } catch { alert("수정 실패"); }
-                            }}
-                            className="px-4 py-2 bg-forest-500 text-white rounded-lg text-sm font-medium hover:bg-forest-600"
-                          >
-                            저장
-                          </button>
-                          <button onClick={() => setEditingPrizeId(null)} className="px-4 py-2 border border-gray-300 text-gray-600 rounded-lg text-sm font-medium hover:bg-gray-50">취소</button>
-                        </div>
-                      </div>
-                    )}
+                    {guaranteedPrizes.map((p) => (
+                      <React.Fragment key={p.id}>{renderPrizeCard(p, prizes.indexOf(p), true)}</React.Fragment>
+                    ))}
                   </div>
+                )}
+                {prizes.filter((p) => !p.guaranteed).map((p) => (
+                  <React.Fragment key={p.id}>{renderPrizeCard(p, prizes.indexOf(p), false)}</React.Fragment>
                 ))}
               </div>
             </div>

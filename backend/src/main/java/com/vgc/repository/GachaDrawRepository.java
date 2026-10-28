@@ -67,4 +67,12 @@ public interface GachaDrawRepository extends JpaRepository<GachaDraw, Long> {
                            @Param("from") LocalDateTime from,
                            @Param("to") LocalDateTime to,
                            @Param("prizeId") Long prizeId);
+
+    @Query("SELECT CASE WHEN COUNT(d) > 0 THEN true ELSE false END FROM GachaDraw d WHERE d.user.id = :userId AND d.prize.guaranteed = true")
+    boolean existsByUserIdAndPrizeGuaranteedTrue(@Param("userId") Long userId);
+
+    @Query("SELECT COUNT(d) FROM GachaDraw d WHERE d.user.id = :userId AND d.createdAt >= :from AND d.createdAt < :to AND d.prize.guaranteed = false")
+    long countByUserIdAndCreatedAtBetweenAndPrizeGuaranteedFalse(@Param("userId") Long userId,
+                                                                  @Param("from") LocalDateTime from,
+                                                                  @Param("to") LocalDateTime to);
 }

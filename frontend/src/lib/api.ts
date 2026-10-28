@@ -936,6 +936,7 @@ export async function adminCreatePrize(body: AdminCreatePrizeRequest, imageFile?
   fd.append("tier", body.tier);
   if (body.evMultiplier != null) fd.append("evMultiplier", String(body.evMultiplier));
   if (body.displayOrder != null) fd.append("displayOrder", String(body.displayOrder));
+  if (body.guaranteed != null) fd.append("guaranteed", String(body.guaranteed));
   if (imageFile) fd.append("image", imageFile);
   const res = await fetch(`${BASE_URL}/admin/gacha/prizes`, {
     method: "POST",
@@ -958,6 +959,7 @@ export async function adminUpdatePrize(id: number, body: AdminUpdatePrizeRequest
   if (body.evMultiplier != null) fd.append("evMultiplier", String(body.evMultiplier));
   if (body.active != null) fd.append("active", String(body.active));
   if (body.displayOrder != null) fd.append("displayOrder", String(body.displayOrder));
+  if (body.guaranteed != null) fd.append("guaranteed", String(body.guaranteed));
   if (imageFile) fd.append("image", imageFile);
   const res = await fetch(`${BASE_URL}/admin/gacha/prizes/${id}`, {
     method: "PUT",

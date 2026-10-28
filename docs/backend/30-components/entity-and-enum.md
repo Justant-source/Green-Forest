@@ -1,6 +1,6 @@
 ---
 title: L3 — 엔티티 · enum · 관계
-last_updated: 2026-09-10
+last_updated: 2026-10-28
 ---
 
 # backend/30-components/entity-and-enum

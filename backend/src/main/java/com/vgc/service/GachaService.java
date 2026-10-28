@@ -93,28 +93,115 @@ public class GachaService {
 
     @Transactional
     public Map<String, Object> draw(Long userId, Long prizeId) {
-        // 비관적 락으로 prize, user 조회
+        // 비관적 락으로 prize 조회
         GachaPrize prize = prizeRepository.findForUpdateById(prizeId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "상품을 찾을 수 없습니다"));
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "사용자를 찾을 수 없습니다"));
 
-        // 검증
+        // 검증 (활성 여부, 재고)
         if (!prize.isActive()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "비활성 상품입니다");
         }
         if (prize.getRemainingStock() <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "재고가 없습니다");
         }
+
+        ZonedDateTime kstNow = ZonedDateTime.now(KST);
+        LocalDateTime todayStart = kstNow.toLocalDate().atStartOfDay();
+        LocalDateTime todayEnd = todayStart.plusDays(1);
+
+        // 보장 상품 처리 (별도 로직)
+        if (prize.isGuaranteed()) {
+            // 유저를 비관적 락으로 조회 (동시성 방지)
+            User user = userRepository.findForUpdateById(userId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "사용자를 찾을 수 없습니다"));
+
+            // 이미 보장 상품을 뽑았는지 확인
+            if (drawRepository.existsByUserIdAndPrizeGuaranteedTrue(userId)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "이미 선물 뽑기에 참여하셨습니다");
+            }
+
+            if (user.getTotalDrops() < DRAW_COST) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "물방울이 부족합니다 (30 필요)");
+            }
+
+            // 재고 차감
+            prize.setRemainingStock(prize.getRemainingStock() - 1);
+            prizeRepository.save(prize);
+
+            // 기록 저장 (winner=true, 물방울 30 차감)
+            GachaDraw draw = new GachaDraw();
+            draw.setUser(user);
+            draw.setPrize(prize);
+            draw.setPrizeName(prize.getName());
+            draw.setPrizeCashValue(prize.getCashValue());
+            draw.setDropsSpent(DRAW_COST);
+            draw.setWinProbability(BigDecimal.ONE.setScale(5, RoundingMode.HALF_UP));
+            draw.setRngValue(BigDecimal.ZERO.setScale(5, RoundingMode.HALF_UP));
+            draw.setWinner(true);
+            draw.setDeliveryStatus(GachaDeliveryStatus.PENDING);
+            GachaDraw saved = drawRepository.save(draw);
+            dropService.deductForGacha(user, DRAW_COST, prize.getName(), saved.getId(), true);
+
+            activityLogService.logGachaDraw(userId, user.getNickname(), prize.getName(), true, saved.getId());
+
+            // 당첨 알림
+            try {
+                notificationService.createNotification(user, NotificationType.DROP_AWARD,
+                        "🎊 뽑기 당첨!",
+                        "[" + prize.getName() + "] 당첨되었습니다! 관리자에게 문의하세요.",
+                        null, null);
+            } catch (Exception ignored) {}
+
+            // Outbox publish (plantGrowth 제외)
+            Map<String, Object> gachaPayload = new LinkedHashMap<>();
+            gachaPayload.put("drawId", saved.getId());
+            gachaPayload.put("userId", user.getId());
+            gachaPayload.put("userNickname", user.getNickname());
+            gachaPayload.put("prizeId", prize.getId());
+            gachaPayload.put("prizeName", prize.getName());
+            gachaPayload.put("prizeCashValue", prize.getCashValue());
+            gachaPayload.put("prizeTier", prize.getTier().name());
+            gachaPayload.put("evMultiplier", prize.getEvMultiplier());
+            gachaPayload.put("winProbability", BigDecimal.ONE.setScale(5, RoundingMode.HALF_UP));
+            gachaPayload.put("rngValue", BigDecimal.ZERO.setScale(5, RoundingMode.HALF_UP));
+            gachaPayload.put("dropsSpent", DRAW_COST);
+            gachaPayload.put("remainingStock", prize.getRemainingStock());
+            gachaPayload.put("drawnAt", saved.getCreatedAt() != null
+                    ? saved.getCreatedAt().toString()
+                    : LocalDateTime.now(KST).toString());
+            gachaPayload.put("guaranteed", true);
+            outboundEventService.publish("GACHA_WIN", gachaPayload);
+
+            // 일반 뽑기만 카운트해서 remainingDrawsToday 계산
+            long regularDrawsToday = drawRepository.countByUserIdAndCreatedAtBetweenAndPrizeGuaranteedFalse(userId, todayStart, todayEnd);
+            boolean isAdmin = "ADMIN".equals(user.getRole());
+            int effectiveDailyLimit = isAdmin ? ADMIN_DAILY_DRAW_LIMIT : DAILY_DRAW_LIMIT;
+            long remainingToday = Math.max(0, effectiveDailyLimit - regularDrawsToday);
+
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("drawId", saved.getId());
+            result.put("isWinner", true);
+            result.put("probability", BigDecimal.ONE.setScale(5, RoundingMode.HALF_UP));
+            result.put("rngValue", BigDecimal.ZERO.setScale(5, RoundingMode.HALF_UP));
+            result.put("prizeName", prize.getName());
+            result.put("prizeImageUrl", prize.getImageUrl());
+            result.put("prizeCashValue", prize.getCashValue());
+            result.put("remainingDrawsToday", remainingToday);
+            // No breakdown for guaranteed
+            return result;
+        }
+
+        // 일반 뽑기 처리
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "사용자를 찾을 수 없습니다"));
+
+        // 검증
         if (user.getTotalDrops() < DRAW_COST) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "물방울이 부족합니다 (30 필요)");
         }
 
-        // 오늘 뽑기 횟수 체크 (ADMIN은 제한 없음)
-        ZonedDateTime kstNow = ZonedDateTime.now(KST);
-        LocalDateTime todayStart = kstNow.toLocalDate().atStartOfDay();
-        LocalDateTime todayEnd = todayStart.plusDays(1);
-        long todayCount = drawRepository.countByUserIdAndCreatedAtBetween(userId, todayStart, todayEnd);
+        // 오늘 일반 뽑기 횟수 체크 (보장 제외)
+        long todayCount = drawRepository.countByUserIdAndCreatedAtBetweenAndPrizeGuaranteedFalse(userId, todayStart, todayEnd);
         boolean isAdmin = "ADMIN".equals(user.getRole());
         int effectiveDailyLimit = isAdmin ? ADMIN_DAILY_DRAW_LIMIT : DAILY_DRAW_LIMIT;
         if (todayCount >= effectiveDailyLimit) {
@@ -280,14 +367,19 @@ public class GachaService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listAvailablePrizes() {
-        return prizeRepository.findByActiveTrueAndRemainingStockGreaterThanOrderByDisplayOrderAscIdAsc(0)
+        return prizeRepository.findListablePrizes()
                 .stream().map(this::toPrizeResponse).collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listAvailablePrizesForUser(Long userId) {
-        return prizeRepository.findByActiveTrueAndRemainingStockGreaterThanOrderByDisplayOrderAscIdAsc(0)
-                .stream().map(p -> toPrizeResponseForUser(p, userId)).collect(Collectors.toList());
+        // If user already has a guaranteed draw, filter out all guaranteed prizes
+        boolean userHasGuaranteed = drawRepository.existsByUserIdAndPrizeGuaranteedTrue(userId);
+        return prizeRepository.findListablePrizes()
+                .stream()
+                .filter(p -> !(p.isGuaranteed() && userHasGuaranteed))
+                .map(p -> toPrizeResponseForUser(p, userId))
+                .collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
@@ -317,7 +409,8 @@ public class GachaService {
         ZonedDateTime kstNow = ZonedDateTime.now(KST);
         LocalDateTime todayStart = kstNow.toLocalDate().atStartOfDay();
         LocalDateTime todayEnd = todayStart.plusDays(1);
-        long usedToday = drawRepository.countByUserIdAndCreatedAtBetween(userId, todayStart, todayEnd);
+        // 일반 뽑기만 카운트 (보장 제외)
+        long usedToday = drawRepository.countByUserIdAndCreatedAtBetweenAndPrizeGuaranteedFalse(userId, todayStart, todayEnd);
         boolean isAdmin = "ADMIN".equals(user.getRole());
         int effectiveDailyLimit = isAdmin ? ADMIN_DAILY_DRAW_LIMIT : DAILY_DRAW_LIMIT;
         long remaining = Math.max(0, effectiveDailyLimit - usedToday);
@@ -326,7 +419,9 @@ public class GachaService {
 
     @Transactional
     public GachaPrize createPrize(AdminCreatePrizeRequest req) {
-        validateEv(req.getEvMultiplier());
+        if (!isGuaranteed(req.getGuaranteed())) {
+            validateEv(req.getEvMultiplier());
+        }
         GachaPrize prize = new GachaPrize();
         prize.setName(req.getName());
         prize.setDescription(req.getDescription());
@@ -337,6 +432,10 @@ public class GachaService {
         prize.setTier(req.getTier());
         prize.setEvMultiplier(req.getEvMultiplier() != null ? req.getEvMultiplier() : req.getTier().getDefaultEvMultiplier());
         prize.setDisplayOrder(req.getDisplayOrder());
+        prize.setGuaranteed(isGuaranteed(req.getGuaranteed()));
+        if (!prize.isGuaranteed() && prize.getCashValue() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "일반 상품은 현금가치가 1원 이상이어야 합니다");
+        }
         return prizeRepository.save(prize);
     }
 
@@ -357,6 +456,10 @@ public class GachaService {
         if (req.getActive() != null) prize.setActive(req.getActive());
         if (req.getDisplayOrder() != null) prize.setDisplayOrder(req.getDisplayOrder());
         if (req.getTier() != null) prize.setTier(req.getTier());
+        if (req.getGuaranteed() != null) prize.setGuaranteed(req.getGuaranteed());
+        if (!prize.isGuaranteed() && prize.getCashValue() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "일반 상품은 현금가치가 1원 이상이어야 합니다");
+        }
         return prizeRepository.save(prize);
     }
 
@@ -375,6 +478,7 @@ public class GachaService {
                     Map<String, Object> m = toPrizeResponse(p);
                     m.put("active", p.isActive());
                     m.put("evMultiplier", p.getEvMultiplier());
+                    m.put("guaranteed", p.isGuaranteed());
                     return m;
                 })
                 .collect(Collectors.toList());
@@ -411,11 +515,11 @@ public class GachaService {
 
     @Transactional(readOnly = true)
     public GachaStatsDto getStats(Long userId) {
-        // 오늘 뽑기 횟수
+        // 오늘 일반 뽑기 횟수 (보장 제외)
         ZonedDateTime kstNow = ZonedDateTime.now(KST);
         LocalDateTime todayStart = kstNow.toLocalDate().atStartOfDay();
         LocalDateTime todayEnd = todayStart.plusDays(1);
-        long todayCount = drawRepository.countByUserIdAndCreatedAtBetween(userId, todayStart, todayEnd);
+        long todayCount = drawRepository.countByUserIdAndCreatedAtBetweenAndPrizeGuaranteedFalse(userId, todayStart, todayEnd);
         User statUser = userRepository.findById(userId).orElseThrow();
         boolean isAdmin = "ADMIN".equals(statUser.getRole());
         int effectiveDailyLimit = isAdmin ? ADMIN_DAILY_DRAW_LIMIT : DAILY_DRAW_LIMIT;
@@ -435,8 +539,7 @@ public class GachaService {
 
             // 각 상품의 기대값: (cash_value * ev) * (ev / total_weight)
             for (GachaPrize p : activePrizes) {
-                BigDecimal baseProb = new BigDecimal(DRAW_COST).multiply(DROP_CASH_VALUE)
-                        .divide(new BigDecimal(p.getCashValue()), 5, RoundingMode.HALF_UP);
+                BigDecimal baseProb = baseWinRate(p.getCashValue());
                 BigDecimal finalProb = baseProb.multiply(p.getEvMultiplier()).min(BigDecimal.ONE);
                 // 기대 보상 = cashValue * 승률
                 BigDecimal prizeValue = new BigDecimal(p.getCashValue()).multiply(finalProb);
@@ -503,8 +606,7 @@ public class GachaService {
         validateEv(simulatedEv);
         GachaPrize prize = prizeRepository.findById(prizeId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "상품 없음"));
-        BigDecimal baseProb = new BigDecimal(DRAW_COST).multiply(DROP_CASH_VALUE)
-                .divide(new BigDecimal(prize.getCashValue()), 5, RoundingMode.HALF_UP);
+        BigDecimal baseProb = baseWinRate(prize.getCashValue());
         BigDecimal simProb = baseProb.multiply(simulatedEv).min(BigDecimal.ONE).setScale(5, RoundingMode.HALF_UP);
         long expectedDraws = simProb.compareTo(BigDecimal.ZERO) == 0 ? 0 :
                 BigDecimal.ONE.divide(simProb, 0, RoundingMode.CEILING).longValue();
@@ -531,10 +633,18 @@ public class GachaService {
         }
     }
 
+    // 현금가치 0 이하(선물 상품 등)는 0으로 나누지 않고 100%로 취급
+    private BigDecimal baseWinRate(int cashValue) {
+        if (cashValue <= 0) return BigDecimal.ONE.setScale(5, RoundingMode.HALF_UP);
+        return new BigDecimal(DRAW_COST).multiply(DROP_CASH_VALUE)
+                .divide(new BigDecimal(cashValue), 5, RoundingMode.HALF_UP);
+    }
+
+    private boolean isGuaranteed(Boolean guaranteed) {
+        return guaranteed != null && guaranteed;
+    }
+
     private Map<String, Object> toPrizeResponse(GachaPrize p) {
-        BigDecimal baseProb = new BigDecimal(DRAW_COST).multiply(DROP_CASH_VALUE)
-                .divide(new BigDecimal(p.getCashValue()), 5, RoundingMode.HALF_UP);
-        BigDecimal finalProb = baseProb.multiply(p.getEvMultiplier()).min(BigDecimal.ONE).setScale(5, RoundingMode.HALF_UP);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", p.getId());
         m.put("name", p.getName());
@@ -544,15 +654,19 @@ public class GachaService {
         m.put("remainingStock", p.getRemainingStock());
         m.put("tier", p.getTier().name());
         m.put("tierLabel", p.getTier().getLabel());
-        m.put("currentProbability", finalProb);
+        m.put("guaranteed", p.isGuaranteed());
+        if (p.isGuaranteed()) {
+            m.put("currentProbability", BigDecimal.ONE.setScale(5, RoundingMode.HALF_UP));
+        } else {
+            BigDecimal baseProb = baseWinRate(p.getCashValue());
+            BigDecimal finalProb = baseProb.multiply(p.getEvMultiplier()).min(BigDecimal.ONE).setScale(5, RoundingMode.HALF_UP);
+            m.put("currentProbability", finalProb);
+        }
         m.put("displayOrder", p.getDisplayOrder());
         return m;
     }
 
     private Map<String, Object> toPrizeResponseForUser(GachaPrize p, Long userId) {
-        int stackCount = pityStackRepository.findByPrizeId(p.getId())
-                .map(GachaPityStack::getStackCount).orElse(0);
-        ProbabilityBreakdown breakdown = computeProbabilityBreakdown(userId, p, stackCount);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", p.getId());
         m.put("name", p.getName());
@@ -562,17 +676,26 @@ public class GachaService {
         m.put("remainingStock", p.getRemainingStock());
         m.put("tier", p.getTier().name());
         m.put("tierLabel", p.getTier().getLabel());
-        m.put("currentProbability", breakdown.total);
-        m.put("displayOrder", p.getDisplayOrder());
-        m.put("probabilityBreakdown", breakdownToMap(breakdown));
+        m.put("guaranteed", p.isGuaranteed());
+        if (p.isGuaranteed()) {
+            m.put("currentProbability", BigDecimal.ONE.setScale(5, RoundingMode.HALF_UP));
+            m.put("displayOrder", p.getDisplayOrder());
+            // No probabilityBreakdown for guaranteed prizes
+        } else {
+            int stackCount = pityStackRepository.findByPrizeId(p.getId())
+                    .map(GachaPityStack::getStackCount).orElse(0);
+            ProbabilityBreakdown breakdown = computeProbabilityBreakdown(userId, p, stackCount);
+            m.put("currentProbability", breakdown.total);
+            m.put("displayOrder", p.getDisplayOrder());
+            m.put("probabilityBreakdown", breakdownToMap(breakdown));
+        }
         return m;
     }
 
     // 확률 분해 계산 (draw()와 목록 표시 양쪽에서 동일 로직 사용)
     private ProbabilityBreakdown computeProbabilityBreakdown(Long userId, GachaPrize prize, int stackCount) {
         // 기본 확률 (기존 공식 그대로)
-        BigDecimal base = new BigDecimal(DRAW_COST).multiply(DROP_CASH_VALUE)
-                .divide(new BigDecimal(prize.getCashValue()), 5, RoundingMode.HALF_UP)
+        BigDecimal base = baseWinRate(prize.getCashValue())
                 .multiply(prize.getEvMultiplier().min(MAX_EV_MULTIPLIER))
                 .min(BigDecimal.ONE)
                 .setScale(5, RoundingMode.HALF_UP);

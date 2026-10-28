@@ -81,6 +81,12 @@ export default function GachaDrawModal({ prize, onConfirm, onClose }: Props) {
       try {
         if (e?.status === 400) msg = (await e.json())?.message ?? msg;
       } catch {}
+      if (msg.includes("재고")) {
+        // 다른 사용자가 먼저 가져가 재고가 소진된 경우: 팝업 후 닫고 목록 갱신(품절 disable)
+        window.alert("재고가 없습니다");
+        onClose();
+        return;
+      }
       setError(msg);
       setPhase("confirm");
       return;
@@ -246,10 +252,16 @@ export default function GachaDrawModal({ prize, onConfirm, onClose }: Props) {
                 style={{ background: "rgba(255,215,0,0.08)", border: "1px solid rgba(255,215,0,0.2)" }}
               >
                 <p className="font-bold text-white text-lg">{prize.name}</p>
-                <p className="text-yellow-400 text-sm mt-1">💧 30 물방울 차감</p>
-                <p className="text-yellow-500/80 text-xs mt-1">
-                  현재 당첨 확률: <strong>{(prize.currentProbability * 100).toFixed(2)}%</strong>
-                </p>
+                {prize.guaranteed ? (
+                  <><p className="text-yellow-400 text-sm mt-1">💧 30 물방울 차감</p><p className="text-green-300 text-xs mt-1">회원 100% 당첨 (1인 1회)</p><p className="text-white/80 text-xs mt-1">남은 재고: <strong>{prize.remainingStock}개</strong></p></>
+                ) : (
+                  <>
+                    <p className="text-yellow-400 text-sm mt-1">💧 30 물방울 차감</p>
+                    <p className="text-yellow-500/80 text-xs mt-1">
+                      현재 당첨 확률: <strong>{(prize.currentProbability * 100).toFixed(2)}%</strong>
+                    </p>
+                  </>
+                )}
               </div>
 
               {error && (
@@ -467,12 +479,22 @@ export default function GachaDrawModal({ prize, onConfirm, onClose }: Props) {
               </div>
 
               {/* 확률 정보 */}
-              <div
-                className="relative z-10 text-xs mb-6 px-4 py-2 rounded-full"
-                style={{ background: "rgba(0,0,0,0.4)", color: "rgba(255,215,0,0.7)" }}
-              >
-                확률 {(result.probability * 100).toFixed(2)}%에서 기적의 당첨!
-              </div>
+              {!prize.guaranteed && (
+                <div
+                  className="relative z-10 text-xs mb-6 px-4 py-2 rounded-full"
+                  style={{ background: "rgba(0,0,0,0.4)", color: "rgba(255,215,0,0.7)" }}
+                >
+                  확률 {(result.probability * 100).toFixed(2)}%에서 기적의 당첨!
+                </div>
+              )}
+              {prize.guaranteed && (
+                <div
+                  className="relative z-10 text-xs mb-6 px-4 py-2 rounded-full"
+                  style={{ background: "rgba(34,197,94,0.2)", color: "rgba(74,222,128,0.8)" }}
+                >
+                  🎁 회원 선물 당첨!
+                </div>
+              )}
 
               <button
                 onClick={onClose}
@@ -534,9 +556,11 @@ export default function GachaDrawModal({ prize, onConfirm, onClose }: Props) {
                 </div>
               )}
 
-              <div className="text-gray-600 text-xs mb-7">
-                오늘 남은 뽑기: <strong className="text-gray-500">{result.remainingDrawsToday}회</strong>
-              </div>
+              {!prize.guaranteed && (
+                <div className="text-gray-600 text-xs mb-7">
+                  오늘 남은 뽑기: <strong className="text-gray-500">{result.remainingDrawsToday}회</strong>
+                </div>
+              )}
 
               <button
                 onClick={onClose}

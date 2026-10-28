@@ -15,6 +15,7 @@ public class AdminUpdatePrizeRequest {
     private Boolean active;
     private Integer displayOrder;
     private GachaPrizeTier tier;
+    private Boolean guaranteed;
 
     public String getName() {
         return name;
@@ -94,5 +95,13 @@ public class AdminUpdatePrizeRequest {
 
     public void setTier(GachaPrizeTier tier) {
         this.tier = tier;
+    }
+
+    public Boolean getGuaranteed() {
+        return guaranteed;
+    }
+
+    public void setGuaranteed(Boolean guaranteed) {
+        this.guaranteed = guaranteed;
     }
 }

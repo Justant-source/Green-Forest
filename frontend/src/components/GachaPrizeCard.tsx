@@ -36,7 +36,10 @@ export default function GachaPrizeCard({
   const [showBreakdown, setShowBreakdown] = useState(false);
 
   const probPercent = (prize.currentProbability * 100).toFixed(2);
-  const canDraw = !disabled && remainingDraws > 0 && prize.remainingStock > 0;
+  const isGuaranteed = prize.guaranteed === true;
+  const canDraw = isGuaranteed
+    ? !disabled && prize.remainingStock > 0
+    : !disabled && remainingDraws > 0 && prize.remainingStock > 0;
   const bd = prize.probabilityBreakdown;
   const hasBonus = bd && (bd.pityStacks > 0 || bd.factors.length > 0);
 
@@ -46,11 +49,17 @@ export default function GachaPrizeCard({
     >
       <div className="flex items-start justify-between mb-2">
         <div>
-          <span
-            className={`text-xs px-2 py-0.5 rounded-full font-semibold ${TIER_BADGE[prize.tier]}`}
-          >
-            {prize.tierLabel}
-          </span>
+          {isGuaranteed ? (
+            <span className="text-xs px-2 py-0.5 rounded-full font-semibold bg-green-200 text-green-800">
+              🎁 회원 선물
+            </span>
+          ) : (
+            <span
+              className={`text-xs px-2 py-0.5 rounded-full font-semibold ${TIER_BADGE[prize.tier]}`}
+            >
+              {prize.tierLabel}
+            </span>
+          )}
           <h3 className="font-bold text-gray-800 mt-1">{prize.name}</h3>
         </div>
         {prize.imageUrl && (
@@ -66,59 +75,74 @@ export default function GachaPrizeCard({
         <p className="text-sm text-gray-500 mb-2">{prize.description}</p>
       )}
 
-      <div className="flex justify-between text-xs text-gray-500 mb-2">
-        <span>현금가치: {prize.cashValue.toLocaleString()}원</span>
-        <span>재고: {prize.remainingStock}개</span>
-      </div>
-
-      <div className="flex items-center justify-between mb-3">
-        <span className="text-sm font-semibold text-gray-800">
-          당첨확률: {probPercent}%
-          {hasBonus && bd && (
-            <span className="ml-1 text-xs font-normal text-green-600">
-              (+{((bd.pityBonus + bd.activityBonus) * 100).toFixed(2)}%p 보너스)
-            </span>
-          )}
-        </span>
-        {bd && (
-          <button
-            onClick={() => setShowBreakdown(!showBreakdown)}
-            className="text-xs text-blue-500 underline underline-offset-2"
-          >
-            {showBreakdown ? "접기" : "상세"}
-          </button>
-        )}
-      </div>
-
-      {showBreakdown && bd && (
-        <div className="bg-white/70 rounded-lg px-3 py-2 mb-3 text-xs border border-gray-200 space-y-1">
-          <div className="flex justify-between text-gray-600">
-            <span>기본 확률</span>
-            <span>{(bd.base * 100).toFixed(2)}%</span>
+      {!isGuaranteed && (
+        <>
+          <div className="flex justify-between text-xs text-gray-500 mb-2">
+            <span>현금가치: {prize.cashValue.toLocaleString()}원</span>
+            <span>재고: {prize.remainingStock}개</span>
           </div>
-          {bd.pityStacks > 0 && (
-            <div className="flex justify-between text-orange-600">
-              <span>미당첨 스택 ({bd.pityStacks}회)</span>
-              <span>+{(bd.pityBonus * 100).toFixed(2)}%p</span>
+
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-sm font-semibold text-gray-800">
+              당첨확률: {probPercent}%
+              {hasBonus && bd && (
+                <span className="ml-1 text-xs font-normal text-green-600">
+                  (+{((bd.pityBonus + bd.activityBonus) * 100).toFixed(2)}%p 보너스)
+                </span>
+              )}
+            </span>
+            {bd && (
+              <button
+                onClick={() => setShowBreakdown(!showBreakdown)}
+                className="text-xs text-blue-500 underline underline-offset-2"
+              >
+                {showBreakdown ? "접기" : "상세"}
+              </button>
+            )}
+          </div>
+
+          {showBreakdown && bd && (
+            <div className="bg-white/70 rounded-lg px-3 py-2 mb-3 text-xs border border-gray-200 space-y-1">
+              <div className="flex justify-between text-gray-600">
+                <span>기본 확률</span>
+                <span>{(bd.base * 100).toFixed(2)}%</span>
+              </div>
+              {bd.pityStacks > 0 && (
+                <div className="flex justify-between text-orange-600">
+                  <span>미당첨 스택 ({bd.pityStacks}회)</span>
+                  <span>+{(bd.pityBonus * 100).toFixed(2)}%p</span>
+                </div>
+              )}
+              {bd.factors.length > 0 && (
+                <>
+                  <div className="border-t border-gray-200 pt-1 text-purple-700 font-semibold">
+                    개인 활동 보너스
+                  </div>
+                  {bd.factors.map((f, i) => (
+                    <div key={i} className="flex justify-between text-purple-600 pl-2">
+                      <span>{f.label}</span>
+                      <span>+{(f.bonus * 100).toFixed(2)}%p</span>
+                    </div>
+                  ))}
+                </>
+              )}
+              <div className="flex justify-between font-bold text-gray-800 border-t border-gray-200 pt-1">
+                <span>최종 확률</span>
+                <span>{(bd.total * 100).toFixed(2)}%</span>
+              </div>
             </div>
           )}
-          {bd.factors.length > 0 && (
-            <>
-              <div className="border-t border-gray-200 pt-1 text-purple-700 font-semibold">
-                개인 활동 보너스
-              </div>
-              {bd.factors.map((f, i) => (
-                <div key={i} className="flex justify-between text-purple-600 pl-2">
-                  <span>{f.label}</span>
-                  <span>+{(f.bonus * 100).toFixed(2)}%p</span>
-                </div>
-              ))}
-            </>
-          )}
-          <div className="flex justify-between font-bold text-gray-800 border-t border-gray-200 pt-1">
-            <span>최종 확률</span>
-            <span>{(bd.total * 100).toFixed(2)}%</span>
-          </div>
+        </>
+      )}
+
+      {isGuaranteed && (
+        <div className="flex items-center justify-between text-xs text-gray-600 mb-3 px-3 py-2 bg-green-50 rounded-lg border border-green-200">
+          <span className="font-semibold text-green-800">100% 당첨 · 1인 1회</span>
+          <span
+            className={`font-bold ${prize.remainingStock > 0 ? "text-gray-800" : "text-red-500"}`}
+          >
+            {prize.remainingStock > 0 ? `남은 재고 ${prize.remainingStock}개` : "품절"}
+          </span>
         </div>
       )}
 
@@ -129,16 +153,22 @@ export default function GachaPrizeCard({
           className={`flex-1 py-2 rounded-lg font-semibold text-sm transition-colors
             ${
               canDraw
-                ? "bg-green-500 hover:bg-green-600 text-white"
+                ? isGuaranteed
+                  ? "bg-green-500 hover:bg-green-600 text-white"
+                  : "bg-green-500 hover:bg-green-600 text-white"
                 : "bg-gray-200 text-gray-400 cursor-not-allowed"
             }
           `}
         >
-          {prize.remainingStock === 0
-            ? "품절"
-            : remainingDraws === 0
-              ? "오늘 제한 초과"
-              : "💧 30 뽑기"}
+          {isGuaranteed
+            ? prize.remainingStock === 0
+              ? "품절"
+              : "💧 30 뽑기 (1회)"
+            : prize.remainingStock === 0
+              ? "품절"
+              : remainingDraws === 0
+                ? "오늘 제한 초과"
+                : "💧 30 뽑기"}
         </button>
         {isAdmin && prize.remainingStock > 0 && (
           <button

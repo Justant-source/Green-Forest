@@ -44,6 +44,9 @@ public class GachaPrize {
     @Column(name = "display_order", nullable = false)
     private int displayOrder = 0;
 
+    @Column(name = "is_guaranteed", nullable = false)
+    private boolean guaranteed = false;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
@@ -83,6 +86,8 @@ public class GachaPrize {
     public void setActive(boolean active) { this.active = active; }
     public int getDisplayOrder() { return displayOrder; }
     public void setDisplayOrder(int displayOrder) { this.displayOrder = displayOrder; }
+    public boolean isGuaranteed() { return guaranteed; }
+    public void setGuaranteed(boolean guaranteed) { this.guaranteed = guaranteed; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
 }

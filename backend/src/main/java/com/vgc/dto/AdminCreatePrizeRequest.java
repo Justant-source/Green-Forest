@@ -12,6 +12,7 @@ public class AdminCreatePrizeRequest {
     private GachaPrizeTier tier;
     private BigDecimal evMultiplier;
     private int displayOrder;
+    private Boolean guaranteed;
 
     public String getName() {
         return name;
@@ -75,5 +76,13 @@ public class AdminCreatePrizeRequest {
 
     public void setDisplayOrder(int displayOrder) {
         this.displayOrder = displayOrder;
+    }
+
+    public Boolean getGuaranteed() {
+        return guaranteed;
+    }
+
+    public void setGuaranteed(Boolean guaranteed) {
+        this.guaranteed = guaranteed;
     }
 }
