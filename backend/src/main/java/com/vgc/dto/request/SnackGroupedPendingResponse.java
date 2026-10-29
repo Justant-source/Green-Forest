@@ -37,6 +37,7 @@ public class SnackGroupedPendingResponse {
         private Long id;
         private Long userId;
         private String nickname;
+        private String userName;
         private int quantity;
         private String createdAt;
 
@@ -46,6 +47,8 @@ public class SnackGroupedPendingResponse {
         public void setUserId(Long userId) { this.userId = userId; }
         public String getNickname() { return nickname; }
         public void setNickname(String nickname) { this.nickname = nickname; }
+        public String getUserName() { return userName; }
+        public void setUserName(String userName) { this.userName = userName; }
         public int getQuantity() { return quantity; }
         public void setQuantity(int quantity) { this.quantity = quantity; }
         public String getCreatedAt() { return createdAt; }

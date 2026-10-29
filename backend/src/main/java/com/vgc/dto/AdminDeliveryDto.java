@@ -7,6 +7,7 @@ import java.time.LocalDateTime;
 public class AdminDeliveryDto {
     private Long id;
     private String userNickname;
+    private String userName;
     private String prizeName;
     private int prizeCashValue;
     private String deliveryStatus;
@@ -19,6 +20,7 @@ public class AdminDeliveryDto {
         AdminDeliveryDto dto = new AdminDeliveryDto();
         dto.id = d.getId();
         dto.userNickname = d.getUser() != null ? d.getUser().getNickname() : null;
+        dto.userName = d.getUser() != null ? d.getUser().getName() : null;
         dto.prizeName = d.getPrizeName();
         dto.prizeCashValue = d.getPrizeCashValue();
         dto.deliveryStatus = d.getDeliveryStatus().name();
@@ -31,6 +33,7 @@ public class AdminDeliveryDto {
 
     public Long getId() { return id; }
     public String getUserNickname() { return userNickname; }
+    public String getUserName() { return userName; }
     public String getPrizeName() { return prizeName; }
     public int getPrizeCashValue() { return prizeCashValue; }
     public String getDeliveryStatus() { return deliveryStatus; }

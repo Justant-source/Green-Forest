@@ -1,6 +1,6 @@
 ---
 title: L3 — 페이지 · Context · 컴포넌트
-last_updated: 2026-10-28
+last_updated: 2026-10-29
 ---
 
 # frontend/30-components/component-tree
@@ -20,7 +20,7 @@ last_updated: 2026-10-28
 | `/posts/[id]` | `frontend/src/app/posts/[id]/page.tsx` |
 | `/posts/[id]/edit` | `frontend/src/app/posts/[id]/edit/page.tsx` |
 | `/posts/[id]/survey-edit` | `frontend/src/app/posts/[id]/survey-edit/page.tsx` |
-| `/admin` | `frontend/src/app/admin/page.tsx` (뽑기 탭: 선물 뽑기 묶음 수정·묶음 활성화/비활성화 포함) |
+| `/admin` | `frontend/src/app/admin/page.tsx` (뽑기 탭: 선물 뽑기 묶음 수정·묶음 활성화/비활성화 포함; 사용자 표기는 `lib/displayName.ts` 닉네임(실명)) |
 | `/events` | `frontend/src/app/events/page.tsx` |
 | `/events/[id]` | `frontend/src/app/events/[id]/page.tsx` |
 | `/attendance` | `frontend/src/app/attendance/page.tsx` |

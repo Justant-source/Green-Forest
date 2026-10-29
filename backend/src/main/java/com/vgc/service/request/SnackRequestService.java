@@ -272,6 +272,7 @@ public class SnackRequestService {
             line.setId(request.getId());
             line.setUserId(request.getUser() != null ? request.getUser().getId() : null);
             line.setNickname(request.getUser() != null ? request.getUser().getNickname() : null);
+            line.setUserName(request.getUser() != null ? request.getUser().getName() : null);
             line.setQuantity(request.getQuantity());
             line.setCreatedAt(iso(request.getCreatedAt()));
             group.getLines().add(line);
@@ -347,6 +348,7 @@ public class SnackRequestService {
         User user = request.getUser();
         response.setUserId(user != null ? user.getId() : null);
         response.setNickname(user != null ? user.getNickname() : null);
+        response.setUserName(user != null ? user.getName() : null);
         return response;
     }
 

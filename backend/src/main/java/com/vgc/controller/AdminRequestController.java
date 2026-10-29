@@ -257,6 +257,7 @@ public class AdminRequestController {
         response.setRejectedAt(iso(request.getRejectedAt()));
         response.setUserId(user != null ? user.getId() : null);
         response.setNickname(user != null ? user.getNickname() : null);
+        response.setUserName(user != null ? user.getName() : null);
         return response;
     }
 

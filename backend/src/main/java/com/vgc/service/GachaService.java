@@ -578,6 +578,7 @@ public class GachaService {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", d.getId());
             m.put("userNickname", d.getUser().getNickname());
+            m.put("userName", d.getUser().getName());
             m.put("prizeName", d.getPrizeName());
             m.put("prizeCashValue", d.getPrizeCashValue());
             m.put("dropsSpent", d.getDropsSpent());

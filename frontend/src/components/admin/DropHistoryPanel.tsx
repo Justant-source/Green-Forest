@@ -1,5 +1,6 @@
 "use client";
 
+import { nickWithName } from "@/lib/displayName";
 import { useEffect, useState, useCallback } from "react";
 import { getToken } from "@/lib/auth";
 import { formatKstDateTime } from "@/lib/datetime";
@@ -94,7 +95,7 @@ export default function DropHistoryPanel() {
 
   const handleRevoke = async (tx: Tx) => {
     const desc = tx.amount >= 0 ? `지급된 +${tx.amount}` : `차감된 ${tx.amount}`;
-    if (!confirm(`${tx.userNickname}님의 '${tx.reasonLabel}' (${desc} 💧) 거래를 회수하시겠습니까?`)) return;
+    if (!confirm(`${nickWithName(tx.userNickname, tx.userName)}님의 '${tx.reasonLabel}' (${desc} 💧) 거래를 회수하시겠습니까?`)) return;
     try {
       await fetchJson(`${BASE_URL}/admin/drop-transactions/${tx.id}/revoke`, { method: "POST" });
       fetchPage(activeKey, page);
@@ -181,7 +182,7 @@ export default function DropHistoryPanel() {
                 <li key={tx.id} className="px-3 py-2.5 flex items-center gap-2 text-sm">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-medium text-gray-900 truncate">{tx.userNickname}</span>
+                      <span className="font-medium text-gray-900 truncate">{nickWithName(tx.userNickname, tx.userName)}</span>
                       <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">
                         {tx.reasonLabel || tx.reasonType}
                       </span>

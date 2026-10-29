@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { nickWithName } from "@/lib/displayName";
 import {
   adminGetCatalogSyncStatus,
   adminGetGroupedSnackRequests,
@@ -285,7 +286,7 @@ export default function RequestAdminPanel() {
                     <tbody>
                       {g.lines.map((line) => (
                         <tr key={line.id} className="border-b border-gray-50">
-                          <td className="py-2 pr-2">{line.nickname}</td>
+                          <td className="py-2 pr-2">{nickWithName(line.nickname, line.userName)}</td>
                           <td className="py-2 pr-2 text-xs text-gray-500 whitespace-nowrap">
                             {formatKstDateTime(line.createdAt)}
                           </td>
@@ -343,7 +344,7 @@ export default function RequestAdminPanel() {
                     <td className="py-2 pr-2 whitespace-nowrap">
                       {row.status === "PURCHASED" ? "구매 완료" : "거절"}
                     </td>
-                    <td className="py-2 pr-2">{row.nickname}</td>
+                    <td className="py-2 pr-2">{nickWithName(row.nickname, row.userName)}</td>
                     <td className="py-2 pr-2">{row.name}</td>
                     <td className="py-2 pr-2 text-xs text-gray-500">
                       {row.status === "REJECTED"
@@ -392,7 +393,7 @@ export default function RequestAdminPanel() {
                     <td className="py-2 pr-2 whitespace-nowrap text-xs text-gray-500">
                       {formatKstDateTime(row.createdAt)}
                     </td>
-                    <td className="py-2 pr-2">{row.nickname}</td>
+                    <td className="py-2 pr-2">{nickWithName(row.nickname, row.userName)}</td>
                     <td className="py-2 pr-2">{row.title}</td>
                     <td className="py-2 pr-2">{row.quantity}</td>
                     <td className="py-2 pr-2 text-gray-500">{row.memo || "—"}</td>
@@ -447,7 +448,7 @@ export default function RequestAdminPanel() {
                     <td className="py-2 pr-2 whitespace-nowrap">
                       {row.status === "PURCHASED" ? "구매 완료" : "거절"}
                     </td>
-                    <td className="py-2 pr-2">{row.nickname}</td>
+                    <td className="py-2 pr-2">{nickWithName(row.nickname, row.userName)}</td>
                     <td className="py-2 pr-2">{row.title}</td>
                     <td className="py-2 pr-2">{row.quantity}</td>
                     <td className="py-2 text-xs text-gray-500">

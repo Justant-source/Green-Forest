@@ -1,5 +1,6 @@
 "use client";
 
+import { nickWithName } from "@/lib/displayName";
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
@@ -305,8 +306,8 @@ export default function AdminPage() {
                 {upcomingBirthdays.map((b) => (
                   <div key={b.userId} className="flex items-center gap-3 border-l-4 border-orange-400 bg-orange-50 rounded-r-lg px-4 py-3">
                     <div className="flex-1 min-w-0">
-                      <span className="font-medium text-sm text-gray-800">{b.name}</span>
-                      <span className="ml-2 text-xs text-gray-500">@{b.nickname}</span>
+                      <span className="font-medium text-sm text-gray-800">{b.nickname}</span>
+                      <span className="ml-2 text-xs text-gray-500">{nickWithName(b.nickname, b.name)}</span>
                       <span className="ml-2 text-xs text-orange-600 font-medium">
                         {b.daysUntil === 0 ? "🎉 오늘!" : `D-${b.daysUntil}`}
                       </span>
@@ -497,7 +498,7 @@ export default function AdminPage() {
               className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-forest-500"
             >
               <option value="">유저 선택</option>
-              {users.map((u) => <option key={u.id} value={u.id}>{u.nickname} | {u.name} | {u.email}</option>)}
+              {users.map((u) => <option key={u.id} value={u.id}>{nickWithName(u.nickname, u.name)} | {u.email}</option>)}
             </select>
             <input
               type="number"
@@ -681,8 +682,8 @@ export default function AdminPage() {
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-semibold text-sm text-gray-800">{d.userName}</span>
-                          <span className="text-gray-400 text-xs">({d.userNickname} / {d.userEmail})</span>
+                          <span className="font-semibold text-sm text-gray-800">{nickWithName(d.userNickname, d.userName)}</span>
+                          <span className="text-gray-400 text-xs">({d.userEmail})</span>
                           <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${d.deliveryStatus === "PENDING" ? "bg-orange-100 text-orange-700" : "bg-green-100 text-green-700"}`}>
                             {d.deliveryStatus === "PENDING" ? "미수령" : "수령완료"}
                           </span>
@@ -1056,7 +1057,7 @@ export default function AdminPage() {
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-semibold text-sm text-gray-800">{d.userNickname}</span>
+                            <span className="font-semibold text-sm text-gray-800">{nickWithName(d.userNickname, d.userName)}</span>
                             <span className="text-gray-400 text-xs">→</span>
                             <span className="text-sm text-gray-700">{d.prizeName}</span>
                             <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${d.deliveryStatus === "PENDING" ? "bg-orange-100 text-orange-700" : "bg-green-100 text-green-700"}`}>
@@ -1288,7 +1289,7 @@ export default function AdminPage() {
                         {drawHistory.items.map((d) => (
                           <tr key={d.id} className={`border-t border-gray-100 ${d.isWinner ? "bg-yellow-50" : ""}`}>
                             <td className="px-2 py-1.5 text-gray-500 whitespace-nowrap">{formatKstDateTime(d.createdAt)}</td>
-                            <td className="px-2 py-1.5 font-medium">{d.userNickname}</td>
+                            <td className="px-2 py-1.5 font-medium">{nickWithName(d.userNickname, d.userName)}</td>
                             <td className="px-2 py-1.5 text-gray-700">{d.prizeName}</td>
                             <td className="px-2 py-1.5 text-right">{d.prizeCashValue.toLocaleString()}원</td>
                             <td className="px-2 py-1.5 text-right">{d.dropsSpent}</td>
@@ -1653,7 +1654,7 @@ function UsersPanel({
           <div className="flex items-center gap-3 px-4 py-3">
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-medium text-sm">{u.nickname}</span>
+                <span className="font-medium text-sm">{nickWithName(u.nickname, u.name)}</span>
                 <span className="text-xs text-gray-500">{u.name}</span>
                 <span className="text-xs text-gray-400">{u.email}</span>
                 {u.role === "ADMIN" && <span className="text-[10px] bg-forest-100 text-forest-600 px-1.5 py-0.5 rounded">관리자</span>}
@@ -1986,7 +1987,7 @@ function PostsPanel({ categories }: { categories: CategoryInfo[] }) {
                   </div>
                   <p className="text-xs text-gray-500 line-clamp-2 mt-0.5">{p.content}</p>
                   <div className="text-[11px] text-gray-400 mt-1">
-                    {p.authorNickname ?? "(삭제된 유저)"} {p.authorName && `(${p.authorName})`} · {formatKstDateTime(p.createdAt)}
+                    {p.authorNickname ? nickWithName(p.authorNickname, p.authorName) : "(삭제된 유저)"} · {formatKstDateTime(p.createdAt)}
                   </div>
                 </div>
                 <div className="flex flex-col gap-1 shrink-0">
@@ -2157,7 +2158,7 @@ function SurveyDeliveryPanel() {
                 <div>
                   <div className="text-xs text-gray-400">{item.surveyTitle}</div>
                   <div className="text-sm font-semibold text-gray-800">
-                    {item.userName}({item.userNickname})
+                    {nickWithName(item.userNickname, item.userName)}
                   </div>
                   <div className="text-xs text-gray-600">
                     선택 상품: {item.optionText || "(이미지 옵션)"}

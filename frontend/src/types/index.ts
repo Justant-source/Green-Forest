@@ -300,12 +300,14 @@ export interface SupplyRequest {
 export interface AdminSupplyRequest extends SupplyRequest {
   userId: number;
   nickname: string;
+  userName?: string | null;
 }
 
 export interface SnackGroupedPendingLine {
   id: number;
   userId: number;
   nickname: string;
+  userName?: string | null;
   quantity: number;
   createdAt: string;
 }
@@ -337,6 +339,7 @@ export interface AdminSnackHistoryItem {
   rejectedAt: string | null;
   userId: number | null;
   nickname: string | null;
+  userName?: string | null;
 }
 
 export interface AdminSnackCatalogItem {
@@ -635,6 +638,7 @@ export interface AdminCreatePrizeRequest {
 export interface AdminDeliveryItem {
   id: number;
   userNickname: string;
+  userName?: string | null;
   prizeName: string;
   prizeCashValue: number;
   deliveryStatus: 'PENDING' | 'DELIVERED';
@@ -687,6 +691,7 @@ export interface AdminUpdatePrizeRequest {
 export interface AdminDrawRecord {
   id: number;
   userNickname: string;
+  userName?: string | null;
   prizeName: string;
   prizeCashValue: number;
   dropsSpent: number;
