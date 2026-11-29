@@ -2,22 +2,28 @@ package com.vgc.service.timeroom;
 
 import com.vgc.entity.User;
 import com.vgc.entity.event.Event;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.vgc.entity.timeroom.TimeRoomAttempt;
 import com.vgc.entity.timeroom.TimeRoomAward;
 import com.vgc.entity.timeroom.TimeRoomAwardTier;
 import com.vgc.entity.timeroom.TimeRoomBest;
 import com.vgc.entity.timeroom.TimeRoomEntry;
 import com.vgc.repository.event.EventRepository;
+import com.vgc.repository.timeroom.TimeRoomAttemptRepository;
 import com.vgc.repository.timeroom.TimeRoomAwardRepository;
 import com.vgc.repository.timeroom.TimeRoomBestRepository;
 import com.vgc.repository.timeroom.TimeRoomEntryRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -38,6 +44,11 @@ public class TimeRoomAwardService {
     private final TimeRoomQuestRegistry questRegistry;
     private final EntityManager entityManager;
     private final TimeRoomTerritoryService territoryService;
+    private final TimeRoomAttemptRepository attemptRepository;
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private static final double CLIENT_GAP_LIMIT_MS = 1500.0;
 
     public TimeRoomAwardService(EventRepository eventRepository,
                                TimeRoomEntryRepository entryRepository,
@@ -45,7 +56,8 @@ public class TimeRoomAwardService {
                                TimeRoomAwardRepository awardRepository,
                                TimeRoomQuestRegistry questRegistry,
                                EntityManager entityManager,
-                               TimeRoomTerritoryService territoryService) {
+                               TimeRoomTerritoryService territoryService,
+                               TimeRoomAttemptRepository attemptRepository) {
         this.eventRepository = eventRepository;
         this.entryRepository = entryRepository;
         this.bestRepository = bestRepository;
@@ -53,7 +65,140 @@ public class TimeRoomAwardService {
         this.questRegistry = questRegistry;
         this.entityManager = entityManager;
         this.territoryService = territoryService;
+        this.attemptRepository = attemptRepository;
     }
+
+    private static LocalDateTime nowKst() {
+        return LocalDateTime.now(KST);
+    }
+
+    /**
+     * 관리자 감사: 퀘스트별 제출 시도 목록 (점수 desc, 제출 asc). raw submission 제외.
+     */
+    @Transactional(readOnly = true)
+    public List<AttemptAuditRow> listAuditAttempts(Long eventId, String questKey, int limit) {
+        int size = Math.max(1, Math.min(limit, 200));
+        return attemptRepository.findSubmittedForAudit(eventId, questKey, PageRequest.of(0, size))
+                .stream()
+                .map(a -> {
+                    JsonNode audit = parseAudit(a.getStartPayload());
+                    AuditFields f = AuditFields.from(audit);
+                    return new AttemptAuditRow(
+                            a.getId(),
+                            a.getUser().getId(),
+                            a.getUser().getNickname(),
+                            a.getAttemptNo(),
+                            a.getScore(),
+                            a.getStartedAt() != null ? a.getStartedAt().toString() : null,
+                            a.getSubmittedAt() != null ? a.getSubmittedAt().toString() : null,
+                            f.serverElapsedMs(),
+                            f.clientElapsedMs(),
+                            f.begun(),
+                            f.issuedToSubmitMs(),
+                            computeFlags(audit));
+                })
+                .toList();
+    }
+
+    /**
+     * 관리자 감사: 단일 시도의 전체 _audit (submission 포함).
+     */
+    @Transactional(readOnly = true)
+    public AttemptAuditDetail getAuditAttempt(Long eventId, Long attemptId) {
+        TimeRoomAttempt a = attemptRepository.findById(attemptId)
+                .filter(x -> eventId.equals(x.getEventId()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "시도를 찾을 수 없습니다."));
+        JsonNode audit = parseAudit(a.getStartPayload());
+        return new AttemptAuditDetail(
+                a.getId(),
+                a.getUser().getId(),
+                a.getUser().getNickname(),
+                a.getQuestKey(),
+                a.getAttemptNo(),
+                a.getScore(),
+                a.getStartedAt() != null ? a.getStartedAt().toString() : null,
+                a.getSubmittedAt() != null ? a.getSubmittedAt().toString() : null,
+                audit,
+                computeFlags(audit));
+    }
+
+    /** start_payload 에서 "_audit" 객체를 꺼낸다. 없거나 깨진 JSON이면 null (예외 없음). */
+    static JsonNode parseAudit(String startPayload) {
+        if (startPayload == null || startPayload.isBlank()) return null;
+        try {
+            JsonNode root = MAPPER.readTree(startPayload);
+            JsonNode audit = root == null ? null : root.get("_audit");
+            return (audit != null && audit.isObject()) ? audit : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 플래그 계산. audit == null 이면 NO_AUDIT 단독. */
+    static List<String> computeFlags(JsonNode audit) {
+        List<String> flags = new ArrayList<>();
+        if (audit == null) {
+            flags.add("NO_AUDIT");
+            return flags;
+        }
+        JsonNode begun = audit.get("begun");
+        if (begun != null && begun.isBoolean() && !begun.booleanValue()) {
+            flags.add("NOT_BEGUN");
+        }
+        AuditFields f = AuditFields.from(audit);
+        if (f.serverElapsedMs() != null && f.clientElapsedMs() != null
+                && (f.serverElapsedMs() - f.clientElapsedMs()) > CLIENT_GAP_LIMIT_MS) {
+            flags.add("CLIENT_GAP>1.5s");
+        }
+        return flags;
+    }
+
+    record AuditFields(Long serverElapsedMs, Double clientElapsedMs, Boolean begun, Long issuedToSubmitMs) {
+        static AuditFields from(JsonNode audit) {
+            if (audit == null) return new AuditFields(null, null, null, null);
+            return new AuditFields(
+                    longOrNull(audit.get("serverElapsedMs")),
+                    doubleOrNull(audit.get("clientElapsedMs")),
+                    audit.get("begun") != null && audit.get("begun").isBoolean() ? audit.get("begun").booleanValue() : null,
+                    longOrNull(audit.get("issuedToSubmitMs")));
+        }
+
+        private static Long longOrNull(JsonNode n) {
+            return (n != null && n.isNumber()) ? n.longValue() : null;
+        }
+
+        private static Double doubleOrNull(JsonNode n) {
+            return (n != null && n.isNumber()) ? n.doubleValue() : null;
+        }
+    }
+
+    public record AttemptAuditRow(
+            Long attemptId,
+            Long userId,
+            String nickname,
+            int attemptNo,
+            Integer score,
+            String startedAt,
+            String submittedAt,
+            Long serverElapsedMs,
+            Double clientElapsedMs,
+            Boolean begun,
+            Long issuedToSubmitMs,
+            List<String> flags
+    ) {}
+
+    public record AttemptAuditDetail(
+            Long attemptId,
+            Long userId,
+            String nickname,
+            String questKey,
+            int attemptNo,
+            Integer score,
+            String startedAt,
+            String submittedAt,
+            JsonNode audit,
+            List<String> flags
+    ) {}
 
     /**
      * 시상 미리보기 (저장 안 함).
@@ -74,12 +219,18 @@ public class TimeRoomAwardService {
      */
     @Transactional
     public List<TimeRoomAward> finalize(Long eventId, boolean force) {
-        territoryService.syncScores(eventId); // 점령전 점수를 최신으로(별도 트랜잭션, 이후 읽기보다 먼저)
         Event event = eventRepository.findById(eventId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "이벤트를 찾을 수 없습니다."));
 
+        // 종료 전 확정 금지: territory 1등 점수 등이 종료 시점에 확정되므로 종료 전 확정하면 잘못된 결과가 고정된다.
+        if (event.getEndAt() != null && nowKst().isBefore(event.getEndAt())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "이벤트 종료 후에 확정할 수 있어요.");
+        }
+
+        territoryService.syncScores(eventId); // 점령전 점수를 최신으로(별도 트랜잭션, 이후 읽기보다 먼저)
+
         // event 행 FOR UPDATE로 락 (직렬화)
-        Event lockedEvent = entityManager.find(Event.class, eventId, LockModeType.PESSIMISTIC_WRITE);
+        entityManager.find(Event.class, eventId, LockModeType.PESSIMISTIC_WRITE);
 
         // 이미 확정되었는지 확인 (간단한 플래그: awards 개수 > 0)
         long existingCount = awardRepository.countByEventId(eventId);
@@ -91,7 +242,13 @@ public class TimeRoomAwardService {
         // 기존 상을 모두 삭제하고 재계산 (force 모드)
         if (force && existingCount > 0) {
             List<TimeRoomAward> existing = awardRepository.findByEventId(eventId);
+            // 지급 기록 보호: 한 건이라도 지급 완료면 재계산하지 않는다.
+            if (existing.stream().anyMatch(TimeRoomAward::isDelivered)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 지급 처리된 상이 있어 재계산할 수 없어요.");
+            }
             awardRepository.deleteAll(existing);
+            // 같은 (event,user,tier,quest) 키를 재삽입하므로 DELETE를 먼저 반영 (Hibernate는 INSERT를 DELETE보다 먼저 flush)
+            awardRepository.flush();
         }
 
         List<TimeRoomAward> calculated = calculateAwards(eventId);

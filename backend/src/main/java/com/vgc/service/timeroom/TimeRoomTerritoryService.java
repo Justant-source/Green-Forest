@@ -283,7 +283,7 @@ public class TimeRoomTerritoryService {
             return; // 오픈 시간이 없으면 항상 열림
         }
         LocalDateTime now = now();
-        LocalDateTime openAt = event.getEndAt().withHour(openHour).withMinute(0).withSecond(0);
+        LocalDateTime openAt = TimeRoomPolicy.questOpenAt(event.getEndAt(), QUEST_KEY);
         if (now.isBefore(openAt)) {
             String message = String.format("아직 열리지 않은 퀘스트예요. %02d시에 열려요.", openHour);
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, message);

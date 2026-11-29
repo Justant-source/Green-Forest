@@ -93,7 +93,6 @@ function LockedQuestCard({ quest, state, onOpen }: { quest: TimeRoomQuest; state
 export default function TimeRoomQuestCards({
   eventId,
   quests,
-  policy,
   myDrops,
   state,
   onQuestSelect,
@@ -166,8 +165,8 @@ export default function TimeRoomQuestCards({
   const handleQuestStart = async (quest: TimeRoomQuest) => {
     if (loading) return;
 
-    // 재도전이 필요한 경우 비용 확인 모달 표시
-    if (quest.attempts > 0 && quest.retryable && policy.retryCost > 0) {
+    // 재도전 비용이 실제로 발생하는 경우에만 비용 확인 모달 표시 (직전 시도가 시작되지 않았으면 nextAttemptCost = 0)
+    if (quest.attempts > 0 && quest.retryable && quest.nextAttemptCost > 0) {
       setSelectedQuest(quest);
       return;
     }
@@ -278,9 +277,9 @@ export default function TimeRoomQuestCards({
 
               <div className="mt-3 flex items-center justify-between text-xs text-gray-600">
                 <span>시도: {quest.attempts}</span>
-                {quest.attempts > 0 && quest.retryable && (
+                {quest.attempts > 0 && quest.retryable && quest.nextAttemptCost > 0 && (
                   <span className="font-semibold text-orange-600">
-                    💧{policy.retryCost} 재도전
+                    💧{quest.nextAttemptCost} 재도전
                   </span>
                 )}
               </div>
@@ -297,10 +296,10 @@ export default function TimeRoomQuestCards({
       </div>
 
       {/* 재도전 비용 확인 모달 */}
-      {selectedQuest && selectedQuest.attempts > 0 && selectedQuest.retryable && (
+      {selectedQuest && selectedQuest.attempts > 0 && selectedQuest.retryable && selectedQuest.nextAttemptCost > 0 && (
         <TimeRoomRetryModal
           quest={selectedQuest}
-          cost={policy.retryCost}
+          cost={selectedQuest.nextAttemptCost}
           myDrops={myDrops}
           onConfirm={async () => {
             await startAttempt(selectedQuest);

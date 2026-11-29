@@ -1,6 +1,6 @@
 ---
 title: L3 — 페이지 · Context · 컴포넌트
-last_updated: 2026-11-29
+last_updated: 2026-11-30
 ---
 
 # frontend/30-components/component-tree
@@ -62,7 +62,7 @@ last_updated: 2026-11-29
 | 게시·설문 | `PostContent.tsx`, `PostDetail.tsx`, `CommentSection.tsx`, `SurveyView.tsx`, `SurveyCreateForm.tsx` |
 | 기능 | `GachaDrawModal.tsx`, `ChatRoom.tsx`, `AttendanceBoard.tsx`, `PlantGrowthBadge.tsx` |
 | 이벤트 | `frontend/src/components/events/` (photobingo, photoexhibition, timeroom, `EventModeBanner.tsx`) |
-| 관리 | `frontend/src/components/admin/DropHistoryPanel.tsx`, `RequestAdminPanel.tsx`, `TimeRoomAdminPanel.tsx` |
+| 관리 | `frontend/src/components/admin/DropHistoryPanel.tsx`, `RequestAdminPanel.tsx`, `TimeRoomAdminPanel.tsx` (시간의 방: 시상 확정·재계산(force), 시도 감사 탭) |
 | 요청 | `frontend/src/components/requests/SnackCard.tsx`, `MyRequestList.tsx`, `SnackCategoryTabs.tsx` |
 
 요청 셸 탭: 간식 / 사무용품 / **내 요청**(`/requests/mine`). 내 요청은 간식·사무용품 이력을 **조회만** 한다(취소 없음). 관리자가 구매·거절·사유를 바꾸면 이 목록이 다시 불러와 상태가 맞춰진다. 요청 알림(`NotificationType.REQUEST`)은 `/requests/mine`으로 간다.

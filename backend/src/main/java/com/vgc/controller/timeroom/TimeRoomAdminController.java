@@ -72,10 +72,12 @@ public class TimeRoomAdminController {
      * 시상 확정 (비관적 락으로 직렬화, 멱등).
      */
     @PostMapping("/awards/finalize")
-    public FinalizeAwardsResponse finalizeAwards(@PathVariable Long eventId, Authentication auth) {
+    public FinalizeAwardsResponse finalizeAwards(@PathVariable Long eventId,
+                                                 @RequestParam(defaultValue = "false") boolean force,
+                                                 Authentication auth) {
         requireAdmin(auth);
 
-        List<TimeRoomAward> awards = awardService.finalize(eventId, false);
+        List<TimeRoomAward> awards = awardService.finalize(eventId, force);
 
         return new FinalizeAwardsResponse(
                 awards.size(),
@@ -83,6 +85,32 @@ public class TimeRoomAdminController {
                 (int) awards.stream().filter(a -> "2등".equals(a.getTier().getLabel())).count(),
                 (int) awards.stream().filter(a -> "참가상".equals(a.getTier().getLabel())).count()
         );
+    }
+
+    /**
+     * 퀘스트별 제출 시도 감사 목록 (점수 desc, 제출 asc). raw submission 미포함.
+     */
+    @GetMapping("/attempts")
+    public List<TimeRoomAwardService.AttemptAuditRow> listAttempts(@PathVariable Long eventId,
+                                                                   @RequestParam String questKey,
+                                                                   @RequestParam(defaultValue = "50") int limit,
+                                                                   Authentication auth) {
+        requireAdmin(auth);
+        if (questKey == null || questKey.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "questKey가 필요합니다.");
+        }
+        return awardService.listAuditAttempts(eventId, questKey.trim(), limit);
+    }
+
+    /**
+     * 단일 시도의 전체 _audit (submission 포함).
+     */
+    @GetMapping("/attempts/{attemptId}")
+    public TimeRoomAwardService.AttemptAuditDetail getAttempt(@PathVariable Long eventId,
+                                                              @PathVariable Long attemptId,
+                                                              Authentication auth) {
+        requireAdmin(auth);
+        return awardService.getAuditAttempt(eventId, attemptId);
     }
 
     /**

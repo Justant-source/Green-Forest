@@ -8,15 +8,33 @@ import {
   FinalizeAwardsResponse,
   AwardChecklistDto,
   UserDto,
+  AttemptAuditRow,
+  AttemptAuditDetail,
 } from "@/lib/timeroom/adminApi";
 import { BASE_URL, authHeaders } from "@/lib/events/api";
 
-type TabView = "results" | "checklist" | "entries" | "nonentrants";
+type TabView = "results" | "checklist" | "entries" | "nonentrants" | "attempts";
+
+const AUDIT_QUEST_KEYS = ["MEMORY_CARDS", "STOP_WATCH", "NUMBER_GRID"] as const;
 
 interface EventInfo {
   id: number;
   title: string;
   type: string;
+  endAt?: string | null;
+}
+
+/** 이벤트 종료 여부 (KST 벽시계 기준). endAt 없으면 null(판단 불가 → 서버 판단에 맡김). */
+function isEventEnded(endAt: string | null | undefined): boolean | null {
+  if (!endAt) return null;
+  const end = new Date(endAt);
+  if (isNaN(end.getTime())) return null;
+  const nowKst = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Seoul" }));
+  return nowKst.getTime() >= end.getTime();
+}
+
+function formatMs(ms: number | null): string {
+  return ms == null ? "-" : `${(ms / 1000).toFixed(2)}s`;
 }
 
 export default function TimeRoomAdminPanel() {
@@ -31,6 +49,11 @@ export default function TimeRoomAdminPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [eventsLoading, setEventsLoading] = useState(false);
+  const [auditQuest, setAuditQuest] = useState<string>(AUDIT_QUEST_KEYS[0]);
+  const [attempts, setAttempts] = useState<AttemptAuditRow[]>([]);
+  const [expandedAttemptId, setExpandedAttemptId] = useState<number | null>(null);
+  const [attemptDetail, setAttemptDetail] = useState<AttemptAuditDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
 
   const loadTimeRoomEvents = useCallback(async () => {
     setEventsLoading(true);
@@ -91,12 +114,33 @@ export default function TimeRoomAdminPanel() {
     }
   }, [eventId]);
 
+  const loadAttempts = useCallback(async () => {
+    if (!eventId) return;
+    try {
+      const data = await timeRoomAdminApi.getAttempts(eventId, auditQuest, 50);
+      setAttempts(data);
+      setExpandedAttemptId(null);
+      setAttemptDetail(null);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "시도 로드 실패");
+    }
+  }, [eventId, auditQuest]);
+
   useEffect(() => {
     if (!eventId) return;
     if (tab === "results") loadResults();
     else if (tab === "checklist") loadAwards();
     else if (tab === "nonentrants") loadNonEntrants();
-  }, [tab, eventId, loadResults, loadAwards, loadNonEntrants]);
+    else if (tab === "attempts") loadAttempts();
+  }, [tab, eventId, loadResults, loadAwards, loadNonEntrants, loadAttempts]);
+
+  const selectedEvent = events.find((e) => e.id === eventId);
+  const endedState = isEventEnded(selectedEvent?.endAt);
+  const finalizeBlocked = endedState === false;
+  const endLabel = selectedEvent?.endAt
+    ? new Date(selectedEvent.endAt).toLocaleString("ko-KR")
+    : null;
 
   const handleFinalize = async () => {
     if (!eventId) return;
@@ -111,6 +155,48 @@ export default function TimeRoomAdminPanel() {
       setError(e instanceof Error ? e.message : "시상 확정 실패");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleForceFinalize = async () => {
+    if (!eventId) return;
+    const ok = window.confirm(
+      "재계산(force)을 실행하면 기존 시상 기록(1등·2등·참가상)을 모두 삭제하고 현재 점수 기준으로 다시 계산합니다.\n\n" +
+        "지급 완료(체크)된 상이 하나라도 있으면 서버가 거부하여 아무것도 삭제되지 않습니다.\n\n계속하시겠습니까?"
+    );
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const resp = await timeRoomAdminApi.finalizeAwards(eventId, true);
+      setFinalizeResponse(resp);
+      await loadResults();
+      await loadAwards();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "재계산 실패");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleAttempt = async (attemptId: number) => {
+    if (!eventId) return;
+    if (expandedAttemptId === attemptId) {
+      setExpandedAttemptId(null);
+      setAttemptDetail(null);
+      return;
+    }
+    setExpandedAttemptId(attemptId);
+    setAttemptDetail(null);
+    setDetailLoading(true);
+    try {
+      const detail = await timeRoomAdminApi.getAttemptDetail(eventId, attemptId);
+      setAttemptDetail(detail);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "시도 상세 로드 실패");
+      setExpandedAttemptId(null);
+    } finally {
+      setDetailLoading(false);
     }
   };
 
@@ -185,7 +271,7 @@ export default function TimeRoomAdminPanel() {
         <>
       {/* 탭 */}
       <div className="flex gap-2 mb-4 border-b">
-        {(["results", "checklist", "entries", "nonentrants"] as const).map((t) => (
+        {(["results", "checklist", "entries", "nonentrants", "attempts"] as const).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -200,6 +286,7 @@ export default function TimeRoomAdminPanel() {
             {t === "checklist" && "지급 체크"}
             {t === "entries" && "참가자"}
             {t === "nonentrants" && "미입장자"}
+            {t === "attempts" && "시도 감사"}
           </button>
         ))}
       </div>
@@ -207,13 +294,21 @@ export default function TimeRoomAdminPanel() {
       {/* 결과/미리보기 탭 */}
       {tab === "results" && (
         <div>
-          <div className="mb-4 flex gap-2">
+          <div className="mb-2 flex flex-wrap gap-2">
             <button
               onClick={handleFinalize}
-              disabled={busy}
+              disabled={busy || finalizeBlocked}
               className="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 disabled:bg-gray-400"
             >
               {busy ? "처리 중..." : "시상 확정"}
+            </button>
+            <button
+              onClick={handleForceFinalize}
+              disabled={busy || finalizeBlocked}
+              title="기존 시상을 삭제하고 다시 계산합니다 (지급 완료 건이 있으면 거부)"
+              className="px-4 py-2 bg-orange-600 text-white rounded hover:bg-orange-700 disabled:bg-gray-400"
+            >
+              재계산(force)
             </button>
             <button
               onClick={loadResults}
@@ -223,6 +318,15 @@ export default function TimeRoomAdminPanel() {
               새로고침
             </button>
           </div>
+          {finalizeBlocked ? (
+            <p className="text-xs text-orange-700 mb-4">
+              이벤트 종료({endLabel}) 후에 확정할 수 있어요. 미리보기는 언제든 볼 수 있어요.
+            </p>
+          ) : (
+            <p className="text-xs text-gray-500 mb-4">
+              재계산(force)은 기존 시상을 삭제하고 다시 계산합니다. 지급 완료 건이 있으면 서버가 거부합니다.
+            </p>
+          )}
 
           {finalizeResponse && (
             <div className="p-3 mb-4 bg-blue-100 border border-blue-400 text-blue-700 rounded">
@@ -344,6 +448,115 @@ export default function TimeRoomAdminPanel() {
                   ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* 시도 감사 탭 */}
+      {tab === "attempts" && (
+        <div>
+          <div className="mb-3 flex flex-wrap gap-2">
+            {AUDIT_QUEST_KEYS.map((k) => (
+              <button
+                key={k}
+                onClick={() => setAuditQuest(k)}
+                disabled={busy}
+                className={`px-3 py-1.5 text-sm rounded border ${
+                  auditQuest === k
+                    ? "bg-green-600 text-white border-green-600"
+                    : "bg-white text-gray-700 border-gray-300 hover:bg-gray-50"
+                }`}
+              >
+                {k}
+              </button>
+            ))}
+            <button
+              onClick={loadAttempts}
+              disabled={busy}
+              className="px-3 py-1.5 text-sm bg-gray-200 text-gray-800 rounded hover:bg-gray-300 disabled:bg-gray-400"
+            >
+              새로고침
+            </button>
+          </div>
+
+          <p className="text-xs text-gray-500 mb-3">
+            점수 높은 순 상위 50건 (제출 완료 기준). 플래그: NOT_BEGUN(시작 미확인), CLIENT_GAP&gt;1.5s(서버-클라이언트 경과시간 차 1.5초 초과), NO_AUDIT(감사 기록 없음, 구버전 시도).
+          </p>
+
+          {attempts.length === 0 && (
+            <div className="text-sm text-gray-500 p-3 border border-dashed border-gray-300 rounded">
+              제출된 시도가 없습니다.
+            </div>
+          )}
+
+          <div className="space-y-2">
+            {attempts.map((a, idx) => {
+              const flagged = a.flags.some((f) => f !== "NO_AUDIT");
+              const expanded = expandedAttemptId === a.attemptId;
+              return (
+                <div
+                  key={a.attemptId}
+                  className={`p-3 rounded border ${
+                    flagged ? "bg-red-50 border-red-300" : "bg-gray-50 border-gray-200"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-sm">
+                      <span className="font-semibold">#{idx + 1}</span>{" "}
+                      <span>{nickWithName(a.nickname, "")}</span>{" "}
+                      <span className="text-xs text-gray-500">
+                        시도 {a.attemptNo} · 점수 {a.score ?? "-"}
+                      </span>
+                    </div>
+                    <button
+                      onClick={() => handleToggleAttempt(a.attemptId)}
+                      className="px-2 py-1 text-xs bg-blue-600 text-white rounded hover:bg-blue-700"
+                    >
+                      {expanded ? "원본 닫기" : "원본 보기"}
+                    </button>
+                  </div>
+
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {a.flags.length === 0 && (
+                      <span className="text-xs px-2 py-0.5 rounded bg-green-100 text-green-700">정상</span>
+                    )}
+                    {a.flags.map((f) => (
+                      <span
+                        key={f}
+                        className={`text-xs px-2 py-0.5 rounded font-medium ${
+                          f === "NO_AUDIT"
+                            ? "bg-gray-200 text-gray-700"
+                            : "bg-red-600 text-white"
+                        }`}
+                      >
+                        {f}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-1 text-xs text-gray-600">
+                    <div>서버 경과: {formatMs(a.serverElapsedMs)}</div>
+                    <div>클라 경과: {formatMs(a.clientElapsedMs)}</div>
+                    <div>발급→제출: {formatMs(a.issuedToSubmitMs)}</div>
+                    <div>시작 확인: {a.begun == null ? "-" : a.begun ? "예" : "아니오"}</div>
+                  </div>
+
+                  {expanded && (
+                    <div className="mt-2">
+                      {detailLoading || !attemptDetail || attemptDetail.attemptId !== a.attemptId ? (
+                        <p className="text-xs text-gray-500">불러오는 중...</p>
+                      ) : attemptDetail.audit == null ? (
+                        <p className="text-xs text-gray-500">감사 데이터가 없습니다 (구버전 시도).</p>
+                      ) : (
+                        <pre className="text-xs bg-gray-900 text-gray-100 p-2 rounded overflow-x-auto max-h-96">
+                          {JSON.stringify(attemptDetail.audit, null, 2)}
+                        </pre>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

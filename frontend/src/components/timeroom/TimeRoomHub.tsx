@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import TimeRoomQuestCards from "./TimeRoomQuestCards";
 import TimeRoomQuestRunner from "./TimeRoomQuestRunner";
 import TimeRoomRankingPanel from "./TimeRoomRankingPanel";
+import TimeRoomReceivedWishes from "./TimeRoomReceivedWishes";
 import type { TimeRoomState, QuestAttempt } from "@/lib/timeroom/api";
 
 interface TimeRoomHubProps {
@@ -79,7 +80,7 @@ export default function TimeRoomHub({
 
   if (isEnded) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-6">
         <div className="flex items-center gap-2 text-sm">
           <button
             onClick={() => router.back()}
@@ -88,13 +89,40 @@ export default function TimeRoomHub({
             ← 뒤로
           </button>
         </div>
-        <div className="bg-blue-50 border border-blue-200 rounded-lg p-6 text-center">
-          <p className="text-sm text-blue-700">
-            {state.status === "ENDED"
-              ? "이벤트가 종료되었습니다."
-              : "이벤트가 종료되고 점수 집계 중입니다."}
+
+        {/* 종료 안내 */}
+        <div className="bg-blue-50 border border-blue-200 rounded-lg p-5 text-center space-y-1">
+          <p className="text-sm font-semibold text-blue-800">
+            {state.status === "SCORED"
+              ? "이벤트가 종료되고 결과가 확정되었어요."
+              : "이벤트가 종료되었습니다."}
           </p>
+          <p className="text-xs text-blue-600">아래에서 최종 랭킹과 받은 덕담을 확인할 수 있어요.</p>
         </div>
+
+        {/* 최종 점수 */}
+        <div className="bg-gradient-to-r from-purple-500 to-indigo-600 rounded-2xl p-6 text-white">
+          <p className="text-sm opacity-90">최종 종합 점수</p>
+          <p className="text-3xl font-bold">{state.myTotal}</p>
+        </div>
+
+        {/* 최종 랭킹 */}
+        <section className="space-y-3">
+          <h2 className="text-lg font-bold text-gray-900">최종 랭킹</h2>
+          <TimeRoomRankingPanel
+            eventId={eventId}
+            state={state}
+            onStateChange={handleStateChange}
+            onClose={handleCloseRanking}
+            ended
+          />
+        </section>
+
+        {/* 받은 덕담 */}
+        <section className="space-y-3">
+          <h2 className="text-lg font-bold text-gray-900">받은 덕담</h2>
+          <TimeRoomReceivedWishes eventId={eventId} />
+        </section>
       </div>
     );
   }

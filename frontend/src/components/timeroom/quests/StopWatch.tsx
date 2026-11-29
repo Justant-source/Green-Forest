@@ -29,11 +29,12 @@ export default function StopWatch({
   onClose,
   onRestart,
   onRanking,
+  onBegin,
   retryCost = 10,
   myDrops = 0,
 }: QuestRunnerProps) {
   const [elapsed, setElapsed] = useState(0);
-  const [phase, setPhase] = useState<"ready" | "playing" | "submitting" | "done" | "error">("ready");
+  const [phase, setPhase] = useState<"ready" | "starting" | "playing" | "submitting" | "done" | "error">("ready");
   const [result, setResult] = useState<{ score: number; best: number; improved: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,11 +55,31 @@ export default function StopWatch({
     };
   }, [phase]);
 
-  const start = () => {
+  const beginPlay = () => {
     startRef.current = performance.now();
     setElapsed(0);
     setPhase("playing");
   };
+
+  // 서버 시작 기록 성공 후에만 시계를 돌린다. 실패하면 준비 화면에 에러를 띄우고 다시 누르게 한다.
+  const start = async () => {
+    if (!onBegin) {
+      beginPlay();
+      return;
+    }
+    setError(null);
+    setPhase("starting");
+    try {
+      await onBegin();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "게임을 시작하지 못했어요. 다시 눌러 주세요.");
+      setPhase("ready");
+      return;
+    }
+    beginPlay();
+  };
+
+  const idle = phase === "ready" || phase === "starting";
 
   const submit = async (ms: number) => {
     setPhase("submitting");
@@ -92,6 +113,8 @@ export default function StopWatch({
         "멈추는 즉시 점수가 자동 제출돼요.",
         "10초에 가까울수록 높은 점수예요. 0.5초 차이 = 850점, 1초 차이 = 700점, 3초 차이 = 500점, 5초 차이 = 300점이에요.",
         "10초보다 일찍 멈추든 늦게 멈추든 같은 오차면 같은 점수예요.",
+        "‘시작’을 누르기 전에는 나가도 무료 도전이 사라지지 않아요.",
+        "게임을 시작한 뒤에 나가면 이번 도전 기회가 사용돼요. 준비가 되면 시작해 주세요.",
       ]}
     />
   );
@@ -124,13 +147,13 @@ export default function StopWatch({
       <QuestStatBar
         items={[
           { label: "시간", value: formatElapsed(showTimer) },
-          { label: "예상 점수", value: phase === "ready" ? "-" : estimateScore(showTimer), tone: "accent", testId: "stopwatch-estimate" },
+          { label: "예상 점수", value: idle ? "-" : estimateScore(showTimer), tone: "accent", testId: "stopwatch-estimate" },
         ]}
       />
 
       <div
         className={`font-mono text-6xl font-bold mb-2 px-6 py-5 rounded-2xl tabular-nums ${
-          phase === "ready" ? "text-gray-400 bg-gray-100" : phase === "playing" ? "text-forest-600 bg-forest-50" : "text-forest-700 bg-forest-100"
+          idle ? "text-gray-400 bg-gray-100" : phase === "playing" ? "text-forest-600 bg-forest-50" : "text-forest-700 bg-forest-100"
         }`}
         data-testid="stopwatch-timer-display"
       >
@@ -138,9 +161,16 @@ export default function StopWatch({
       </div>
       <div className="text-sm text-gray-500 mb-6">목표: 10.000초</div>
 
-      {phase === "ready" && (
-        <button onClick={start} className="w-full max-w-sm px-6 py-4 bg-forest-500 text-white rounded-lg font-semibold hover:bg-forest-600 active:scale-95 transition" data-testid="stopwatch-start-button">
-          시작
+      {idle && error && <p className="text-sm text-red-600 mb-3 text-center">{error}</p>}
+
+      {idle && (
+        <button
+          onClick={() => void start()}
+          disabled={phase === "starting"}
+          className="w-full max-w-sm px-6 py-4 bg-forest-500 text-white rounded-lg font-semibold hover:bg-forest-600 active:scale-95 transition disabled:bg-gray-300 disabled:active:scale-100"
+          data-testid="stopwatch-start-button"
+        >
+          {phase === "starting" ? "준비 중..." : "시작"}
         </button>
       )}
 

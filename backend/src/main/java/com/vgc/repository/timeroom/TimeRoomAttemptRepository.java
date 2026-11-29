@@ -1,6 +1,7 @@
 package com.vgc.repository.timeroom;
 
 import com.vgc.entity.timeroom.TimeRoomAttempt;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -26,4 +27,12 @@ public interface TimeRoomAttemptRepository extends JpaRepository<TimeRoomAttempt
 
     Optional<TimeRoomAttempt> findByIdempotencyKey(String idempotencyKey);
     int countByEventIdAndUserIdAndQuestKey(Long eventId, Long userId, String questKey);
+
+    /** 관리자 감사용: 제출된 시도를 점수 내림차순(동점은 제출 빠른 순)으로 조회. user는 fetch join. */
+    @Query("SELECT a FROM TimeRoomAttempt a JOIN FETCH a.user " +
+           "WHERE a.eventId = :eventId AND a.questKey = :questKey AND a.submittedAt IS NOT NULL " +
+           "ORDER BY a.score DESC, a.submittedAt ASC")
+    List<TimeRoomAttempt> findSubmittedForAudit(@Param("eventId") Long eventId,
+                                                @Param("questKey") String questKey,
+                                                Pageable pageable);
 }

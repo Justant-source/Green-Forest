@@ -85,7 +85,7 @@ public class TimeRoomWishService {
                 .orElseThrow(() -> new IllegalArgumentException("To user has not entered event"));
 
         // 4. 메시지 검증 (공백 제외 1-100자, 공백 trim 후)
-        String trimmedMessage = message.trim();
+        String trimmedMessage = message == null ? "" : message.trim();
         if (trimmedMessage.length() < 1 || trimmedMessage.length() > 100) {
             throw new IllegalArgumentException("Message must be 1-100 characters after trimming");
         }
@@ -243,7 +243,7 @@ public class TimeRoomWishService {
             return; // 오픈 시간이 없으면 항상 열림
         }
         LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
-        LocalDateTime openAt = event.getEndAt().withHour(openHour).withMinute(0).withSecond(0);
+        LocalDateTime openAt = TimeRoomPolicy.questOpenAt(event.getEndAt(), "GOOD_WORDS");
         if (now.isBefore(openAt)) {
             throw new IllegalArgumentException(String.format("아직 열리지 않은 퀘스트예요. %02d시에 열려요.", openHour));
         }

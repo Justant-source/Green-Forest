@@ -157,162 +157,122 @@ class StopWatchQuestHandlerTest {
         assertThat(score).isEqualTo(953);
     }
 
-    // ===== clientElapsedMs plausibility tests =====
+    // ===== clientElapsedMs tests (ElapsedTime 규칙: 시작 버튼 기록(_begun) + 그럴듯한 값일 때만 클라이언트 값 사용) =====
+
+    private static TimeRoomAttemptContext ctxWithBegun(LocalDateTime start, LocalDateTime end, Object begun) {
+        Map<String, Object> payload = new HashMap<>();
+        if (begun != null) {
+            payload.put("_begun", begun);
+        }
+        return new TimeRoomAttemptContext(100L, 1L, 1L, 1, start, end, payload);
+    }
+
+    private static Map<String, Object> clientElapsed(long clientElapsedMs) {
+        Map<String, Object> submission = new HashMap<>();
+        submission.put("clientElapsedMs", clientElapsedMs);
+        return submission;
+    }
 
     @Test
-    void score_uses_client_elapsed_when_plausible() {
-        // Arrange: server says 10.100s, client says 10.000s (plausible)
+    void score_uses_client_elapsed_when_begun_and_plausible() {
+        // server 10.100s, client 10.000s (begun, plausible)
         LocalDateTime start = LocalDateTime.now();
         LocalDateTime serverEnd = start.plusSeconds(10).plusNanos(100_000_000L);
 
-        TimeRoomAttemptContext ctx = new TimeRoomAttemptContext(
-                100L, 1L, 1L, 1, start, serverEnd, new HashMap<>()
-        );
+        int score = handler.score(ctxWithBegun(start, serverEnd, Boolean.TRUE), clientElapsed(10000L));
 
-        Map<String, Object> submission = new HashMap<>();
-        submission.put("clientElapsedMs", 10000L); // exactly on target
-
-        // Act
-        int score = handler.score(ctx, submission);
-
-        // Assert (should use client's perfect 10.000s, not server's 10.100s)
         assertThat(score).isEqualTo(1000);
     }
 
     @Test
-    void score_ignores_client_elapsed_when_too_fast() {
-        // Arrange: server 200s, client 5.000s (대기 허용 120초 초과 → 서버 시간으로 fallback)
-        LocalDateTime start = LocalDateTime.now();
-        LocalDateTime serverEnd = start.plusSeconds(200);
-
-        TimeRoomAttemptContext ctx = new TimeRoomAttemptContext(
-                100L, 1L, 1L, 1, start, serverEnd, new HashMap<>()
-        );
-
-        Map<String, Object> submission = new HashMap<>();
-        submission.put("clientElapsedMs", 5000L); // way too fast (outside plausible range)
-
-        // Act
-        int score = handler.score(ctx, submission);
-
-        // Assert (서버 경과 200s → 20초 초과 → 0점)
-        assertThat(score).isZero();
-    }
-
-    @Test
-    void score_ignores_client_elapsed_when_too_slow() {
-        // Arrange: server 10.100s, client 15.000s (cheating: client much slower)
+    void score_uses_client_elapsed_when_client_is_up_to_50ms_faster_and_begun() {
+        // server 10.100s, client 10.050s -> 50ms error = 953
         LocalDateTime start = LocalDateTime.now();
         LocalDateTime serverEnd = start.plusSeconds(10).plusNanos(100_000_000L);
 
-        TimeRoomAttemptContext ctx = new TimeRoomAttemptContext(
-                100L, 1L, 1L, 1, start, serverEnd, new HashMap<>()
-        );
+        int score = handler.score(ctxWithBegun(start, serverEnd, Boolean.TRUE), clientElapsed(10050L));
 
-        Map<String, Object> submission = new HashMap<>();
-        submission.put("clientElapsedMs", 15000L); // way too slow
-
-        // Act
-        int score = handler.score(ctx, submission);
-
-        // Assert (should fall back to server elapsed)
-        assertThat(score).isEqualTo(933);
-    }
-
-    @Test
-    void score_allows_client_up_to_50ms_faster() {
-        // Arrange: server 10.100s, client 10.050s (plausible, client 50ms faster)
-        LocalDateTime start = LocalDateTime.now();
-        LocalDateTime serverEnd = start.plusSeconds(10).plusNanos(100_000_000L);
-
-        TimeRoomAttemptContext ctx = new TimeRoomAttemptContext(
-                100L, 1L, 1L, 1, start, serverEnd, new HashMap<>()
-        );
-
-        Map<String, Object> submission = new HashMap<>();
-        submission.put("clientElapsedMs", 10050L); // 50ms faster than server
-
-        // Act
-        int score = handler.score(ctx, submission);
-
-        // Assert (should use client elapsed: 50ms error = 975)
         assertThat(score).isEqualTo(953);
     }
 
     @Test
-    void score_allows_client_faster_than_server_within_idle_allowance() {
-        // Arrange: server 10.100s, client 7.200s (client measured 2.9s less: plausible)
+    void score_uses_client_elapsed_when_client_is_within_3s_faster_and_begun() {
+        // server 10.100s, client 7.200s -> 오차 2800ms -> 520점
         LocalDateTime start = LocalDateTime.now();
         LocalDateTime serverEnd = start.plusSeconds(10).plusNanos(100_000_000L);
 
-        TimeRoomAttemptContext ctx = new TimeRoomAttemptContext(
-                100L, 1L, 1L, 1, start, serverEnd, new HashMap<>()
-        );
+        int score = handler.score(ctxWithBegun(start, serverEnd, Boolean.TRUE), clientElapsed(7200L));
 
-        Map<String, Object> submission = new HashMap<>();
-        submission.put("clientElapsedMs", 7200L); // 2.9s faster than server (plausible latency allowance)
-
-        // Act
-        int score = handler.score(ctx, submission);
-
-        // Assert (클라이언트 값 7.2초 사용: 오차 2800ms → 520점)
         assertThat(score).isEqualTo(520);
     }
 
     @Test
-    void score_ignores_client_elapsed_when_zero_or_negative() {
-        // Arrange: server 10.100s, client 0
+    void begun_implausibly_slow_client_falls_back_to_server_nonzero() {
+        // server 10.100s, begun, client 15.000s (implausible) -> server 933 (0점 아님)
         LocalDateTime start = LocalDateTime.now();
         LocalDateTime serverEnd = start.plusSeconds(10).plusNanos(100_000_000L);
 
-        TimeRoomAttemptContext ctx = new TimeRoomAttemptContext(
-                100L, 1L, 1L, 1, start, serverEnd, new HashMap<>()
-        );
+        int score = handler.score(ctxWithBegun(start, serverEnd, Boolean.TRUE), clientElapsed(15000L));
 
-        Map<String, Object> submission = new HashMap<>();
-        submission.put("clientElapsedMs", 0L); // invalid
-
-        // Act
-        int score = handler.score(ctx, submission);
-
-        // Assert (should fall back to server elapsed)
         assertThat(score).isEqualTo(933);
     }
 
     @Test
-    void score_ignores_client_elapsed_when_missing() {
-        // Arrange: server 10.100s, submission has no clientElapsedMs
+    void begun_implausibly_fast_client_falls_back_to_server_nonzero() {
+        // server 10.100s, begun, client 5.000s (server보다 5.1s 빠름 -> 허용 3s 초과) -> server 933
         LocalDateTime start = LocalDateTime.now();
         LocalDateTime serverEnd = start.plusSeconds(10).plusNanos(100_000_000L);
 
-        TimeRoomAttemptContext ctx = new TimeRoomAttemptContext(
-                100L, 1L, 1L, 1, start, serverEnd, new HashMap<>()
-        );
+        int score = handler.score(ctxWithBegun(start, serverEnd, Boolean.TRUE), clientElapsed(5000L));
 
-        Map<String, Object> submission = new HashMap<>(); // empty
-
-        // Act
-        int score = handler.score(ctx, submission);
-
-        // Assert (should use server elapsed)
         assertThat(score).isEqualTo(933);
+    }
+
+    @Test
+    void not_begun_ignores_plausible_client_elapsed() {
+        // server 10.100s, not begun, client 10.000s -> strict server 사용 -> 933
+        LocalDateTime start = LocalDateTime.now();
+        LocalDateTime serverEnd = start.plusSeconds(10).plusNanos(100_000_000L);
+
+        assertThat(handler.score(ctxWithBegun(start, serverEnd, null), clientElapsed(10000L))).isEqualTo(933);
+        assertThat(handler.score(ctxWithBegun(start, serverEnd, Boolean.FALSE), clientElapsed(10000L))).isEqualTo(933);
+    }
+
+    @Test
+    void not_begun_with_implausible_server_time_is_zero() {
+        // server 200s, not begun -> server 값 그대로 -> 0점 (서버 시간 기준 판정)
+        LocalDateTime start = LocalDateTime.now();
+        LocalDateTime serverEnd = start.plusSeconds(200);
+
+        assertThat(handler.score(ctxWithBegun(start, serverEnd, null), clientElapsed(10000L))).isZero();
+    }
+
+    @Test
+    void score_ignores_client_elapsed_when_zero_or_negative() {
+        // server 10.100s, begun, client 0 (invalid) -> server 933
+        LocalDateTime start = LocalDateTime.now();
+        LocalDateTime serverEnd = start.plusSeconds(10).plusNanos(100_000_000L);
+
+        assertThat(handler.score(ctxWithBegun(start, serverEnd, Boolean.TRUE), clientElapsed(0L))).isEqualTo(933);
+        assertThat(handler.score(ctxWithBegun(start, serverEnd, Boolean.TRUE), clientElapsed(-500L))).isEqualTo(933);
+    }
+
+    @Test
+    void score_uses_server_elapsed_when_client_missing() {
+        // server 10.100s, begun, submission has no clientElapsedMs
+        LocalDateTime start = LocalDateTime.now();
+        LocalDateTime serverEnd = start.plusSeconds(10).plusNanos(100_000_000L);
+
+        assertThat(handler.score(ctxWithBegun(start, serverEnd, Boolean.TRUE), new HashMap<>())).isEqualTo(933);
     }
 
     @Test
     void score_handles_null_submission() {
-        // Arrange: server 10.100s, submission null
+        // server 10.100s, submission null -> server 933
         LocalDateTime start = LocalDateTime.now();
         LocalDateTime serverEnd = start.plusSeconds(10).plusNanos(100_000_000L);
 
-        TimeRoomAttemptContext ctx = new TimeRoomAttemptContext(
-                100L, 1L, 1L, 1, start, serverEnd, new HashMap<>()
-        );
-
-        // Act
-        int score = handler.score(ctx, null);
-
-        // Assert (should use server elapsed)
-        assertThat(score).isEqualTo(933);
+        assertThat(handler.score(ctxWithBegun(start, serverEnd, Boolean.TRUE), null)).isEqualTo(933);
     }
 
     @Test

@@ -11,6 +11,7 @@ import com.vgc.repository.event.photoexhibition.PhotoExhibitionConfigRepository;
 import com.vgc.dto.event.EventResponse;
 import com.vgc.entity.event.photoexhibition.PhotoExhibitionConfig;
 import com.vgc.service.event.photoexhibition.PhotoExhibitionPhaseResolver;
+import com.vgc.service.timeroom.TimeRoomPolicy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -51,6 +52,7 @@ public class EventService {
 
         // TIME_ROOM은 config 불필요
         if ("TIME_ROOM".equals(req.getType())) {
+            validateTimeRoomQuestWindow(req.getStartAt(), req.getEndAt());
             Event event = new Event();
             event.setType(EventType.TIME_ROOM);
             event.setTitle(req.getTitle());
@@ -99,6 +101,23 @@ public class EventService {
         return event;
     }
 
+    /**
+     * 시간의 방 퀘스트 오픈 시각(KST, 당일 09~17시)이 [startAt, endAt) 안에 있는지 검증.
+     * 종료가 자정 직후(예: 12/01 00:00)면 오픈 날짜가 전날로 계산되므로 여기서 거른다.
+     */
+    private static void validateTimeRoomQuestWindow(LocalDateTime startAt, LocalDateTime endAt) {
+        if (startAt == null || endAt == null) return;
+        for (String questKey : TimeRoomPolicy.QUEST_OPEN_HOURS.keySet()) {
+            LocalDateTime openAt = TimeRoomPolicy.questOpenAt(endAt, questKey);
+            if (openAt == null) continue;
+            if (openAt.isBefore(startAt) || !openAt.isBefore(endAt)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "시간의 방 퀘스트 오픈 시각(09·11·13·15·17시)이 이벤트 기간 안에 있어야 해요. "
+                                + "시작은 당일 09시 이전, 종료는 당일 17시 이후(예: 23:59)로 설정하세요.");
+            }
+        }
+    }
+
     @Transactional(readOnly = true)
     public EventResponse response(Event event) {
         if (event.getType() != EventType.PHOTO_EXHIBITION) return EventResponse.from(event);
@@ -137,6 +156,9 @@ public class EventService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "ACTIVE 상태에서만 연장할 수 있습니다.");
         }
         LocalDateTime newEnd = event.getEndAt().plusMinutes(minutes);
+        if (event.getType() == EventType.TIME_ROOM) {
+            validateTimeRoomQuestWindow(event.getStartAt(), newEnd);
+        }
         event.setEndAt(newEnd);
         log.warn("[Event EXTEND] id={} admin={} +{}min newEnd={}",
                 eventId, admin.getNickname(), minutes, newEnd);

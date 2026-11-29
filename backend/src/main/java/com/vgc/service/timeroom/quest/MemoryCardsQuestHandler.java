@@ -18,7 +18,9 @@ import java.util.stream.IntStream;
  * - 예: 12회·30초 = 930, 20회·60초 = 780, 40회·120초 = 480.
  *
  * start(): 8쌍 카드 배치(셔플된 심볼 ID 배열) 반환. 클라이언트는 _로 시작하는 정답 키는 받지 않음.
- * score(): 뒤집은 순서(flips)를 서버 배치로 재생해 시도횟수를 판정하고, clientElapsedMs 가 그럴듯하면 시간에 사용.
+ * score(): 뒤집은 순서(flips)를 서버 배치로 재생해 시도횟수를 판정한다.
+ *   경과시간은 ElapsedTime 규칙: 서버가 시작 버튼(/begin)을 기록했고 clientElapsedMs 가 그럴듯하면 클라이언트 값,
+ *   그 외에는 서버 startedAt ~ submittedAt 을 사용한다. 비정상 클라이언트 값으로 0점 처리하지 않는다.
  */
 @Component
 public class MemoryCardsQuestHandler implements TimeRoomQuestHandler {
@@ -72,12 +74,9 @@ public class MemoryCardsQuestHandler implements TimeRoomQuestHandler {
 
     @Override
     public int score(TimeRoomAttemptContext ctx, Map<String, Object> submission) {
-        long serverElapsedMs = java.time.temporal.ChronoUnit.MILLIS.between(ctx.startedAt(), ctx.submittedAt());
-
         // 클라이언트가 보낸 flips 추출
         List<Integer> flips = extractIntList(submission == null ? null : submission.get("flips"));
-        // 클라이언트 elapsed time (optional, 플래그 검증용)
-        Long clientElapsedMs = extractLong(submission == null ? null : submission.get("clientElapsedMs"));
+        Object clientElapsedObj = submission == null ? null : submission.get("clientElapsedMs");
 
         Object layoutObj = ctx.startPayload() == null ? null : ctx.startPayload().get("_shuffledSymbols");
         if (flips == null || !(layoutObj instanceof List<?> layoutRaw) || layoutRaw.size() != 16) {
@@ -113,22 +112,16 @@ public class MemoryCardsQuestHandler implements TimeRoomQuestHandler {
             return 0;
         }
 
-        // 최소 시간 검증
-        if (serverElapsedMs < MIN_ELAPSED_MS) {
+        // 경과시간: 시작 버튼 기록 + 그럴듯한 클라이언트 값이면 클라이언트 값, 아니면 서버 값 (ElapsedTime 규칙).
+        // implausible 한 클라이언트 값은 0점이 아니라 서버 값으로 대체한다(느린 네트워크 보호).
+        long usedMs = ElapsedTime.resolve(ctx, clientElapsedObj);
+
+        // 최소 시간 검증 (실제로 사용된 경과시간 기준)
+        if (usedMs < MIN_ELAPSED_MS) {
             return 0;
         }
 
-        // 클라이언트 elapsed time 범위 검증 (옵션)
-        if (clientElapsedMs != null) {
-            // 범위: serverElapsed - 3000 <= clientElapsed <= serverElapsed + 50
-            if (clientElapsedMs < serverElapsedMs - 3000 || clientElapsedMs > serverElapsedMs + 50) {
-                return 0;
-            }
-        }
-
         // 점수 계산: mistakes와 time 기반 steep falloff
-        // 네트워크 지연 제외: 클라이언트 측정값이 그럴듯하면 그것을 사용
-        long usedMs = clientElapsedMs != null ? clientElapsedMs : serverElapsedMs;
         return calculateScore(mistakes, usedMs);
     }
 
@@ -148,15 +141,6 @@ public class MemoryCardsQuestHandler implements TimeRoomQuestHandler {
             out.add(v);
         }
         return out;
-    }
-
-    private Long extractLong(Object value) {
-        if (value instanceof Long) {
-            return (Long) value;
-        } else if (value instanceof Number) {
-            return ((Number) value).longValue();
-        }
-        return null;
     }
 
     private Integer extractInt(Object value) {

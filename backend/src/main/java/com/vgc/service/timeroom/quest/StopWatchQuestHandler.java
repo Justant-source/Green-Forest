@@ -10,13 +10,11 @@ import java.util.Map;
 /**
  * 초침 멈추기: 정확히 10.000초에 멈추기
  * - start(): 최소한의 payload 반환 (클라이언트는 UI 표시용만 필요)
- * - score(): 클라이언트 측정 elapsed를 받으면 우선 사용(네트워크 지연 보정).
- *   서버의 startedAt ~ submittedAt 차이로 fallback.
+ * - score(): 경과시간은 ElapsedTime 규칙을 따른다.
+ *   서버가 "시작" 버튼(/begin)을 기록한 경우에만 클라이언트 clientElapsedMs 를 검토하고,
+ *   그럴듯하면(serverElapsed-3000 ≤ client ≤ serverElapsed+50, client > 0) 클라이언트 값을 사용한다.
+ *   그 외(미시작, 값 없음, 비정상 값)는 서버 startedAt ~ submittedAt 차이를 사용한다. 0점으로 떨어뜨리지 않는다.
  *   0초 0점 → 10초 1000점 → 20초 0점의 대칭 곡선 (calculateScore 참고).
- *
- * 클라이언트 elapsed 검증 (plausibility):
- *   0 < clientElapsedMs ≤ serverElapsedMs + 50 (최대 50ms 클라이언트가 더 빠름 허용)
- *   clientElapsedMs ≥ serverElapsedMs - 120000 (시작 버튼을 누르기 전 대기 시간 허용)
  */
 @Component
 public class StopWatchQuestHandler implements TimeRoomQuestHandler {
@@ -53,26 +51,8 @@ public class StopWatchQuestHandler implements TimeRoomQuestHandler {
 
     @Override
     public int score(TimeRoomAttemptContext ctx, Map<String, Object> submission) {
-        // 서버 경과 시간 계산
-        long serverElapsedMs = java.time.temporal.ChronoUnit.MILLIS.between(ctx.startedAt(), ctx.submittedAt());
-
-        // 클라이언트 경과 시간 추출 (plausibility check)
-        long elapsedMs = serverElapsedMs;
-        if (submission != null && submission.containsKey("clientElapsedMs")) {
-            Object clientElapsedObj = submission.get("clientElapsedMs");
-            if (clientElapsedObj instanceof Number) {
-                long clientElapsedMs = ((Number) clientElapsedObj).longValue();
-                // Plausibility check:
-                // - 0 < clientElapsedMs ≤ serverElapsedMs + 50 (최대 50ms 클라이언트가 더 빠름)
-                // - clientElapsedMs ≥ serverElapsedMs - 120000 (시작 버튼 누르기 전 대기 시간 허용)
-                if (clientElapsedMs > 0
-                        && clientElapsedMs <= serverElapsedMs + 50
-                        && clientElapsedMs >= serverElapsedMs - 120000) {
-                    elapsedMs = clientElapsedMs;
-                }
-                // 범위 밖이면 serverElapsedMs 사용 (silent fallback)
-            }
-        }
+        // 경과시간: 시작 버튼 기록 + 그럴듯한 클라이언트 값이면 클라이언트 값, 아니면 서버 값 (ElapsedTime 규칙)
+        long elapsedMs = ElapsedTime.resolve(ctx, submission == null ? null : submission.get("clientElapsedMs"));
 
         // 목표(10초)와의 오차 계산 (절댓값, ms 단위)
         double errorMs = Math.abs(elapsedMs - TARGET_MS);

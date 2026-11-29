@@ -95,7 +95,11 @@ public class TimeRoomService {
         for (TimeRoomQuestHandler handler : questRegistry.all()) {
             var best = bestRepository.findByEventIdAndUserIdAndQuestKey(eventId, user.getId(), handler.key());
             int attempts = attemptRepository.countByEventIdAndUserIdAndQuestKey(eventId, user.getId(), handler.key());
-            int nextAttemptCost = (!handler.retryable() || attempts == 0) ? 0 : TimeRoomPolicy.RETRY_COST;
+            // 아직 시작 전(_begunAtMs 없음)인 미제출 시도는 startAttempt 에서 무료로 재설정되므로 0원
+            var pending = attemptRepository.findFirstByEventIdAndUserIdAndQuestKeyAndSubmittedAtIsNullOrderByAttemptNoDesc(
+                eventId, user.getId(), handler.key());
+            boolean freeReset = pending.isPresent() && !isBegun(pending.get());
+            int nextAttemptCost = (!handler.retryable() || attempts == 0 || freeReset) ? 0 : TimeRoomPolicy.RETRY_COST;
 
             boolean locked = !isQuestOpen(event, handler.key(), user);
             long openAtMs = getQuestOpenAtMs(event, handler.key());
@@ -179,6 +183,19 @@ public class TimeRoomService {
             return buildAttemptStartDto(dup);
         }
 
+        // 아직 시작(begin) 전인 미제출 시도는 무료로 다시 발급한다(새로고침/화면 잠금 보호). 과금 없음.
+        if (unsubmitted.isPresent() && !isBegun(unsubmitted.get())) {
+            TimeRoomAttempt reset = unsubmitted.get();
+            Map<String, Object> resetPayload = handler.start(
+                new TimeRoomAttemptContext(eventId, uid, reset.getId(), reset.getAttemptNo(), now, null, new HashMap<>()));
+            reset.setStartPayload(serializePayload(resetPayload));
+            reset.setStartedAt(now);
+            if (key != null) {
+                reset.setIdempotencyKey(key);
+            }
+            return buildAttemptStartDto(attemptRepository.save(reset));
+        }
+
         int attemptNo = attemptRepository.countByEventIdAndUserIdAndQuestKey(eventId, uid, questKey) + 1;
         int cost = attemptNo == 1 ? 0 : TimeRoomPolicy.RETRY_COST;
         if (cost > 0
@@ -195,6 +212,35 @@ public class TimeRoomService {
             attempt.setIdempotencyKey(key);
         }
         return buildAttemptStartDto(attemptRepository.save(attempt));
+    }
+
+    /**
+     * 게임 시작 확정(begin). 대기 화면에서 실제 게임을 시작한 시각을 start payload 의 "_begunAtMs" 에 저장한다.
+     * 멱등: 이미 값이 있으면 처음 값을 유지한다. 채점 기준 시각은 이 값이 된다.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Map<String, Object> beginAttempt(Long eventId, User authUser, Long attemptId) {
+        Long uid = authUser.getId();
+        lockUser(uid);
+
+        Event event = getEventAndValidate(eventId);
+        requireActive(event);
+
+        TimeRoomAttempt attempt = loadOwnedAttempt(eventId, uid, attemptId);
+        if (attempt.getSubmittedAt() != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 제출된 시도예요.");
+        }
+
+        Map<String, Object> payload = deserializePayload(attempt.getStartPayload());
+        Long begunAtMs = begunAtMsOf(payload);
+        if (begunAtMs == null) {
+            begunAtMs = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"))
+                .atZone(java.time.ZoneId.of("Asia/Seoul")).toInstant().toEpochMilli();
+            payload.put("_begunAtMs", begunAtMs);
+            attempt.setStartPayload(serializePayload(payload));
+            attemptRepository.save(attempt);
+        }
+        return Map.of("begunAtMs", begunAtMs);
     }
 
     /** 시도 제출 (1회만 인정, 재요청은 첫 결과 반환). */
@@ -226,11 +272,28 @@ public class TimeRoomService {
         }
 
         LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
+        Map<String, Object> payload = deserializePayload(attempt.getStartPayload());
+        Long begunAtMs = begunAtMsOf(payload);
+        boolean begun = begunAtMs != null;
+        LocalDateTime effectiveStart = begun ? fromEpochMs(begunAtMs) : attempt.getStartedAt();
+        payload.put("_begun", begun);
+        Map<String, Object> rawSubmission = submission == null ? new HashMap<>() : submission;
         int score = handler.score(
             new TimeRoomAttemptContext(eventId, uid, attemptId, attempt.getAttemptNo(),
-                                      attempt.getStartedAt(), now, deserializePayload(attempt.getStartPayload())),
-            submission == null ? new HashMap<>() : submission);
+                                      effectiveStart, now, payload),
+            rawSubmission);
         score = Math.max(0, Math.min(score, TimeRoomPolicy.MAX_SCORE));
+
+        // 부정 방지 근거 기록 (클라이언트에는 "_" 키가 내려가지 않는다)
+        Map<String, Object> audit = new LinkedHashMap<>();
+        audit.put("submission", auditSubmission(rawSubmission));
+        audit.put("serverElapsedMs", java.time.Duration.between(effectiveStart, now).toMillis());
+        audit.put("issuedToSubmitMs", java.time.Duration.between(attempt.getStartedAt(), now).toMillis());
+        audit.put("begun", begun);
+        audit.put("clientElapsedMs", rawSubmission.get("clientElapsedMs"));
+        audit.put("score", score);
+        payload.put("_audit", audit);
+        attempt.setStartPayload(serializePayload(payload));
 
         attempt.setSubmittedAt(now);
         attempt.setScore(score);
@@ -268,12 +331,22 @@ public class TimeRoomService {
 
         // 순수 함수를 통해 마스킹된 항목 생성 (해제한 순위의 점수만 공개)
         Map<Integer, Long> unlocks = new java.util.TreeMap<>();
-        for (int r = 1; r <= 3; r++) {
-            Long until = activeUnlockUntilMs(eventId, authUser.getId(), questKey, r);
-            if (until != null) unlocks.put(r, until);
+        Set<Integer> unlockedRanks;
+        if (EventStatus.ACTIVE.equals(event.getStatus())) {
+            for (int r = 1; r <= 3; r++) {
+                Long until = activeUnlockUntilMs(eventId, authUser.getId(), questKey, r);
+                if (until != null) unlocks.put(r, until);
+            }
+            unlockedRanks = unlocks.keySet();
+        } else {
+            // 이벤트 종료(ENDED/SCORED) 후에는 모든 점수를 공개한다
+            unlockedRanks = Set.of(1, 2, 3);
         }
         List<TimeRoomRankingDto.RankEntry> entries =
-            maskRankingEntries(ranking, authUser.getId(), userNicknames, unlocks.keySet());
+            maskRankingEntries(ranking, authUser.getId(), userNicknames, unlockedRanks);
+        if (!EventStatus.ACTIVE.equals(event.getStatus())) {
+            unlocks.clear();
+        }
 
         return new TimeRoomRankingDto(questKey, false, ranking.size(), entries).withUnlocks(unlocks);
     }
@@ -291,6 +364,10 @@ public class TimeRoomService {
         lockUser(uid);
         Event event = getEventAndValidate(eventId);
         validateRankKey(questKey);
+        if (!EventStatus.ACTIVE.equals(event.getStatus())) {
+            // 종료 후에는 getRanking 이 모든 점수를 공개하므로 유료 조회를 받지 않는다
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "이벤트가 끝나 모든 점수가 공개됐어요.");
+        }
 
         String key = scopedKey(uid, idempotencyKey);
         var prev = key == null ? java.util.Optional.<TimeRoomRankView>empty() : rankViewRepository.findByIdempotencyKey(key);
@@ -406,24 +483,22 @@ public class TimeRoomService {
         if ("ADMIN".equals(user.getRole())) {
             return true;
         }
-        Integer openHour = TimeRoomPolicy.QUEST_OPEN_HOURS.get(questKey);
-        if (openHour == null) {
+        LocalDateTime openAt = TimeRoomPolicy.questOpenAt(event.getEndAt(), questKey);
+        if (openAt == null) {
             return true; // 오픈 시간이 없으면 항상 열림
         }
         LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
-        LocalDateTime openAt = event.getEndAt().withHour(openHour).withMinute(0).withSecond(0);
         return !now.isBefore(openAt);
     }
 
     /**
-     * 퀘스트 오픈 시간을 epoch ms로 반환.
+     * 퀘스트 오픈 시간을 epoch ms로 반환. 오픈 시간이 없으면 0.
      */
     private long getQuestOpenAtMs(Event event, String questKey) {
-        Integer openHour = TimeRoomPolicy.QUEST_OPEN_HOURS.get(questKey);
-        if (openHour == null) {
-            return 0; // 오픈 시간이 없으면 0
+        LocalDateTime openAt = TimeRoomPolicy.questOpenAt(event.getEndAt(), questKey);
+        if (openAt == null) {
+            return 0;
         }
-        LocalDateTime openAt = event.getEndAt().withHour(openHour).withMinute(0).withSecond(0);
         return openAt.atZone(java.time.ZoneId.of("Asia/Seoul")).toInstant().toEpochMilli();
     }
 
@@ -458,6 +533,39 @@ public class TimeRoomService {
 
         return new TimeRoomAttemptStartDto(attempt.getId(), attempt.getQuestKey(), attempt.getAttemptNo(),
                                           attempt.getCostDrops(), currentDrops, attempt.getStartedAt(), payload);
+    }
+
+    /** 시도 조회 + 소유/이벤트 일치 검사 (403). */
+    private TimeRoomAttempt loadOwnedAttempt(Long eventId, Long uid, Long attemptId) {
+        TimeRoomAttempt attempt = attemptRepository.findById(attemptId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "시도를 찾을 수 없습니다."));
+        if (!attempt.getEventId().equals(eventId) || !attempt.getUser().getId().equals(uid)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "권한이 없습니다.");
+        }
+        return attempt;
+    }
+
+    /** start payload 의 "_begunAtMs" (없으면 null). */
+    private static Long begunAtMsOf(Map<String, Object> payload) {
+        Object v = payload.get("_begunAtMs");
+        return v instanceof Number n ? n.longValue() : null;
+    }
+
+    private boolean isBegun(TimeRoomAttempt attempt) {
+        return begunAtMsOf(deserializePayload(attempt.getStartPayload())) != null;
+    }
+
+    private static LocalDateTime fromEpochMs(long epochMs) {
+        return java.time.Instant.ofEpochMilli(epochMs).atZone(java.time.ZoneId.of("Asia/Seoul")).toLocalDateTime();
+    }
+
+    /** 감사 로그용 제출 본문. 직렬화 결과가 4000자를 넘으면 본문 대신 크기만 남긴다. */
+    private Object auditSubmission(Map<String, Object> submission) {
+        String json = serializePayload(submission);
+        if (json.length() > 4000) {
+            return Map.of("truncated", true, "size", json.length());
+        }
+        return submission;
     }
 
     private String serializePayload(Map<String, Object> payload) {

@@ -16,9 +16,17 @@ class MemoryCardsQuestHandlerTest {
     private static final List<Integer> LAYOUT = List.of(0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7);
 
     private TimeRoomAttemptContext ctx(long elapsedMs) {
+        return ctx(elapsedMs, null);
+    }
+
+    /** begun: null 이면 _begun 키 없음(미시작), 아니면 그 값을 그대로 넣는다. */
+    private TimeRoomAttemptContext ctx(long elapsedMs, Boolean begun) {
         LocalDateTime start = LocalDateTime.of(2026, 11, 30, 12, 0, 0);
         Map<String, Object> payload = new HashMap<>();
         payload.put("_shuffledSymbols", LAYOUT);
+        if (begun != null) {
+            payload.put("_begun", begun);
+        }
         return new TimeRoomAttemptContext(1L, 1L, 1L, 1, start, start.plusNanos(elapsedMs * 1_000_000L), payload);
     }
 
@@ -129,34 +137,41 @@ class MemoryCardsQuestHandlerTest {
     }
 
     @Test
-    void client_elapsed_validation_ok_within_range() {
-        // serverElapsed = 25000, clientElapsed = 24500 (within -3000 to +50)
-        int score = handler.score(ctx(25_000), flipsWithClient(24_500, PERFECT));
-        assertThat(score).isGreaterThan(0);
+    void begun_plausible_client_elapsed_is_used() {
+        // serverElapsed = 25000, begun, clientElapsed = 24500 (within -3000 .. +50) -> 1000 - 2*9.5 = 981
+        assertThat(handler.score(ctx(25_000, true), flipsWithClient(24_500, PERFECT))).isEqualTo(981);
+        // client 25050 (+50 boundary) -> 1000 - 2*10.05 = 979.9 -> 980
+        assertThat(handler.score(ctx(25_000, true), flipsWithClient(25_050, PERFECT))).isEqualTo(980);
+        // client 22000 (-3000 boundary) -> 1000 - 2*7 = 986
+        assertThat(handler.score(ctx(25_000, true), flipsWithClient(22_000, PERFECT))).isEqualTo(986);
     }
 
     @Test
-    void client_elapsed_validation_ok_at_boundaries() {
-        // serverElapsed = 25000
-        // clientElapsed = 25050 (at +50 boundary)
-        int scoreHigh = handler.score(ctx(25_000), flipsWithClient(25_050, PERFECT));
-        assertThat(scoreHigh).isGreaterThan(0);
-
-        // clientElapsed = 22000 (at -3000 boundary)
-        int scoreLow = handler.score(ctx(25_000), flipsWithClient(22_000, PERFECT));
-        assertThat(scoreLow).isGreaterThan(0);
+    void begun_implausible_client_elapsed_falls_back_to_server_not_zero() {
+        // serverElapsed = 25000. client 25100 (> +50) or 21500 (< -3000) -> server 25000 -> 980 (0점 아님)
+        assertThat(handler.score(ctx(25_000, true), flipsWithClient(25_100, PERFECT))).isEqualTo(980);
+        assertThat(handler.score(ctx(25_000, true), flipsWithClient(21_500, PERFECT))).isEqualTo(980);
     }
 
     @Test
-    void client_elapsed_validation_fails_outside_range() {
-        // serverElapsed = 25000
-        // clientElapsed = 25100 (exceeds +50 boundary)
-        int scoreHigh = handler.score(ctx(25_000), flipsWithClient(25_100, PERFECT));
-        assertThat(scoreHigh).isZero();
+    void slow_mobile_network_still_scores_when_client_lags_server_by_more_than_3s() {
+        // 느린 네트워크: 서버 측정 30초, 클라이언트 측정 25초(서버보다 5초 짧음 -> 허용폭 초과)
+        // 이전 구현은 0점. 새 규칙은 서버 값 30초 사용 -> 1000 - 2*15 = 970
+        int score = handler.score(ctx(30_000, true), flipsWithClient(25_000, PERFECT));
+        assertThat(score).isEqualTo(970);
+    }
 
-        // clientElapsed = 21500 (exceeds -3000 boundary)
-        int scoreLow = handler.score(ctx(25_000), flipsWithClient(21_500, PERFECT));
-        assertThat(scoreLow).isZero();
+    @Test
+    void not_begun_ignores_client_elapsed() {
+        // not begun: 클라이언트 값(24500)이 그럴듯해도 서버 값 25000 사용 -> 980
+        assertThat(handler.score(ctx(25_000, false), flipsWithClient(24_500, PERFECT))).isEqualTo(980);
+        assertThat(handler.score(ctx(25_000), flipsWithClient(24_500, PERFECT))).isEqualTo(980);
+    }
+
+    @Test
+    void server_too_short_is_zero_even_with_begun_client() {
+        // 실제 사용 경과시간 기준 최소 시간 검증: 서버 2s, 클라이언트 5s(허용폭 초과) -> 서버 2s 사용 -> 0
+        assertThat(handler.score(ctx(2_000, true), flipsWithClient(5_000, PERFECT))).isZero();
     }
 
     @Test

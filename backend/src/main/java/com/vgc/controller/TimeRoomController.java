@@ -65,6 +65,17 @@ public class TimeRoomController {
     }
 
     /**
+     * POST /api/time-room/{eventId}/quests/{key}/attempts/{attemptId}/begin
+     * 대기 화면을 벗어나 실제 게임을 시작할 때 호출. 채점 기준 시각(_begunAtMs)을 확정한다(멱등).
+     */
+    @PostMapping("/{eventId}/quests/{key}/attempts/{attemptId}/begin")
+    public ResponseEntity<?> beginAttempt(@PathVariable Long eventId, @PathVariable String key,
+                                          @PathVariable Long attemptId, Authentication auth) {
+        User user = getCurrentUser(auth);
+        return ResponseEntity.ok(timeRoomService.beginAttempt(eventId, user, attemptId));
+    }
+
+    /**
      * POST /api/time-room/{eventId}/quests/{key}/attempts/{attemptId}/submit
      */
     @PostMapping("/{eventId}/quests/{key}/attempts/{attemptId}/submit")

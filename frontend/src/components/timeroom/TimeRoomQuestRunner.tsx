@@ -2,7 +2,7 @@
 
 import { useState, useRef } from "react";
 import { QUEST_COMPONENTS } from "./quests";
-import { timeRoomSubmit, timeRoomState, timeRoomStartAttempt, TimeRoomError } from "@/lib/timeroom/api";
+import { timeRoomSubmit, timeRoomState, timeRoomStartAttempt, timeRoomBeginAttempt, TimeRoomError } from "@/lib/timeroom/api";
 import type { TimeRoomState, QuestAttempt } from "@/lib/timeroom/api";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
 
@@ -102,6 +102,11 @@ export default function TimeRoomQuestRunner({
     onStateChange({ ...state, myDrops: next.myDrops });
   };
 
+  // 현재 시도(attempt) 기준으로 시작 시각 기록. 재시작 시 attempt 가 바뀌므로 렌더마다 새 클로저를 쓴다.
+  const handleBegin = async () => {
+    await timeRoomBeginAttempt(eventId, questKey, attempt.attemptId);
+  };
+
   if (result) {
     return (
       <div className="space-y-5">
@@ -157,6 +162,7 @@ export default function TimeRoomQuestRunner({
           onClose={handleClose}
           onRanking={onRanking}
           onRestart={handleRestart}
+          onBegin={handleBegin}
           retryCost={state.policy.retryCost}
           myDrops={state.myDrops}
         />

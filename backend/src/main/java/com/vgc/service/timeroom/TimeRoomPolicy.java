@@ -34,5 +34,16 @@ public class TimeRoomPolicy {
         }
     }});
 
+    /**
+     * 퀘스트 오픈 시각(KST). 오픈 시간이 없으면(OPEN_ALL 포함) null.
+     * 기준 날짜는 "종료 시각 1초 전"의 날짜다. 종료를 11/30 23:59 로 넣든 12/01 00:00 으로 넣든 11/30 에 열린다.
+     * (예전에는 endAt 날짜를 그대로 써서 12/01 00:00 종료 이벤트의 퀘스트가 12/01 에 열리는 문제가 있었다.)
+     */
+    public static java.time.LocalDateTime questOpenAt(java.time.LocalDateTime endAt, String questKey) {
+        Integer hour = QUEST_OPEN_HOURS.get(questKey);
+        if (hour == null || endAt == null) return null;
+        return endAt.minusSeconds(1).toLocalDate().atTime(hour, 0);
+    }
+
     private TimeRoomPolicy() {}
 }

@@ -196,6 +196,18 @@ export async function timeRoomStartAttempt(
   );
 }
 
+/** 게임 시작 시점 기록(멱등). 이후 서버는 이 시각부터 경과시간을 잰다. 준비 화면 대기 시간은 제외된다. */
+export async function timeRoomBeginAttempt(eventId: number, questKey: string, attemptId: number): Promise<{ begunAtMs: number }> {
+  return fetchWithRetry<{ begunAtMs: number }>(
+    `${BASE_URL}/time-room/${eventId}/quests/${questKey}/attempts/${attemptId}/begin`,
+    {
+      method: "POST",
+      headers: authHeaders(),
+    },
+    { maxRetries: 2 }
+  );
+}
+
 export async function timeRoomSubmit(
   eventId: number,
   questKey: string,

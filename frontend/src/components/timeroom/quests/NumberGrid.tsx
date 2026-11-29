@@ -19,9 +19,9 @@ const timeScoreOf = (ms: number) => {
 const estimate = (ms: number, wrong: number) =>
   Math.max(0, Math.min(1000, Math.round(timeScoreOf(ms) - WRONG_PENALTY * wrong)));
 
-export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRanking, retryCost = 10, myDrops = 0 }: QuestRunnerProps) {
+export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRanking, onBegin, retryCost = 10, myDrops = 0 }: QuestRunnerProps) {
   const layout = ((attempt.payload as { layout?: number[] } | null)?.layout ?? []) as number[];
-  const [phase, setPhase] = useState<"ready" | "playing" | "submitting" | "done" | "error">("ready");
+  const [phase, setPhase] = useState<"ready" | "starting" | "playing" | "submitting" | "done" | "error">("ready");
   const [nextNum, setNextNum] = useState(1);
   const [wrong, setWrong] = useState(0);
   const [elapsedMs, setElapsedMs] = useState(0);
@@ -44,18 +44,36 @@ export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRa
     if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
   }, []);
 
-  const start = () => {
-    if (layout.length !== 25) {
-      setError("게임 데이터를 불러올 수 없어요.");
-      setPhase("error");
-      return;
-    }
+  const beginPlay = () => {
     tapsRef.current = [];
     startRef.current = performance.now();
     setNextNum(1);
     setWrong(0);
     setElapsedMs(0);
     setPhase("playing");
+  };
+
+  // 서버 시작 기록 성공 후에만 게임을 시작한다. 실패하면 준비 화면에 에러를 띄우고 다시 누르게 한다.
+  const start = async () => {
+    if (layout.length !== 25) {
+      setError("게임 데이터를 불러올 수 없어요.");
+      setPhase("error");
+      return;
+    }
+    if (!onBegin) {
+      beginPlay();
+      return;
+    }
+    setError(null);
+    setPhase("starting");
+    try {
+      await onBegin();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "게임을 시작하지 못했어요. 다시 눌러 주세요.");
+      setPhase("ready");
+      return;
+    }
+    beginPlay();
   };
 
   const submit = async (ms: number) => {
@@ -105,6 +123,8 @@ export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRa
         `${FREE_SEC}초까지는 감점이 없고, 15~30초는 0.5초당 -1점, 30초부터는 0.25초당 -1점이에요.`,
         `잘못 누르면 1회당 -${WRONG_PENALTY}점이에요(게임은 계속돼요).`,
         "25를 누르는 즉시 시간이 멈추고 점수가 자동 제출돼요.",
+        "‘게임 시작’을 누르기 전에는 나가도 무료 도전이 사라지지 않아요.",
+        "게임을 시작한 뒤에 나가면 이번 도전 기회가 사용돼요. 준비가 되면 시작해 주세요.",
       ]}
     />
   );
@@ -141,12 +161,17 @@ export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRa
     );
   }
 
-  if (phase === "ready") {
+  if (phase === "ready" || phase === "starting") {
     return (
       <div className="flex flex-col items-center py-4">
         <QuestHeader title="시간의 숫자판" goal="1부터 25까지 순서대로 최대한 빠르게 터치하세요!" />
-        <button onClick={start} className="w-full max-w-sm bg-forest-500 hover:bg-forest-600 text-white font-bold py-3 rounded-lg transition active:scale-95">
-          게임 시작
+        {error && <p className="text-sm text-red-600 mb-3 text-center">{error}</p>}
+        <button
+          onClick={() => void start()}
+          disabled={phase === "starting"}
+          className="w-full max-w-sm bg-forest-500 hover:bg-forest-600 disabled:bg-gray-300 text-white font-bold py-3 rounded-lg transition active:scale-95 disabled:active:scale-100"
+        >
+          {phase === "starting" ? "준비 중..." : "게임 시작"}
         </button>
         {guide}
       </div>

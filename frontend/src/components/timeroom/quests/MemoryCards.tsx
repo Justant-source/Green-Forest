@@ -17,18 +17,18 @@ const estimateScore = (moves: number, ms: number) =>
     Math.min(1000, Math.round(1000 - 10 * Math.max(0, moves - MIN_MOVES) - TIME_PENALTY_PER_SEC * Math.max(0, ms / 1000 - FREE_SEC)))
   );
 
-export default function MemoryCards({ attempt, onSubmit, onClose, onRestart, onRanking, retryCost = 10, myDrops = 0 }: QuestRunnerProps) {
+export default function MemoryCards({ attempt, onSubmit, onClose, onRestart, onRanking, onBegin, retryCost = 10, myDrops = 0 }: QuestRunnerProps) {
   const layout = (attempt.payload.cardLayout as number[]) || [];
   const [matched, setMatched] = useState<boolean[]>(() => layout.map(() => false));
   const [flipped, setFlipped] = useState<number[]>([]);
   const [moves, setMoves] = useState(0);
   const [elapsedMs, setElapsedMs] = useState(0);
-  const [phase, setPhase] = useState<"playing" | "submitting" | "done" | "error">("playing");
+  const [phase, setPhase] = useState<"ready" | "starting" | "playing" | "submitting" | "done" | "error">("ready");
   const [result, setResult] = useState<{ score: number; best: number; improved: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const flipsRef = useRef<number[]>([]);
-  const startRef = useRef(performance.now());
+  const startRef = useRef(0);
   const finalMsRef = useRef(0);
   const lockRef = useRef(false);
 
@@ -40,6 +40,30 @@ export default function MemoryCards({ attempt, onSubmit, onClose, onRestart, onR
     const id = setInterval(() => setElapsedMs(performance.now() - startRef.current), 50);
     return () => clearInterval(id);
   }, [phase]);
+
+  const beginPlay = () => {
+    startRef.current = performance.now();
+    setElapsedMs(0);
+    setPhase("playing");
+  };
+
+  // 서버 시작 기록 성공 후에만 카드를 열고 시간을 잰다. 실패하면 준비 화면에 에러를 띄우고 다시 누르게 한다.
+  const start = async () => {
+    if (!onBegin) {
+      beginPlay();
+      return;
+    }
+    setError(null);
+    setPhase("starting");
+    try {
+      await onBegin();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "게임을 시작하지 못했어요. 다시 눌러 주세요.");
+      setPhase("ready");
+      return;
+    }
+    beginPlay();
+  };
 
   const submit = async (ms: number) => {
     setPhase("submitting");
@@ -98,6 +122,8 @@ export default function MemoryCards({ attempt, onSubmit, onClose, onRestart, onR
         "시도(카드 2장 뒤집기)는 8회까지 감점이 없고, 초과하면 1회당 -10점이에요.",
         "시간은 15초까지 감점이 없고, 이후 0.5초당 -1점이에요.",
         "마지막 짝을 맞추는 즉시 시간이 멈추고 점수가 자동 제출돼요.",
+        "‘게임 시작’을 누르기 전에는 나가도 무료 도전이 사라지지 않아요.",
+        "게임을 시작한 뒤에 나가면 이번 도전 기회가 사용돼요. 준비가 되면 시작해 주세요.",
       ]}
     />
   );
@@ -118,6 +144,24 @@ export default function MemoryCards({ attempt, onSubmit, onClose, onRestart, onR
           }
         />
         <QuestActions onRestart={onRestart} retryCost={retryCost} myDrops={myDrops} onClose={onClose} onRanking={onRanking} />
+        {guide}
+      </div>
+    );
+  }
+
+  if (phase === "ready" || phase === "starting") {
+    return (
+      <div className="flex flex-col items-center py-4">
+        <QuestHeader title="기억의 조각" goal="같은 그림 8쌍을 모두 맞추세요!" />
+        {error && <p className="text-sm text-red-600 mb-3 text-center">{error}</p>}
+        <button
+          onClick={() => void start()}
+          disabled={phase === "starting"}
+          className="w-full max-w-sm bg-forest-500 hover:bg-forest-600 disabled:bg-gray-300 text-white font-bold py-3 rounded-lg transition active:scale-95 disabled:active:scale-100"
+          data-testid="memory-start-button"
+        >
+          {phase === "starting" ? "준비 중..." : "게임 시작"}
+        </button>
         {guide}
       </div>
     );

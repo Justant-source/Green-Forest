@@ -22,6 +22,8 @@ interface TimeRoomRankingPanelProps {
   state: TimeRoomState;
   onStateChange: (state: TimeRoomState) => void;
   onClose: () => void;
+  /** 이벤트 종료 후: 점수가 항상 공개되므로 잠금/물방울 UI와 자동 새로고침을 끈다 */
+  ended?: boolean;
 }
 
 export default function TimeRoomRankingPanel({
@@ -29,6 +31,7 @@ export default function TimeRoomRankingPanel({
   state,
   onStateChange,
   onClose,
+  ended = false,
 }: TimeRoomRankingPanelProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<"OVERALL" | string>("OVERALL");
@@ -76,8 +79,9 @@ export default function TimeRoomRankingPanel({
     fetchRankingList(activeTab);
   }, [activeTab, eventId]);
 
-  // Set up 10s refresh interval
+  // Set up 10s refresh interval (종료 후에는 결과가 확정되어 자동 새로고침하지 않는다)
   useEffect(() => {
+    if (ended) return undefined;
     if (refreshIntervalRef.current) clearInterval(refreshIntervalRef.current);
     refreshIntervalRef.current = setInterval(() => {
       fetchRankingList(activeTab);
@@ -86,7 +90,7 @@ export default function TimeRoomRankingPanel({
     return () => {
       if (refreshIntervalRef.current) clearInterval(refreshIntervalRef.current);
     };
-  }, [activeTab, eventId]);
+  }, [activeTab, eventId, ended]);
 
   // 잠금 해제 남은 시간(초) 표시용 1초 틱, 만료 시 목록 재조회
   useEffect(() => {
@@ -146,6 +150,7 @@ export default function TimeRoomRankingPanel({
   };
 
   const handleViewRank = (rank: number) => {
+    if (ended) return;
     setConfirmation({
       type: "first",
       questKey: activeTab,
@@ -277,6 +282,8 @@ export default function TimeRoomRankingPanel({
                       <td className="py-3 px-2 text-right font-semibold text-gray-900">
                         {entry.score !== null ? (
                           entry.score
+                        ) : ended ? (
+                          <span className="text-gray-400">—</span>
                         ) : (
                           <button
                             type="button"
@@ -296,6 +303,7 @@ export default function TimeRoomRankingPanel({
             </div>
           )}
 
+          {!ended && (
           <div className="pt-2 space-y-1">
             {anyUnlockedRemainMs > 0 ? (
               <p className="text-xs text-green-700 text-center font-semibold">
@@ -312,10 +320,12 @@ export default function TimeRoomRankingPanel({
               </p>
             )}
           </div>
+          )}
         </div>
       )}
 
       {/* 정보 */}
+      {!ended && (
       <div className="mt-4 text-center">
         <button
           onClick={handleClose}
@@ -324,9 +334,10 @@ export default function TimeRoomRankingPanel({
           ← 시간의 방으로 돌아가기
         </button>
       </div>
+      )}
 
-      {/* 확인 모달 */}
-      {confirmation.type && (
+      {/* 확인 모달 (종료 후에는 잠금 해제 자체가 없음) */}
+      {!ended && confirmation.type && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-40">
           <div className="bg-white rounded-lg shadow-xl max-w-sm mx-4 p-6 space-y-4">
             <h2 className="text-lg font-bold text-gray-900">

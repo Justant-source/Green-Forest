@@ -1,11 +1,11 @@
 ---
 title: L3 — 컨트롤러 분류 · HTTP 매핑
-last_updated: 2026-11-29
+last_updated: 2026-11-30
 ---
 
 # backend/30-components/controller-structure
 
-> `@RestController` / `@Controller` 개수와 HTTP 매핑 합계는 **코드가 정본**. 2026-11-29 `*Controller.java` 실측 36파일, HTTP 매핑 **218** (TimeRoom 4컨트롤러 +19).
+> `@RestController` / `@Controller` 개수와 HTTP 매핑 합계는 **코드가 정본**. 2026-11-30 `*Controller.java` 실측 36파일, HTTP 매핑 **229** (TimeRoom 4컨트롤러 25개).
 > 계획서 스냅샷의 199는 코드와 불일치 — **코드가 정본**.
 
 ---
@@ -125,34 +125,40 @@ flowchart TB
 
 `SurveyController` `/api/surveys`: 생성(`POST /`)은 로그인 회원. `PATCH .../close`, `PATCH .../close-by-post/{postId}`는 작성자 또는 관리자. `GET /{id}/votes`는 관리자, 또는 비익명 설문의 작성자. `PATCH /{id}/meta`, `PATCH /{id}/options/{optionId}`, `DELETE .../options/{optionId}`, `POST /{id}/admin-options`는 작성자 또는 관리자. 배송여부 변경은 관리자만 반영. 일반 회원이 보낸 공지/배송/참여자추가 플래그는 서버에서 무시한다. `closesAt`은 타임존 없는 벽시계(서울 시각)로 저장·비교한다.
 
-**시간의 방 (TimeRoom) — 4개 컨트롤러, 19개 엔드포인트.**
+**시간의 방 (TimeRoom) — 4개 컨트롤러, 25개 엔드포인트.**
 
-`TimeRoomController` `/api/time-room` (인증 필수): 회원 참여 엔드포인트 6개.
+`TimeRoomController` `/api/time-room` (인증 필수): 회원 참여 엔드포인트 7개.
 - `POST /{eventId}/enter` — 참가 등록 (사용자-이벤트 UNIQUE).
-- `GET /{eventId}/state` — 현재 상태 조회. 퀘스트별 `locked`·`openAtMs`(오픈 시각: 이벤트 종료일 09/11/13/15/17시 KST, `TimeRoomPolicy.QUEST_OPEN_HOURS`). 잠긴 퀘스트는 title `???`로 마스킹. 관리자(ADMIN)는 잠금 면제. 재도전 비용은 전 퀘스트 10💧.
-- `POST /{eventId}/quests/{key}/attempts` — 퀘스트 시작. Idempotency-Key 헤더 선택 사항. 비용 차감 (`UserRepository.deductDrops`, 원자적). 오픈 전 퀘스트(시작·제출·덕담·점령)는 403 "아직 열리지 않은 퀘스트예요. HH시에 열려요.". 사용자 행 `SELECT ... FOR UPDATE` 직렬화.
-- `POST /{eventId}/quests/{key}/attempts/{attemptId}/submit` — 퀘스트 제출·채점.
-- `GET /{eventId}/ranking?questKey=OVERALL|<KEY>` — 탭별 전 참가자 순위 목록(`rank,userId,nickname,score,me`). 1~3위 `score`는 잠금 해제(아래) 전에는 null, 해제 중이면 공개(`unlockedUntilMs`·`serverNowMs`). 잠긴 퀘스트는 `locked=true`·빈 목록. 점령전/종합은 점수 동기화 후 계산.
-- `POST /{eventId}/ranking/top` — body `{questKey, rank(1~3, 기본 1)}`. 해당 순위 1개의 점수만 잠금 해제 (10💧 차감, 그 탭의 그 순위만 1분간 공개, Idempotency-Key 선택). 같은 순위 해제 중 재요청·해당 순위 참가자 없음은 무과금. 응답 `top[{rank,nickname,score}]`(요청한 순위 1건). `GET /ranking` 은 `unlockedUntilMsByRank`(해제된 순위→만료 epoch ms)를 함께 준다. 이전 `/ranking/first`·`/ranking/second`·`/ranking/me`는 삭제.
+- `GET /{eventId}/state` — 현재 상태 조회. 퀘스트별 `locked`·`openAtMs`(오픈 시각: `TimeRoomPolicy.questOpenAt` = 종료 시각 1초 전 날짜의 09/11/13/15/17시 KST. TIME_ROOM 생성·연장 시 오픈 시각이 [startAt, endAt) 밖이면 400). 잠긴 퀘스트는 title `???`로 마스킹. 관리자(ADMIN)는 잠금 면제. 재도전 비용은 전 퀘스트 10💧. `nextAttemptCost`는 시작(begin) 전 미제출 시도가 있으면 0.
+- `POST /{eventId}/quests/{key}/attempts` — 퀘스트 시작. Idempotency-Key 헤더 선택 사항. 비용 차감 (`UserRepository.deductDrops`, 원자적). 오픈 전 퀘스트(시작·제출·덕담·점령)는 403 "아직 열리지 않은 퀘스트예요. HH시에 열려요.". 사용자 행 `SELECT ... FOR UPDATE` 직렬화. 5초 이내 재요청은 같은 시도 반환, 시작(begin) 전 미제출 시도는 무과금으로 새 문제를 다시 발급(같은 attemptId), 시작 후 이탈한 시도는 사용한 것으로 센다.
+- `POST /{eventId}/quests/{key}/attempts/{attemptId}/begin` — 게임 시작 확정. start payload `_begunAtMs` 에 서버 시각 기록(멱등). 채점 시간 기준점. 제출된 시도·비활성 이벤트는 409.
+- `POST /{eventId}/quests/{key}/attempts/{attemptId}/submit` — 퀘스트 제출·채점. begin 한 시도만 클라이언트 경과 시간을 [서버-3초, 서버+50ms] 범위에서 채택, 그 외는 서버 측정 시간(0점 처리 없음). 제출 본문·서버/클라이언트 경과를 start payload `_audit` 에 기록.
+- `GET /{eventId}/ranking?questKey=OVERALL|<KEY>` — 탭별 전 참가자 순위 목록(`rank,userId,nickname,score,me`). 1~3위 `score`는 잠금 해제(아래) 전에는 null, 해제 중이면 공개(`unlockedUntilMs`·`serverNowMs`). 잠긴 퀘스트는 `locked=true`·빈 목록. 점령전/종합은 점수 동기화 후 계산. 이벤트가 ACTIVE 가 아니면 1~3위 점수도 모두 공개.
+- `POST /{eventId}/ranking/top` — body `{questKey, rank(1~3, 기본 1)}`. 해당 순위 1개의 점수만 잠금 해제 (10💧 차감, 그 탭의 그 순위만 1분간 공개, Idempotency-Key 선택). 같은 순위 해제 중 재요청·해당 순위 참가자 없음은 무과금. 이벤트 종료 후 409. 응답 `top[{rank,nickname,score}]`(요청한 순위 1건). `GET /ranking` 은 `unlockedUntilMsByRank`(해제된 순위→만료 epoch ms)를 함께 준다. 이전 `/ranking/first`·`/ranking/second`·`/ranking/me`는 삭제.
 
-`TimeRoomWishController` `/api/time-room/{eventId}/wishes` (인증 필수): 덕담 엔드포인트 4개.
-- `GET /targets` — 덕담 대상 목록.
-- `POST /` — 덕담 전송.
-- `GET /mine` — 내가 보낸 덕담.
-- `GET /received` — 내가 받은 덕담 (이벤트 ENDED/SCORED만).
+`TimeRoomWishController` `/api/time-room/{eventId}/wishes` (인증 필수): 덕담 엔드포인트 7개. 랭킹 없음, 보낸 덕담 1개당 200점(최대 5명·1000점).
+- `GET /targets` — 덕담 대상 목록(`id,nickname,alreadySent`).
+- `POST /` — 덕담 전송 `{toUserId,message(1~100자)}`. 수신자별 멱등.
+- `GET /mine` — 내가 보낸 덕담(`readAt` 포함).
+- `GET /received` — 내가 받은 덕담(언제든, 종료 후에도).
+- `POST /{wishId}/read` — 읽음 처리(수신자만).
+- `POST /read-all` — 모두 읽음.
+- `GET /unread-count` — 안 읽은 수.
 
 `TimeRoomTerritoryController` `/api/time-room/{eventId}/territory` (인증 필수): 시간 조각 점령전(`TERRITORY`) 엔드포인트 2개. 응답의 시각은 모두 epoch ms.
 - `GET /` — 5x5 보드(칸 소유자 id·닉네임·잠금 만료) + 내 보유 칸 수·누적 보유 시간(`myHoldMs`)·쿨다운·실시간 내 점수(`myScore`, 종료 전 1위 999·종료 후 `scoreFinal=true` 이면 1000) (클라이언트가 `myHoldMs` 기준으로 보간). 순위는 응답·push에 포함하지 않으며, 다른 퀘스트와 같이 랭킹 목록(`GET /ranking`)으로 조회하며 1~3위 점수만 `/ranking/top`(10💧, 1분간 공개)으로 확인한다.
 - `POST /claim` — 칸 점령 `{cell:0..24}`. 사용자 행 FOR UPDATE → 칸 행 FOR UPDATE 순으로 직렬화(READ_COMMITTED). 잠금 10초·쿨다운 3초·최대 4칸. 400(내 칸/종료)·403(미입장)·409(잠금/쿨다운/최대/DB 잠금 경합). 커밋 후 `/topic/time-room/{eventId}/territory` 로 공개 보드를 push(150ms 합치기). 운영 환경은 `NEXT_PUBLIC_WS_URL` 미설정이라 클라이언트 2초 폴링이 주 채널.
 
-`TimeRoomAdminController` `/api/admin/time-room/{eventId}` (관리자): 시상 관리 엔드포인트 7개.
+`TimeRoomAdminController` `/api/admin/time-room/{eventId}` (관리자): 시상 관리 엔드포인트 9개.
 - `GET /results` — 순위 미리보기.
-- `POST /awards/finalize` — 시상 확정 (비관적 락).
+- `POST /awards/finalize[?force=true]` — 시상 확정 (비관적 락). 이벤트 종료 전 409. `force=true` 는 삭제 후 재계산하되 지급 처리된 상이 있으면 409.
 - `GET /awards` — 확정된 시상 목록 (지급 체크).
 - `PATCH /awards/{id}/delivered` — 배송 상태 토글.
 - `GET /entries` — 참가자 목록.
 - `POST /entries` — 수동 참가자 추가 (멱등).
 - `GET /non-entrants` — 미입장자 목록.
+- `GET /attempts?questKey=&limit=50` — 제출된 시도 감사 목록(점수순, `serverElapsedMs·clientElapsedMs·begun·flags[NOT_BEGUN, CLIENT_GAP>1.5s, NO_AUDIT]`).
+- `GET /attempts/{attemptId}` — 시도 1건의 `_audit` 원본(제출 본문 포함).
 
 Idempotency-Key 범위: 사용자별 스코프.
 

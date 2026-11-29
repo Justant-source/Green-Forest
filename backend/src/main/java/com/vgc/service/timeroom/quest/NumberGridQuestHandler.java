@@ -4,14 +4,13 @@ import com.vgc.service.timeroom.TimeRoomAttemptContext;
 import com.vgc.service.timeroom.TimeRoomQuestHandler;
 import org.springframework.stereotype.Component;
 
-import java.time.temporal.ChronoUnit;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
 
 /**
  * 시간의 숫자판 (NUMBER_GRID) 핸들러.
@@ -23,6 +22,9 @@ import java.util.Random;
  * - 15초까지는 시간 감점 없음. 15~30초는 0.5초당 1점, 30초 이후는 0.25초당 1점 감점(밀리초 연속, 0 미만은 0).
  * - 클라이언트는 모든 터치(틀린 것 포함)를 순서대로 보내고, 서버가 재생해 잘못 누른 횟수를 센다.
  * - 25까지 완주하지 못했거나 5초 미만(매크로 의심): 0점
+ * - 경과시간은 ElapsedTime 규칙: 서버가 시작 버튼(/begin)을 기록한 경우에만 그럴듯한 clientElapsedMs 를 사용하고,
+ *   그 외에는 서버 startedAt ~ submittedAt 을 사용한다(0점으로 떨어뜨리지 않는다).
+ * - 배치(layout)는 매 start() 마다 SecureRandom 으로 섞는다. 같은 시도 재진입 시에도 배치를 미리 알 수 없게 하기 위함.
  */
 @Component
 public class NumberGridQuestHandler implements TimeRoomQuestHandler {
@@ -56,16 +58,13 @@ public class NumberGridQuestHandler implements TimeRoomQuestHandler {
 
     @Override
     public Map<String, Object> start(TimeRoomAttemptContext ctx) {
-        // seed는 eventId + userId + attemptNo 조합
-        long seed = ctx.eventId() * 1000000L + ctx.userId() * 1000L + ctx.attemptNo();
-        Random random = new Random(seed);
-
+        // 매 start() 마다 비결정적으로 섞는다 (eventId/userId/attemptNo 로 시드하면 재진입 시 배치가 노출됨)
         // 1~25를 섞은 배치 생성
         List<Integer> numbers = new ArrayList<>();
         for (int i = 1; i <= GRID_SIZE; i++) {
             numbers.add(i);
         }
-        Collections.shuffle(numbers, random);
+        Collections.shuffle(numbers, new SecureRandom());
 
         Map<String, Object> payload = new HashMap<>();
         // 클라이언트에 배치 전달 (1~25의 순서)
@@ -106,14 +105,8 @@ public class NumberGridQuestHandler implements TimeRoomQuestHandler {
             return 0; // 완주하지 못함
         }
 
-        long elapsedMs = ChronoUnit.MILLIS.between(ctx.startedAt(), ctx.submittedAt());
-        // 클라이언트 측정값(시작 버튼 누른 뒤 경과)이 서버 측정과 모순되지 않으면 사용.
-        // 시작 버튼을 누르기 전 대기 시간(최대 120초)을 허용한다.
-        Object ce = submission.get("clientElapsedMs");
-        if (ce instanceof Number n) {
-            long c = n.longValue();
-            if (c > 0 && c <= elapsedMs + 50 && c >= elapsedMs - 120000) elapsedMs = c;
-        }
+        // 경과시간: 시작 버튼 기록 + 그럴듯한 클라이언트 값이면 클라이언트 값, 아니면 서버 값 (ElapsedTime 규칙)
+        long elapsedMs = ElapsedTime.resolve(ctx, submission.get("clientElapsedMs"));
 
         // 5초 미만: 매크로 의심 (0점)
         if (elapsedMs < MIN_MILLISECONDS) {
