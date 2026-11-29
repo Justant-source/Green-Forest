@@ -266,19 +266,27 @@ public class TimeRoomService {
             userNicknames.put(row.userId(), user.getNickname());
         }
 
-        // 순수 함수를 통해 마스킹된 항목 생성 (1~3위 잠금 해제 중이면 점수 공개)
-        Long unlockedUntilMs = activeUnlockUntilMs(eventId, authUser.getId(), questKey);
+        // 순수 함수를 통해 마스킹된 항목 생성 (해제한 순위의 점수만 공개)
+        Map<Integer, Long> unlocks = new java.util.TreeMap<>();
+        for (int r = 1; r <= 3; r++) {
+            Long until = activeUnlockUntilMs(eventId, authUser.getId(), questKey, r);
+            if (until != null) unlocks.put(r, until);
+        }
         List<TimeRoomRankingDto.RankEntry> entries =
-            maskRankingEntries(ranking, authUser.getId(), userNicknames, unlockedUntilMs != null);
+            maskRankingEntries(ranking, authUser.getId(), userNicknames, unlocks.keySet());
 
-        return new TimeRoomRankingDto(questKey, false, ranking.size(), entries).withUnlockedUntil(unlockedUntilMs);
+        return new TimeRoomRankingDto(questKey, false, ranking.size(), entries).withUnlocks(unlocks);
     }
 
     /**
-     * 1~3위 점수 조회 (유료, 10 drops, Idempotency-Key 지원). 멱등 재요청은 과금 없이 현재 값을 돌려준다.
+     * 순위별 점수 조회 (유료, 순위당 10 drops, 1분간 해제, Idempotency-Key 지원).
+     * 요청한 순위(1~3) 한 개만 공개한다. 멱등 재요청은 과금 없이 현재 값을 돌려준다.
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public TimeRoomTopRankDto viewTopRank(Long eventId, User authUser, String questKey, String idempotencyKey) {
+    public TimeRoomTopRankDto viewTopRank(Long eventId, User authUser, String questKey, int rank, String idempotencyKey) {
+        if (rank < 1 || rank > 3) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "1~3위만 조회할 수 있어요.");
+        }
         Long uid = authUser.getId();
         lockUser(uid);
         Event event = getEventAndValidate(eventId);
@@ -292,28 +300,28 @@ public class TimeRoomService {
 
         List<TimeRoomRankingService.RankRow> ranking = ranking(eventId, questKey);
         LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
-        if (ranking.isEmpty()) {
-            // 참가자가 없으면 차감하지 않고 반환
+        if (ranking.size() < rank) {
+            // 해당 순위 참가자가 없으면 차감하지 않고 반환
             return new TimeRoomTopRankDto(questKey, List.of(), 0, userRepository.findTotalDrops(uid), now);
         }
-        List<TimeRoomTopRankDto.Entry> top = topEntries(ranking, nicknamesOf(ranking));
+        List<TimeRoomTopRankDto.Entry> top = topEntries(ranking, nicknamesOf(ranking)).subList(rank - 1, rank);
 
         if (prev.isPresent()) {
             return new TimeRoomTopRankDto(questKey, top, prev.get().getCostDrops(),
                                           userRepository.findTotalDrops(uid), prev.get().getViewedAt());
         }
         // 이미 잠금 해제 중(1분)이면 재과금 없이 그대로 돌려준다
-        if (activeUnlockUntilMs(eventId, uid, questKey) != null) {
+        if (activeUnlockUntilMs(eventId, uid, questKey, rank) != null) {
             return new TimeRoomTopRankDto(questKey, top, 0, userRepository.findTotalDrops(uid), now);
         }
 
         int cost = TimeRoomPolicy.TOP_VIEW_COST;
-        int balance = dropService.deductForTimeRoom(uid, cost, "시간의 방 1~3위 점수 조회 '" + questKey + "'");
+        int balance = dropService.deductForTimeRoom(uid, cost, "시간의 방 " + rank + "위 점수 조회 '" + questKey + "'");
         if (balance < 0) {
             throw new ResponseStatusException(HttpStatus.PAYMENT_REQUIRED, "물방울이 부족합니다.");
         }
 
-        TimeRoomRankView rv = new TimeRoomRankView(eventId, uid, "TOP3", questKey, cost, now);
+        TimeRoomRankView rv = new TimeRoomRankView(eventId, uid, "RANK" + rank, questKey, cost, now);
         rv.setResultScore(top.get(0).score);
         rv.setResultTotal(ranking.size());
         rv.setIdempotencyKey(key);
@@ -321,10 +329,10 @@ public class TimeRoomService {
         return new TimeRoomTopRankDto(questKey, top, cost, balance, now);
     }
 
-    /** 1~3위 점수 잠금 해제 만료 시각(epoch ms). 해제 중이 아니면 null. */
-    private Long activeUnlockUntilMs(Long eventId, Long uid, String questKey) {
+    /** 해당 순위 점수 잠금 해제 만료 시각(epoch ms). 해제 중이 아니면 null. */
+    private Long activeUnlockUntilMs(Long eventId, Long uid, String questKey, int rank) {
         return rankViewRepository
-            .findFirstByEventIdAndUserIdAndQuestKeyAndKindOrderByViewedAtDesc(eventId, uid, questKey, "TOP3")
+            .findFirstByEventIdAndUserIdAndQuestKeyAndKindOrderByViewedAtDesc(eventId, uid, questKey, "RANK" + rank)
             .map(rv -> rv.getViewedAt().atZone(java.time.ZoneId.of("Asia/Seoul")).toInstant().toEpochMilli()
                 + TimeRoomPolicy.TOP_UNLOCK_SECONDS * 1000L)
             .filter(until -> until > System.currentTimeMillis())
@@ -479,19 +487,19 @@ public class TimeRoomService {
             List<TimeRoomRankingService.RankRow> ranking,
             Long callerId,
             java.util.Map<Long, String> userNicknames) {
-        return maskRankingEntries(ranking, callerId, userNicknames, false);
+        return maskRankingEntries(ranking, callerId, userNicknames, java.util.Set.<Integer>of());
     }
 
     public static List<TimeRoomRankingDto.RankEntry> maskRankingEntries(
             List<TimeRoomRankingService.RankRow> ranking,
             Long callerId,
             java.util.Map<Long, String> userNicknames,
-            boolean unlocked) {
+            java.util.Set<Integer> unlockedRanks) {
         List<TimeRoomRankingDto.RankEntry> entries = new ArrayList<>();
 
         for (int i = 0; i < ranking.size(); i++) {
             TimeRoomRankingService.RankRow row = ranking.get(i);
-            Integer score = (i < 3 && !unlocked) ? null : row.score();  // 1~3등 점수는 null
+            Integer score = (i < 3 && !unlockedRanks.contains(i + 1)) ? null : row.score();  // 1~3등 점수는 해제 전 null
             boolean isMe = row.userId().equals(callerId);
             String nickname = userNicknames.getOrDefault(row.userId(), "Unknown");
 

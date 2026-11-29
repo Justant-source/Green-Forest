@@ -14,6 +14,7 @@ interface ConfirmationState {
   type: "first" | null;
   questKey: string;
   cost: number;
+  rank: number;
 }
 
 interface TimeRoomRankingPanelProps {
@@ -36,7 +37,7 @@ export default function TimeRoomRankingPanel({
   const [rankingList, setRankingList] = useState<TimeRoomRankingList | null>(null);
   const [recvAt, setRecvAt] = useState(0);
   const [, setTick] = useState(0);
-  const [confirmation, setConfirmation] = useState<ConfirmationState>({ type: null, questKey: "", cost: 0 });
+  const [confirmation, setConfirmation] = useState<ConfirmationState>({ type: null, questKey: "", cost: 0, rank: 1 });
   const inFlightRef = useRef(false);
   const refreshIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -94,16 +95,21 @@ export default function TimeRoomRankingPanel({
     }, 1000);
     return () => clearInterval(id);
   }, []);
-  const unlockRemainMs =
-    rankingList?.unlockedUntilMs && rankingList.serverNowMs
-      ? rankingList.unlockedUntilMs - rankingList.serverNowMs - (Date.now() - recvAt)
-      : 0;
-  const unlocked = unlockRemainMs > 0;
-  const wasUnlockedRef = useRef(false);
+  // 순위별 잠금 해제 남은 시간(ms). 해제되지 않은 순위는 0
+  const remainMsOf = (rank: number) => {
+    const until = rankingList?.unlockedUntilMsByRank?.[String(rank)];
+    return until && rankingList?.serverNowMs ? until - rankingList.serverNowMs - (Date.now() - recvAt) : 0;
+  };
+  const remains = [1, 2, 3].map(remainMsOf);
+  const unlockedKey = remains.map((r) => (r > 0 ? 1 : 0)).join("");
+  const wasUnlockedKeyRef = useRef("000");
   useEffect(() => {
-    if (wasUnlockedRef.current && !unlocked) fetchRankingList(activeTab);
-    wasUnlockedRef.current = unlocked;
-  }, [unlocked]);
+    // 해제 중이던 순위가 만료되면 목록을 다시 불러와 점수를 다시 가린다
+    const prev = wasUnlockedKeyRef.current;
+    if ([0, 1, 2].some((i) => prev[i] === "1" && unlockedKey[i] === "0")) fetchRankingList(activeTab);
+    wasUnlockedKeyRef.current = unlockedKey;
+  }, [unlockedKey]);
+  const anyUnlockedRemainMs = Math.max(0, ...remains);
 
   const handleConfirmViewFirst = async () => {
     if (inFlightRef.current || state.myDrops < state.policy.topViewCost)
@@ -114,7 +120,7 @@ export default function TimeRoomRankingPanel({
       setLoading(true);
       setError(null);
 
-      const result = await timeRoomRankingTop(eventId, activeTab);
+      const result = await timeRoomRankingTop(eventId, activeTab, confirmation.rank);
 
       // state 갱신
       onStateChange({
@@ -123,7 +129,7 @@ export default function TimeRoomRankingPanel({
       });
 
       await fetchRankingList(activeTab);
-      setConfirmation({ type: null, questKey: "", cost: 0 });
+      setConfirmation({ type: null, questKey: "", cost: 0, rank: 1 });
     } catch (err) {
       const msg =
         err instanceof TimeRoomError
@@ -132,18 +138,19 @@ export default function TimeRoomRankingPanel({
             ? err.message
             : "조회 실패";
       setError(msg);
-      setConfirmation({ type: null, questKey: "", cost: 0 });
+      setConfirmation({ type: null, questKey: "", cost: 0, rank: 1 });
     } finally {
       setLoading(false);
       inFlightRef.current = false;
     }
   };
 
-  const handleViewFirst = () => {
+  const handleViewRank = (rank: number) => {
     setConfirmation({
       type: "first",
       questKey: activeTab,
       cost: state.policy.topViewCost,
+      rank,
     });
   };
 
@@ -271,10 +278,10 @@ export default function TimeRoomRankingPanel({
                         ) : (
                           <button
                             type="button"
-                            onClick={handleViewFirst}
+                            onClick={() => handleViewRank(entry.rank)}
                             disabled={loading || isActiveQuestLocked}
-                            aria-label="점수 잠금 해제"
-                            className="px-3 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-300 text-2xl leading-none disabled:opacity-50"
+                            aria-label={`${entry.rank}위 점수 잠금 해제`}
+                            className="text-2xl leading-none bg-transparent border-0 p-0 cursor-pointer hover:scale-110 transition-transform disabled:opacity-50"
                           >
                             🔒
                           </button>
@@ -288,13 +295,18 @@ export default function TimeRoomRankingPanel({
           )}
 
           <div className="pt-2 space-y-1">
-            {unlocked ? (
+            {anyUnlockedRemainMs > 0 ? (
               <p className="text-xs text-green-700 text-center font-semibold">
-                🔓 1~3위 점수 공개 중 · {Math.ceil(unlockRemainMs / 1000)}초 남음
+                🔓 공개 중 ·{" "}
+                {remains
+                  .map((r, i) => (r > 0 ? `${i + 1}위 ${Math.ceil(r / 1000)}초` : null))
+                  .filter(Boolean)
+                  .join(" · ")}{" "}
+                남음
               </p>
             ) : (
               <p className="text-xs text-gray-600 text-center">
-                🔒를 누르면 💧{state.policy.topViewCost}로 1~3위 점수를 1분간 볼 수 있어요. 랭킹은 실시간으로 변해요.
+                순위의 🔒를 누르면 💧{state.policy.topViewCost}로 그 순위의 점수를 1분간 볼 수 있어요. 랭킹은 실시간으로 변해요.
               </p>
             )}
           </div>
@@ -316,7 +328,7 @@ export default function TimeRoomRankingPanel({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-40">
           <div className="bg-white rounded-lg shadow-xl max-w-sm mx-4 p-6 space-y-4">
             <h2 className="text-lg font-bold text-gray-900">
-              1~3위 점수 잠금 해제
+              {confirmation.rank}위 점수 잠금 해제
             </h2>
 
             <div className="space-y-2 text-sm text-gray-700">
@@ -324,13 +336,13 @@ export default function TimeRoomRankingPanel({
                 물방울 <span className="font-semibold">{confirmation.cost}개</span>가 차감돼요.
               </p>
               <p className="text-gray-600">
-                1~3위 점수를 1분 동안 볼 수 있어요. 해제할까요?
+                {confirmation.rank}위 점수를 1분 동안 볼 수 있어요. 해제할까요?
               </p>
             </div>
 
             <div className="flex gap-3 pt-2">
               <button
-                onClick={() => setConfirmation({ type: null, questKey: "", cost: 0 })}
+                onClick={() => setConfirmation({ type: null, questKey: "", cost: 0, rank: 1 })}
                 disabled={loading}
                 className="flex-1 py-2 px-4 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 disabled:bg-gray-100 font-semibold text-sm transition"
               >

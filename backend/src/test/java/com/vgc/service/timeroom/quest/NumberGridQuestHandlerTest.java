@@ -12,22 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * NUMBER_GRID 핸들러 단위 테스트.
- * 점수 계산 공식: Gaussian-like scoring
- * - Formula: score = 1000 * exp(-((t - T0) / sigma)^2)
- * - T0 = 12000ms (12초, expert-fast 기준)
- * - sigma = 8000ms (표준편차)
- * - 5초 미만: 0 (매크로)
- *
- * SCORING TABLE:
- * | Time (s) | Elapsed (ms) | Expected Score |
- * |----------|--------------|-----------------|
- * | 12       | 12000        | ~1000          |
- * | 15       | 15000        | ~779           |
- * | 20       | 20000        | ~386           |
- * | 25       | 25000        | ~153           |
- * | 30       | 30000        | ~54            |
- * | 40       | 40000        | ~15            |
- * | 50       | 50000        | ~5             |
+ * 점수 = 1000*(1-((경과초-15)/105)^2) - 10*오답, 120초에 0점, 음수 없음, 0..1000. 5초 미만은 0(매크로).
  */
 class NumberGridQuestHandlerTest {
 
@@ -68,253 +53,100 @@ class NumberGridQuestHandlerTest {
         }
     }
 
-    @Test
-    void testScorePerfectTime() {
+    private int scoreOf(long elapsedMs, List<Integer> taps) {
         TimeRoomAttemptContext ctxStart = new TimeRoomAttemptContext(
             1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of()
         );
         Map<String, Object> payload = handler.start(ctxStart);
-
-        // 12초 (perfect time)
         LocalDateTime start = LocalDateTime.now();
-        LocalDateTime end = start.plusSeconds(12);
+        LocalDateTime end = start.plusNanos(elapsedMs * 1_000_000L);
+        TimeRoomAttemptContext ctx = new TimeRoomAttemptContext(1L, 1L, 1L, 1, start, end, payload);
+        return handler.score(ctx, Map.of("taps", taps, "completed", true));
+    }
 
-        // 정답 순서로 제출
+    private static List<Integer> cleanTaps() {
+        List<Integer> taps = new java.util.ArrayList<>();
+        for (int i = 1; i <= 25; i++) taps.add(i);
+        return taps;
+    }
+
+    /** 정답 순서에 오답 터치(현재 정답이 아닌 숫자)를 wrong 번 끼워 넣는다. */
+    private static List<Integer> tapsWithWrong(int wrong) {
         List<Integer> taps = new java.util.ArrayList<>();
         for (int i = 1; i <= 25; i++) {
+            if (i <= wrong) taps.add(i == 25 ? 24 : 25); // 현재 기대값(i)이 아닌 숫자
             taps.add(i);
         }
-
-        TimeRoomAttemptContext ctxScore = new TimeRoomAttemptContext(
-            1L, 1L, 1L, 1, start, end, payload
-        );
-        Map<String, Object> submission = Map.of("taps", taps, "completed", true);
-
-        int score = handler.score(ctxScore, submission);
-        assertEquals(1000, score);
+        return taps;
     }
 
     @Test
-    void testScoreGaussianDecay() {
-        TimeRoomAttemptContext ctxStart = new TimeRoomAttemptContext(
-            1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of()
-        );
-        Map<String, Object> payload = handler.start(ctxStart);
-
-        // 20초 (1 sigma from perfect) -> ~exp(-1) * 1000 ~= 368
-        LocalDateTime start = LocalDateTime.now();
-        LocalDateTime end = start.plusSeconds(20);
-
-        List<Integer> taps = new java.util.ArrayList<>();
-        for (int i = 1; i <= 25; i++) {
-            taps.add(i);
-        }
-
-        TimeRoomAttemptContext ctxScore = new TimeRoomAttemptContext(
-            1L, 1L, 1L, 1, start, end, payload
-        );
-        Map<String, Object> submission = Map.of("taps", taps, "completed", true);
-
-        int score = handler.score(ctxScore, submission);
-        assertTrue(score > 500 && score < 560, "Score at 20s should be ~527, got " + score);
+    void testNoPenaltyUpTo15Seconds() {
+        assertEquals(1000, scoreOf(12_000, cleanTaps()));
+        assertEquals(1000, scoreOf(15_000, cleanTaps()));
     }
 
     @Test
-    void testScoreCasualTime() {
-        TimeRoomAttemptContext ctxStart = new TimeRoomAttemptContext(
-            1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of()
-        );
-        Map<String, Object> payload = handler.start(ctxStart);
+    void testAcceleratingDropAfter15() {
+        assertEquals(991, scoreOf(25_000, cleanTaps()));
+        assertEquals(943, scoreOf(40_000, cleanTaps()));
+        assertEquals(816, scoreOf(60_000, cleanTaps()));
+        assertEquals(490, scoreOf(90_000, cleanTaps()));
+        assertEquals(0, scoreOf(120_000, cleanTaps()));
+        assertEquals(0, scoreOf(200_000, cleanTaps()));
+    }
 
-        // 25초 (casual speed)
-        LocalDateTime start = LocalDateTime.now();
-        LocalDateTime end = start.plusNanos(25_000L * 1_000_000L);
+    @Test
+    void testDropAcceleratesNotLinear() {
+        int d1 = scoreOf(30_000, cleanTaps()) - scoreOf(45_000, cleanTaps());   // 15초 구간 하락폭
+        int d2 = scoreOf(75_000, cleanTaps()) - scoreOf(90_000, cleanTaps());   // 같은 15초 구간, 뒤쪽이 더 큼
+        assertTrue(d2 > d1 * 2, d1 + " vs " + d2);
+    }
 
-        List<Integer> taps = new java.util.ArrayList<>();
-        for (int i = 1; i <= 25; i++) {
-            taps.add(i);
-        }
+    @Test
+    void testWrongTapCosts10Each() {
+        assertEquals(990, scoreOf(10_000, tapsWithWrong(1)));
+        assertEquals(970, scoreOf(10_000, tapsWithWrong(3)));
+        // 오답 3회 + 30초 = 980 - 30
+        assertEquals(950, scoreOf(30_000, tapsWithWrong(3)));
+    }
 
-        TimeRoomAttemptContext ctxScore = new TimeRoomAttemptContext(
-            1L, 1L, 1L, 1, start, end, payload
-        );
-        Map<String, Object> submission = Map.of("taps", taps, "completed", true);
-
-        int score = handler.score(ctxScore, submission);
-        assertTrue(score > 100 && score < 300, "Casual player score should be 150-350, got " + score);
+    @Test
+    void testNeverNegative() {
+        assertEquals(0, scoreOf(120_000, tapsWithWrong(5)));
+        assertEquals(0, NumberGridQuestHandler.calculateScore(900_000, 50));
+        assertEquals(0, NumberGridQuestHandler.calculateScore(100_000, 40));
+        assertEquals(1000, NumberGridQuestHandler.calculateScore(0, 0));
     }
 
     @Test
     void testScoreMacroDetection() {
-        TimeRoomAttemptContext ctxStart = new TimeRoomAttemptContext(
-            1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of()
-        );
-        Map<String, Object> payload = handler.start(ctxStart);
-
-        // 3초 (매크로 의심)
-        LocalDateTime start = LocalDateTime.now();
-        LocalDateTime end = start.plusSeconds(3);
-
-        List<Integer> taps = new java.util.ArrayList<>();
-        for (int i = 1; i <= 25; i++) {
-            taps.add(i);
-        }
-
-        TimeRoomAttemptContext ctxScore = new TimeRoomAttemptContext(
-            1L, 1L, 1L, 1, start, end, payload
-        );
-        Map<String, Object> submission = Map.of("taps", taps, "completed", true);
-
-        int score = handler.score(ctxScore, submission);
-        assertEquals(0, score);
+        assertEquals(0, scoreOf(3_000, cleanTaps()));
     }
 
     @Test
-    void testScoreVeryFastButNotMacro() {
-        TimeRoomAttemptContext ctxStart = new TimeRoomAttemptContext(
-            1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of()
-        );
-        Map<String, Object> payload = handler.start(ctxStart);
-
-        // 6초 (매크로 의심은 아니지만 매우 빠름)
-        LocalDateTime start = LocalDateTime.now();
-        LocalDateTime end = start.plusSeconds(6);
-
-        List<Integer> taps = new java.util.ArrayList<>();
-        for (int i = 1; i <= 25; i++) {
-            taps.add(i);
-        }
-
-        TimeRoomAttemptContext ctxScore = new TimeRoomAttemptContext(
-            1L, 1L, 1L, 1, start, end, payload
-        );
-        Map<String, Object> submission = Map.of("taps", taps, "completed", true);
-
-        int score = handler.score(ctxScore, submission);
-        assertTrue(score > 900, "Very fast time should score high: " + score);
+    void testIncompleteIsZero() {
+        assertEquals(0, scoreOf(15_000, cleanTaps().subList(0, 20)));
     }
 
     @Test
-    void testScoreSlowTime() {
-        TimeRoomAttemptContext ctxStart = new TimeRoomAttemptContext(
-            1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of()
-        );
-        Map<String, Object> payload = handler.start(ctxStart);
-
-        // 50초 (매우 느린 시간)
-        LocalDateTime start = LocalDateTime.now();
-        LocalDateTime end = start.plusNanos(50_000L * 1_000_000L);
-
-        List<Integer> taps = new java.util.ArrayList<>();
-        for (int i = 1; i <= 25; i++) {
-            taps.add(i);
-        }
-
-        TimeRoomAttemptContext ctxScore = new TimeRoomAttemptContext(
-            1L, 1L, 1L, 1, start, end, payload
-        );
-        Map<String, Object> submission = Map.of("taps", taps, "completed", true);
-
-        int score = handler.score(ctxScore, submission);
-        assertTrue(score >= 0 && score < 5, "Very slow time should score very low: " + score);
-    }
-
-    @Test
-    void testScoreIncorrectSequence() {
-        TimeRoomAttemptContext ctxStart = new TimeRoomAttemptContext(
-            1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of()
-        );
-        Map<String, Object> payload = handler.start(ctxStart);
-
-        LocalDateTime start = LocalDateTime.now();
-        LocalDateTime end = start.plusSeconds(10);
-
-        // 순서 틀림 (랜덤)
-        List<Integer> taps = Arrays.asList(1, 2, 3, 5, 4, 6, 7, 8, 9, 10,
-                                           11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
-                                           21, 22, 23, 24, 25);
-
-        TimeRoomAttemptContext ctxScore = new TimeRoomAttemptContext(
-            1L, 1L, 1L, 1, start, end, payload
-        );
-        Map<String, Object> submission = Map.of("taps", taps, "completed", true);
-
-        int score = handler.score(ctxScore, submission);
-        assertEquals(0, score);
-    }
-
-    @Test
-    void testScoreIncomplete() {
-        TimeRoomAttemptContext ctxStart = new TimeRoomAttemptContext(
-            1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of()
-        );
-        Map<String, Object> payload = handler.start(ctxStart);
-
-        LocalDateTime start = LocalDateTime.now();
-        LocalDateTime end = start.plusSeconds(10);
-
-        // 20개만 제출 (25개 미만)
-        List<Integer> taps = new java.util.ArrayList<>();
-        for (int i = 1; i <= 20; i++) {
-            taps.add(i);
-        }
-
-        TimeRoomAttemptContext ctxScore = new TimeRoomAttemptContext(
-            1L, 1L, 1L, 1, start, end, payload
-        );
-        Map<String, Object> submission = Map.of("taps", taps, "completed", false);
-
-        int score = handler.score(ctxScore, submission);
-        assertEquals(0, score);
+    void testInvalidNumberIsZero() {
+        List<Integer> taps = cleanTaps();
+        taps.add(99);
+        assertEquals(0, scoreOf(15_000, taps));
     }
 
     @Test
     void testScoreDeterminism() {
-        TimeRoomAttemptContext ctx1 = new TimeRoomAttemptContext(
-            1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of()
-        );
-        Map<String, Object> payload1 = handler.start(ctx1);
-
-        TimeRoomAttemptContext ctx2 = new TimeRoomAttemptContext(
-            1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of()
-        );
-        Map<String, Object> payload2 = handler.start(ctx2);
-
-        @SuppressWarnings("unchecked")
-        List<Integer> layout1 = (List<Integer>) payload1.get("layout");
-        @SuppressWarnings("unchecked")
-        List<Integer> layout2 = (List<Integer>) payload2.get("layout");
-
-        assertEquals(layout1, layout2);
+        TimeRoomAttemptContext c = new TimeRoomAttemptContext(1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of());
+        assertEquals(handler.start(c).get("layout"), handler.start(c).get("layout"));
     }
 
     @Test
-    void testAllScoresAreIntegersInRange() {
-        TimeRoomAttemptContext ctxStart = new TimeRoomAttemptContext(
-            1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of()
-        );
-        Map<String, Object> payload = handler.start(ctxStart);
-
-        List<Integer> taps = new java.util.ArrayList<>();
-        for (int i = 1; i <= 25; i++) {
-            taps.add(i);
-        }
-
-        // Test various elapsed times
-        for (long elapsedMs = 6000; elapsedMs <= 60000; elapsedMs += 2000) {
-            LocalDateTime start = LocalDateTime.now();
-            LocalDateTime end = start.plusNanos(elapsedMs * 1_000_000L);
-
-            TimeRoomAttemptContext ctxScore = new TimeRoomAttemptContext(
-                1L, 1L, 1L, 1, start, end, payload
-            );
-            Map<String, Object> submission = Map.of("taps", taps, "completed", true);
-
-            int score = handler.score(ctxScore, submission);
-            assertTrue(score >= 0 && score <= 1000,
-                    "Score for elapsed time " + elapsedMs + "ms should be 0-1000, got " + score);
-            // Verify it's an integer
-            assertEquals(score, Math.round(score), "Score should be an integer");
+    void testAllScoresInRange() {
+        for (long ms = 6000; ms <= 600_000; ms += 7000) {
+            int sc = scoreOf(ms, tapsWithWrong(5));
+            assertTrue(sc >= 0 && sc <= 1000, "got " + sc);
         }
     }
 }

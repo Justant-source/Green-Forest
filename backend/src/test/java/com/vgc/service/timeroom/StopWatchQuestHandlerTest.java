@@ -34,55 +34,40 @@ class StopWatchQuestHandlerTest {
     // ===== calculateScore() pure function tests =====
 
     @Test
-    void calculateScore_zero_error_should_return_1000() {
+    void calculateScore_curve_points() {
         assertThat(StopWatchQuestHandler.calculateScore(0.0)).isEqualTo(1000);
+        assertThat(StopWatchQuestHandler.calculateScore(500.0)).isEqualTo(850);   // 9.5초 / 10.5초
+        assertThat(StopWatchQuestHandler.calculateScore(1000.0)).isEqualTo(700);  // 9초 / 11초
+        assertThat(StopWatchQuestHandler.calculateScore(3000.0)).isEqualTo(500);  // 7초 / 13초
+        assertThat(StopWatchQuestHandler.calculateScore(5000.0)).isEqualTo(300);  // 5초 / 15초
+        assertThat(StopWatchQuestHandler.calculateScore(10000.0)).isEqualTo(0);   // 0초 / 20초
+        assertThat(StopWatchQuestHandler.calculateScore(15000.0)).isEqualTo(0);
     }
 
     @Test
-    void calculateScore_100ms_error_should_return_900() {
-        // e=100: 1000 - 100*(100/100)^2 = 1000 - 100 = 900
-        assertThat(StopWatchQuestHandler.calculateScore(100.0)).isEqualTo(900);
+    void calculateScore_near_top_points() {
+        assertThat(StopWatchQuestHandler.calculateScore(10.0)).isEqualTo(979);
+        assertThat(StopWatchQuestHandler.calculateScore(50.0)).isEqualTo(953);
+        assertThat(StopWatchQuestHandler.calculateScore(100.0)).isEqualTo(933);
+        assertThat(StopWatchQuestHandler.calculateScore(200.0)).isEqualTo(905);
     }
 
     @Test
-    void calculateScore_50ms_error_should_return_975() {
-        // e=50: 1000 - 100*(50/100)^2 = 1000 - 100*0.25 = 1000 - 25 = 975
-        assertThat(StopWatchQuestHandler.calculateScore(50.0)).isEqualTo(975);
+    void calculateScore_symmetric_before_and_after_10s() {
+        for (double e : new double[]{7, 120, 640, 2100, 4200, 7300}) {
+            assertThat(StopWatchQuestHandler.calculateScore(-e)).isEqualTo(StopWatchQuestHandler.calculateScore(e));
+        }
     }
 
     @Test
-    void calculateScore_200ms_error_should_be_around_258() {
-        // e=200: 900*exp(-(200-100)/80) = 900*exp(-1.25) ≈ 258
-        int score = StopWatchQuestHandler.calculateScore(200.0);
-        assertThat(score).isBetween(255, 260);
-    }
-
-    @Test
-    void calculateScore_300ms_error_should_be_around_74() {
-        // e=300: 900*exp(-(300-100)/80) = 900*exp(-2.5) ≈ 74
-        int score = StopWatchQuestHandler.calculateScore(300.0);
-        assertThat(score).isBetween(70, 78);
-    }
-
-    @Test
-    void calculateScore_500ms_error_should_be_around_6() {
-        // e=500: 900*exp(-(500-100)/80) = 900*exp(-5) ≈ 6
-        int score = StopWatchQuestHandler.calculateScore(500.0);
-        assertThat(score).isBetween(3, 10);
-    }
-
-    @Test
-    void calculateScore_clamped_to_zero_minimum() {
-        // very large error should clamp to 0
-        int score = StopWatchQuestHandler.calculateScore(10000.0);
-        assertThat(score).isEqualTo(0);
-    }
-
-    @Test
-    void calculateScore_clamped_to_1000_maximum() {
-        // should never exceed 1000
-        int score = StopWatchQuestHandler.calculateScore(0.0);
-        assertThat(score).isEqualTo(1000);
+    void calculateScore_monotonic_decreasing_and_in_range() {
+        int prev = 1001;
+        for (double e = 0; e <= 12000; e += 3.7) {
+            int sc = StopWatchQuestHandler.calculateScore(e);
+            assertThat(sc).isBetween(0, 1000);
+            assertThat(sc).isLessThanOrEqualTo(prev);
+            prev = sc;
+        }
     }
 
     // ===== score() method tests (server elapsed) =====
@@ -118,7 +103,7 @@ class StopWatchQuestHandlerTest {
         int score = handler.score(ctx, new HashMap<>());
 
         // Assert
-        assertThat(score).isEqualTo(900);
+        assertThat(score).isEqualTo(933);
     }
 
     @Test
@@ -135,7 +120,7 @@ class StopWatchQuestHandlerTest {
         int score = handler.score(ctx, new HashMap<>());
 
         // Assert
-        assertThat(score).isEqualTo(975);
+        assertThat(score).isEqualTo(953);
     }
 
     @Test
@@ -152,7 +137,7 @@ class StopWatchQuestHandlerTest {
         int score = handler.score(ctx, new HashMap<>());
 
         // Assert
-        assertThat(score).isBetween(255, 260);
+        assertThat(score).isEqualTo(905);
     }
 
     @Test
@@ -169,7 +154,7 @@ class StopWatchQuestHandlerTest {
         int score = handler.score(ctx, new HashMap<>());
 
         // Assert (same as 50ms positive error)
-        assertThat(score).isEqualTo(975);
+        assertThat(score).isEqualTo(953);
     }
 
     // ===== clientElapsedMs plausibility tests =====
@@ -196,9 +181,9 @@ class StopWatchQuestHandlerTest {
 
     @Test
     void score_ignores_client_elapsed_when_too_fast() {
-        // Arrange: server 10.100s, client 5.000s (cheating: client much faster)
+        // Arrange: server 200s, client 5.000s (대기 허용 120초 초과 → 서버 시간으로 fallback)
         LocalDateTime start = LocalDateTime.now();
-        LocalDateTime serverEnd = start.plusSeconds(10).plusNanos(100_000_000L);
+        LocalDateTime serverEnd = start.plusSeconds(200);
 
         TimeRoomAttemptContext ctx = new TimeRoomAttemptContext(
                 100L, 1L, 1L, 1, start, serverEnd, new HashMap<>()
@@ -210,8 +195,8 @@ class StopWatchQuestHandlerTest {
         // Act
         int score = handler.score(ctx, submission);
 
-        // Assert (should fall back to server elapsed of 100ms error = 900)
-        assertThat(score).isEqualTo(900);
+        // Assert (서버 경과 200s → 20초 초과 → 0점)
+        assertThat(score).isZero();
     }
 
     @Test
@@ -231,7 +216,7 @@ class StopWatchQuestHandlerTest {
         int score = handler.score(ctx, submission);
 
         // Assert (should fall back to server elapsed)
-        assertThat(score).isEqualTo(900);
+        assertThat(score).isEqualTo(933);
     }
 
     @Test
@@ -251,11 +236,11 @@ class StopWatchQuestHandlerTest {
         int score = handler.score(ctx, submission);
 
         // Assert (should use client elapsed: 50ms error = 975)
-        assertThat(score).isEqualTo(975);
+        assertThat(score).isEqualTo(953);
     }
 
     @Test
-    void score_allows_client_up_to_3000ms_slower_due_to_latency() {
+    void score_allows_client_faster_than_server_within_idle_allowance() {
         // Arrange: server 10.100s, client 7.200s (client measured 2.9s less: plausible)
         LocalDateTime start = LocalDateTime.now();
         LocalDateTime serverEnd = start.plusSeconds(10).plusNanos(100_000_000L);
@@ -270,9 +255,8 @@ class StopWatchQuestHandlerTest {
         // Act
         int score = handler.score(ctx, submission);
 
-        // Assert (should use client elapsed: 3100ms error ≈ 0 -> should be very low)
-        int score3s = handler.score(ctx, submission);
-        assertThat(score3s).isLessThan(10); // very high error
+        // Assert (클라이언트 값 7.2초 사용: 오차 2800ms → 520점)
+        assertThat(score).isEqualTo(520);
     }
 
     @Test
@@ -292,7 +276,7 @@ class StopWatchQuestHandlerTest {
         int score = handler.score(ctx, submission);
 
         // Assert (should fall back to server elapsed)
-        assertThat(score).isEqualTo(900);
+        assertThat(score).isEqualTo(933);
     }
 
     @Test
@@ -311,7 +295,7 @@ class StopWatchQuestHandlerTest {
         int score = handler.score(ctx, submission);
 
         // Assert (should use server elapsed)
-        assertThat(score).isEqualTo(900);
+        assertThat(score).isEqualTo(933);
     }
 
     @Test
@@ -328,7 +312,7 @@ class StopWatchQuestHandlerTest {
         int score = handler.score(ctx, null);
 
         // Assert (should use server elapsed)
-        assertThat(score).isEqualTo(900);
+        assertThat(score).isEqualTo(933);
     }
 
     @Test

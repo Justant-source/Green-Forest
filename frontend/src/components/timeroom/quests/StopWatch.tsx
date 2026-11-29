@@ -3,291 +3,195 @@
 import { useState, useEffect, useRef } from "react";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
 
+const TARGET_MS = 10000;
+
+/** 서버 공식과 동일: 0초 0점 → 10초 1000점 → 20초 0점 (9.5초/10.5초=850, 9초/11초=700, 7초/13초=500, 5초/15초=300) */
+const estimateScore = (ms: number) => {
+  const e = Math.abs(ms - TARGET_MS);
+  let score: number;
+  if (e <= 500) score = 1000 - 150 * Math.sqrt(e / 500);
+  else if (e <= 1000) score = 850 - (150 * (e - 500)) / 500;
+  else if (e <= 3000) score = 700 - (200 * (e - 1000)) / 2000;
+  else if (e <= 5000) score = 500 - (200 * (e - 3000)) / 2000;
+  else if (e <= 10000) score = 300 - (300 * (e - 5000)) / 5000;
+  else score = 0;
+  return Math.max(0, Math.min(1000, Math.round(score)));
+};
+
+const formatTime = (ms: number) => {
+  const m = Math.max(0, Math.floor(ms));
+  return `${Math.floor(m / 1000).toString().padStart(2, "0")}.${(m % 1000).toString().padStart(3, "0")}`;
+};
+
 export default function StopWatch({
-  attempt,
   onSubmit,
   onClose,
+  onRestart,
+  retryCost = 10,
+  myDrops = 0,
 }: QuestRunnerProps) {
-  const [elapsed, setElapsed] = useState(0); // UI 표시용 elapsed (밀리초)
-  const [isRunning, setIsRunning] = useState(false);
-  const [gameState, setGameState] = useState<"ready" | "playing" | "stopped" | "submitting" | "completed" | "error">("ready");
-  const [finalScore, setFinalScore] = useState<number | null>(null);
-  const [bestScore, setBestScore] = useState<number | null>(null);
-  const [measuredElapsedMs, setMeasuredElapsedMs] = useState<number | null>(null); // 실제 측정된 elapsed
-  const [errorMs, setErrorMs] = useState<number | null>(null); // 오차
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [improved, setImproved] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [phase, setPhase] = useState<"ready" | "playing" | "submitting" | "done" | "error">("ready");
+  const [result, setResult] = useState<{ score: number; best: number; improved: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const [restartError, setRestartError] = useState<string | null>(null);
 
-  const intervalRef = useRef<NodeJS.Timeout | null>(null);
-  const startTimeRef = useRef<number | null>(null); // performance.now() 기준 시작 시간
-  const startAttemptTimeRef = useRef<number | null>(null); // attempt 응답 도착 시간 (startedAt 타이밍)
+  const startRef = useRef(0);
+  const rafRef = useRef<number | null>(null);
+  const finalMsRef = useRef(0);
 
-  // 타이머 로직
+  // 화면 표시용 루프 (실제 값은 performance.now 차이로 매 프레임 계산)
   useEffect(() => {
-    if (isRunning) {
-      intervalRef.current = setInterval(() => {
-        setElapsed((e) => e + 10);
-      }, 10);
-    } else {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-    }
-    return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
+    if (phase !== "playing") return;
+    const tick = () => {
+      setElapsed(performance.now() - startRef.current);
+      rafRef.current = requestAnimationFrame(tick);
     };
-  }, [isRunning]);
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, [phase]);
 
-  const startGame = () => {
-    // 타이머 시작: performance.now() 기준으로 측정 시작
-    startTimeRef.current = performance.now();
-    startAttemptTimeRef.current = performance.now();
-
+  const start = () => {
+    startRef.current = performance.now();
     setElapsed(0);
-    setIsRunning(true);
-    setGameState("playing");
+    setPhase("playing");
   };
 
-  const stopGame = () => {
-    setIsRunning(false);
-    setGameState("stopped");
-  };
-
-  const handleSubmit = async () => {
-    setIsSubmitting(true);
+  const submit = async (ms: number) => {
+    setPhase("submitting");
+    setError(null);
     try {
-      // 클라이언트 측정 elapsed 계산 (performance.now 기준)
-      const clientElapsedMs = startTimeRef.current
-        ? Math.round(performance.now() - startTimeRef.current)
-        : null;
-
-      // 제출 (clientElapsedMs 포함)
-      const submission: Record<string, unknown> = {};
-      if (clientElapsedMs !== null) {
-        submission.clientElapsedMs = clientElapsedMs;
-      }
-
-      const result = await onSubmit(submission);
-      setFinalScore(result.score);
-      setBestScore(result.best);
-      setImproved(result.improved);
-
-      // 결과 화면에서 표시할 measured elapsed
-      setMeasuredElapsedMs(clientElapsedMs);
-      const error = Math.abs((clientElapsedMs || 0) - 10000);
-      setErrorMs(error);
-
-      setGameState("completed");
-    } catch (error) {
-      setSubmitError(
-        error instanceof Error
-          ? error.message
-          : "제출 실패. 다시 시도해주세요."
-      );
-      setGameState("error");
-    } finally {
-      setIsSubmitting(false);
+      const res = await onSubmit({ clientElapsedMs: ms });
+      setResult(res);
+      setPhase("done");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "제출 실패");
+      setPhase("error");
     }
   };
 
-  const reset = () => {
-    setElapsed(0);
-    setIsRunning(false);
-    setGameState("ready");
-    setSubmitError(null);
-    startTimeRef.current = null;
-    startAttemptTimeRef.current = null;
+  // 멈추는 즉시 정지 + 자동 제출
+  const stop = () => {
+    const ms = Math.round(performance.now() - startRef.current);
+    finalMsRef.current = ms;
+    setElapsed(ms);
+    void submit(ms);
   };
 
-  /**
-   * UI 표시용 포맷 (3 decimals: X.XXX 형식)
-   * 화면을 가리는 동안에는 이 형식으로 표시
-   */
-  const formatTimeThreeDecimals = (ms: number) => {
-    const seconds = Math.floor(ms / 1000);
-    const decimals = Math.floor(ms % 1000);
-    return `${seconds.toString().padStart(2, "0")}.${decimals.toString().padStart(3, "0")}`;
-  };
-
-  /**
-   * 오차 표시 (부호 포함)
-   */
-  const formatError = (ms: number) => {
-    const sign = ms === 0 ? "" : ms > 0 ? "+" : "";
-    return `${sign}${ms.toFixed(0)}ms`;
-  };
-
-  /**
-   * 점수 대역 판정
-   */
-  const getScoreBand = (error: number) => {
-    if (error <= 100) {
-      return "900점 이상 (9.900~10.100초 안)";
-    } else if (error <= 200) {
-      return "250점 이상 (10.200초 이내)";
-    } else {
-      return "점수 급감 구간";
+  const confirmRestart = async () => {
+    if (!onRestart) return;
+    setRestarting(true);
+    setRestartError(null);
+    try {
+      await onRestart(); // 새 시도 발급(물방울 차감) → 부모가 key 로 이 컴포넌트를 초기화
+    } catch (e) {
+      setRestartError(e instanceof Error ? e.message : "재도전을 시작하지 못했어요.");
+      setRestarting(false);
     }
   };
 
-  if (gameState === "completed" && finalScore !== null && measuredElapsedMs !== null && errorMs !== null) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-gradient-to-b from-forest-50 to-white p-4">
-        <div className="text-6xl mb-6">⏱️</div>
-        <h2 className="text-2xl font-bold text-forest-700 mb-4">완료!</h2>
-
-        <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-sm mb-6">
-          {/* 측정된 시간 */}
-          <div className="mb-4 pb-4 border-b border-gray-200">
-            <div className="text-sm text-gray-600 mb-1">측정 시간</div>
-            <div className="font-mono text-2xl font-bold text-forest-700">
-              {formatTimeThreeDecimals(measuredElapsedMs)}초
-            </div>
-            <div className="text-sm text-gray-500 mt-1">
-              오차: {errorMs > 0 ? "+" : ""}{errorMs.toFixed(0)}ms
-            </div>
-          </div>
-
-          {/* 획득 점수 */}
-          <div className="mb-4">
-            <div className="text-sm text-gray-600 mb-1">획득 점수</div>
-            <div className="text-4xl font-bold text-forest-500">{finalScore}</div>
-            {improved && (
-              <div className="text-xs text-green-600 mt-1">✨ 최고 기록 갱신!</div>
-            )}
-          </div>
-
-          {/* 최고 점수 */}
-          <div className="mb-4 pb-4 border-b border-gray-200">
-            <div className="text-sm text-gray-600 mb-1">최고 점수</div>
-            <div className="text-2xl font-bold text-forest-600">{bestScore}</div>
-          </div>
-
-          {/* 점수 대역 정보 */}
-          <div className="bg-blue-50 p-3 rounded">
-            <div className="text-xs text-gray-700">
-              <div className="font-semibold mb-1">점수 대역:</div>
-              {getScoreBand(errorMs)}
-            </div>
-          </div>
-        </div>
-
-        <button
-          onClick={onClose}
-          className="w-full px-6 py-3 bg-forest-500 text-white rounded-lg font-semibold hover:bg-forest-600 transition-colors"
-          data-testid="stopwatch-complete-close-button"
-        >
-          돌아가기
-        </button>
-      </div>
-    );
-  }
-
-  if (gameState === "error") {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-white p-4">
-        <div className="text-4xl mb-4">❌</div>
-        <h2 className="text-xl font-bold text-gray-700 mb-4">제출 실패</h2>
-        <p className="text-gray-600 mb-6 text-center">{submitError}</p>
-
-        <button
-          onClick={reset}
-          className="px-6 py-2 bg-forest-500 text-white rounded-lg font-semibold hover:bg-forest-600 transition-colors mb-2"
-          data-testid="stopwatch-error-retry-button"
-        >
-          다시 시도
-        </button>
-        <button
-          onClick={onClose}
-          className="px-6 py-2 text-forest-500 hover:text-forest-600"
-          data-testid="stopwatch-error-close-button"
-        >
-          돌아가기
-        </button>
-      </div>
-    );
-  }
+  const errMs = Math.abs(finalMsRef.current - TARGET_MS);
+  const signed = finalMsRef.current - TARGET_MS;
+  const showTimer = phase === "done" || phase === "submitting" || phase === "error" ? finalMsRef.current : elapsed;
+  const lackDrops = myDrops < retryCost;
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen bg-gradient-to-b from-forest-50 to-white p-4">
-      <div className="mb-8 text-center">
-        <h2 className="text-2xl font-bold text-forest-700 mb-4">초침 멈추기</h2>
-        <p className="text-sm text-gray-600">정확히 10.000초에 멈추세요!</p>
+    <div className="flex flex-col items-center py-4">
+      <h2 className="text-2xl font-bold text-forest-700 mb-1">초침 멈추기</h2>
+      <p className="text-sm text-gray-600 mb-6">정확히 10.000초에 멈추세요!</p>
+
+      <div
+        className={`font-mono text-6xl font-bold mb-2 px-6 py-5 rounded-2xl tabular-nums ${
+          phase === "ready" ? "text-gray-400 bg-gray-100" : phase === "playing" ? "text-forest-600 bg-forest-50" : "text-forest-700 bg-forest-100"
+        }`}
+        data-testid="stopwatch-timer-display"
+      >
+        {formatTime(showTimer)}
+      </div>
+      <div className="text-sm text-gray-500 mb-2">목표: 10.000초</div>
+      <div className="mb-6 text-center" data-testid="stopwatch-estimate">
+        <span className="text-xs text-gray-500">예상 점수 </span>
+        <span className="text-2xl font-extrabold text-indigo-600 tabular-nums">
+          {phase === "ready" ? "-" : estimateScore(showTimer)}
+        </span>
+        {phase === "playing" && <span className="block text-[11px] text-gray-400">지금 멈추면 받는 점수예요</span>}
       </div>
 
-      {/* 타이머 디스플레이 (화면을 가리는 동안에만 표시, 3 decimals) */}
-      <div className="mb-12 text-center">
-        <div
-          className={`font-mono text-7xl font-bold mb-4 p-6 rounded-2xl ${
-            gameState === "ready"
-              ? "text-gray-400 bg-gray-100"
-              : gameState === "playing"
-              ? "text-forest-500 bg-forest-50"
-              : "text-forest-600 bg-forest-100"
-          }`}
-          data-testid="stopwatch-timer-display"
-        >
-          {formatTimeThreeDecimals(elapsed)}
+      {phase === "ready" && (
+        <button onClick={start} className="w-full max-w-sm px-6 py-4 bg-forest-500 text-white rounded-lg font-semibold hover:bg-forest-600 active:scale-95 transition" data-testid="stopwatch-start-button">
+          시작
+        </button>
+      )}
+
+      {phase === "playing" && (
+        <button onClick={stop} className="w-full max-w-sm px-6 py-6 bg-rose-500 text-white text-xl rounded-lg font-bold hover:bg-rose-600 active:scale-95 transition" data-testid="stopwatch-stop-button">
+          멈추기
+        </button>
+      )}
+
+      {phase === "submitting" && <p className="text-sm text-gray-600">점수 계산 중...</p>}
+
+      {phase === "error" && (
+        <div className="w-full max-w-sm text-center space-y-3">
+          <p className="text-sm text-red-600">{error}</p>
+          <button onClick={() => void submit(finalMsRef.current)} className="w-full px-6 py-3 bg-forest-500 text-white rounded-lg font-semibold">
+            다시 제출
+          </button>
         </div>
+      )}
 
-        {/* 목표 표시 */}
-        <div className="text-sm text-gray-600">목표: 10.000초</div>
-      </div>
-
-      {/* 컨트롤 버튼 */}
-      <div className="flex gap-4 w-full max-w-sm mb-6">
-        {gameState === "ready" && (
-          <button
-            onClick={startGame}
-            className="flex-1 px-6 py-4 bg-forest-500 text-white rounded-lg font-semibold hover:bg-forest-600 transition-colors active:scale-95"
-            data-testid="stopwatch-start-button"
-          >
-            시작
-          </button>
-        )}
-
-        {gameState === "playing" && (
-          <button
-            onClick={stopGame}
-            className="flex-1 px-6 py-4 bg-forest-500 text-white rounded-lg font-semibold hover:bg-forest-600 transition-colors active:scale-95"
-            data-testid="stopwatch-stop-button"
-          >
-            멈추기
-          </button>
-        )}
-
-        {gameState === "stopped" && finalScore === null && (
-          <>
-            <button
-              onClick={reset}
-              disabled={isSubmitting}
-              className="flex-1 px-6 py-4 bg-gray-400 text-white rounded-lg font-semibold hover:bg-gray-500 transition-colors active:scale-95 disabled:opacity-50"
-              data-testid="stopwatch-reset-button"
-            >
-              재시작
-            </button>
-            <button
-              onClick={handleSubmit}
-              disabled={isSubmitting}
-              className="flex-1 px-6 py-4 bg-forest-500 text-white rounded-lg font-semibold hover:bg-forest-600 transition-colors active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
-              data-testid="stopwatch-submit-button"
-            >
-              {isSubmitting ? "제출 중..." : "제출"}
-            </button>
-          </>
-        )}
-      </div>
-
-      {/* 힌트 (멈추고 난 후) */}
-      {gameState === "stopped" && (
-        <div className="text-center text-sm text-gray-600 max-w-sm" data-testid="stopwatch-hint">
-          <div className="mb-2">
-            {Math.abs(elapsed - 10000) <= 100
-              ? "🎯 거의 다 왔어요!"
-              : Math.abs(elapsed - 10000) <= 500
-              ? "⚠️ 조금 차이가 나요"
-              : "❌ 더 조정이 필요해요"}
+      {phase === "done" && result && (
+        <div className="w-full max-w-sm space-y-4">
+          <div className="bg-white rounded-xl shadow p-5 text-center space-y-3">
+            <div className="text-sm text-gray-500">
+              오차 {signed > 0 ? "+" : signed < 0 ? "-" : ""}
+              {errMs}ms
+            </div>
+            <div>
+              <div className="text-xs text-gray-500">이번 점수</div>
+              <div className="text-5xl font-bold text-forest-500">{result.score}</div>
+              {result.improved && <div className="text-xs text-green-600 mt-1">✨ 최고 기록 갱신! 자동 반영됐어요</div>}
+            </div>
+            <div className="pt-3 border-t border-gray-100">
+              <div className="text-xs text-gray-500">내 최고 점수 (자동 반영)</div>
+              <div className="text-2xl font-bold text-indigo-600">{result.best}</div>
+            </div>
           </div>
-          <div>오차: {Math.abs(elapsed - 10000)}ms</div>
+
+          {onRestart && (
+            <button onClick={() => setConfirmOpen(true)} className="w-full px-6 py-3 bg-amber-500 text-white rounded-lg font-semibold hover:bg-amber-600 active:scale-95 transition" data-testid="stopwatch-reset-button">
+              재시작 (💧{retryCost})
+            </button>
+          )}
+          <button onClick={onClose} className="w-full px-6 py-3 bg-forest-500 text-white rounded-lg font-semibold hover:bg-forest-600 transition" data-testid="stopwatch-complete-close-button">
+            돌아가기
+          </button>
+        </div>
+      )}
+
+      {confirmOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+          <div className="bg-white rounded-lg shadow-xl max-w-sm mx-4 p-6 space-y-4">
+            <h3 className="text-lg font-bold text-gray-900">재시작 확인</h3>
+            <p className="text-sm text-gray-700">
+              다시 도전하면 <span className="font-bold text-orange-600">💧{retryCost}</span>이 차감돼요. 계속할까요?
+            </p>
+            <p className="text-xs text-gray-500">현재 물방울: {myDrops}💧 · 지금까지 가장 높은 점수가 자동으로 반영돼요.</p>
+            {lackDrops && <p className="text-xs text-red-600">물방울이 부족해요. {retryCost - myDrops}💧 더 필요해요.</p>}
+            {restartError && <p className="text-xs text-red-600">{restartError}</p>}
+            <div className="flex gap-3">
+              <button onClick={() => setConfirmOpen(false)} disabled={restarting} className="flex-1 py-2 border border-gray-300 rounded-lg text-gray-700 font-semibold text-sm">
+                취소
+              </button>
+              <button onClick={confirmRestart} disabled={restarting || lackDrops} className="flex-1 py-2 bg-amber-500 hover:bg-amber-600 disabled:bg-gray-300 text-white rounded-lg font-semibold text-sm">
+                {restarting ? "진행 중..." : `💧${retryCost} 쓰고 재시작`}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

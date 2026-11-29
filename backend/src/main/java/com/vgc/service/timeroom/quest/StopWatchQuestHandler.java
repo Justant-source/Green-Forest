@@ -12,13 +12,11 @@ import java.util.Map;
  * - start(): 최소한의 payload 반환 (클라이언트는 UI 표시용만 필요)
  * - score(): 클라이언트 측정 elapsed를 받으면 우선 사용(네트워크 지연 보정).
  *   서버의 startedAt ~ submittedAt 차이로 fallback.
- *   오차 ≤100ms: 1000 - 100*(e/100)^2
- *   오차 >100ms: 900*exp(-(e-100)/80)
- *   반올림 후 0..1000 범위 고정.
+ *   0초 0점 → 10초 1000점 → 20초 0점의 대칭 곡선 (calculateScore 참고).
  *
  * 클라이언트 elapsed 검증 (plausibility):
  *   0 < clientElapsedMs ≤ serverElapsedMs + 50 (최대 50ms 클라이언트가 더 빠름 허용)
- *   clientElapsedMs ≥ serverElapsedMs - 3000 (최대 3초 차이, 네트워크 지연 대비)
+ *   clientElapsedMs ≥ serverElapsedMs - 120000 (시작 버튼을 누르기 전 대기 시간 허용)
  */
 @Component
 public class StopWatchQuestHandler implements TimeRoomQuestHandler {
@@ -66,10 +64,10 @@ public class StopWatchQuestHandler implements TimeRoomQuestHandler {
                 long clientElapsedMs = ((Number) clientElapsedObj).longValue();
                 // Plausibility check:
                 // - 0 < clientElapsedMs ≤ serverElapsedMs + 50 (최대 50ms 클라이언트가 더 빠름)
-                // - clientElapsedMs ≥ serverElapsedMs - 3000 (네트워크 지연 대비)
+                // - clientElapsedMs ≥ serverElapsedMs - 120000 (시작 버튼 누르기 전 대기 시간 허용)
                 if (clientElapsedMs > 0
                         && clientElapsedMs <= serverElapsedMs + 50
-                        && clientElapsedMs >= serverElapsedMs - 3000) {
+                        && clientElapsedMs >= serverElapsedMs - 120000) {
                     elapsedMs = clientElapsedMs;
                 }
                 // 범위 밖이면 serverElapsedMs 사용 (silent fallback)
@@ -84,24 +82,31 @@ public class StopWatchQuestHandler implements TimeRoomQuestHandler {
     }
 
     /**
-     * 점수 계산 순수 함수 (단위 테스트용).
-     * e = |elapsedMs - 10000|
-     * if e ≤ 100: score = 1000 - 100*(e/100)^2
-     * else: score = 900*exp(-(e-100)/80)
-     * 반올림 후 0..1000 범위 고정.
+     * 점수 계산 순수 함수 (단위 테스트용). e = |elapsedMs - 10000| (ms).
+     * 0초에서 0점으로 시작해 10초에 1000점, 이후 대칭으로 내려와 20초에 다시 0점.
+     * 구간(구간 사이는 직선 보간):
+     *   e 0~0.5초:  1000 → 850  (정점이 뾰족해 0.01초 차이도 약 20점 차이: 10ms=979, 50ms=953, 100ms=933, 200ms=905)
+     *   e 0.5~1초:  850 → 700   (9.5초/10.5초 = 850, 9초/11초 = 700)
+     *   e 1~3초:    700 → 500   (7초/13초 = 500)
+     *   e 3~5초:    500 → 300   (5초/15초 = 300)
+     *   e 5~10초:   300 → 0     (0초/20초 = 0)
      */
     public static int calculateScore(double errorMs) {
+        double e = Math.abs(errorMs);
         double score;
-        if (errorMs <= 100) {
-            // e ≤ 100: 1000 - 100*(e/100)^2
-            double ratio = errorMs / 100.0;
-            score = 1000 - 100 * ratio * ratio;
+        if (e <= 500) {
+            score = 1000 - 150 * Math.sqrt(e / 500.0);
+        } else if (e <= 1000) {
+            score = 850 - 150 * (e - 500) / 500.0;
+        } else if (e <= 3000) {
+            score = 700 - 200 * (e - 1000) / 2000.0;
+        } else if (e <= 5000) {
+            score = 500 - 200 * (e - 3000) / 2000.0;
+        } else if (e <= 10000) {
+            score = 300 - 300 * (e - 5000) / 5000.0;
         } else {
-            // e > 100: 900*exp(-(e-100)/80)
-            score = 900 * Math.exp(-(errorMs - 100) / 80.0);
+            score = 0;
         }
-        // 반올림 후 범위 고정
-        int rounded = Math.round((float) score);
-        return Math.max(0, Math.min(1000, rounded));
+        return (int) Math.max(0, Math.min(1000, Math.round(score)));
     }
 }

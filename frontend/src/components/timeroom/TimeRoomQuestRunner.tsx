@@ -3,7 +3,7 @@
 import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { QUEST_COMPONENTS } from "./quests";
-import { timeRoomSubmit, timeRoomState, TimeRoomError } from "@/lib/timeroom/api";
+import { timeRoomSubmit, timeRoomState, timeRoomStartAttempt, TimeRoomError } from "@/lib/timeroom/api";
 import type { TimeRoomState, QuestAttempt } from "@/lib/timeroom/api";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
 
@@ -19,11 +19,12 @@ interface TimeRoomQuestRunnerProps {
 export default function TimeRoomQuestRunner({
   eventId,
   questKey,
-  attempt,
+  attempt: initialAttempt,
   state,
   onStateChange,
   onClose,
 }: TimeRoomQuestRunnerProps) {
+  const [attempt, setAttempt] = useState(initialAttempt);
   const router = useRouter();
   const [result, setResult] = useState<{ score: number; best: number; improved: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +69,8 @@ export default function TimeRoomQuestRunner({
         submission
       );
 
-      setResult(response);
+      // 초침 멈추기는 컴포넌트가 결과 화면을 직접 보여준다
+      if (questKey !== "STOP_WATCH") setResult(response);
 
       // state 갱신 (제출 후 최신 상태 조회)
       try {
@@ -92,6 +94,12 @@ export default function TimeRoomQuestRunner({
       setLoading(false);
       submitInFlightRef.current = false;
     }
+  };
+
+  const handleRestart = async () => {
+    const next = await timeRoomStartAttempt(eventId, questKey);
+    setAttempt(next);
+    onStateChange({ ...state, myDrops: next.myDrops });
   };
 
   if (result) {
@@ -145,9 +153,13 @@ export default function TimeRoomQuestRunner({
 
       <div className="bg-white border border-gray-200 rounded-lg p-4">
         <QuestComponent
+          key={attempt.attemptId}
           attempt={attempt}
           onSubmit={handleSubmit}
           onClose={handleClose}
+          onRestart={handleRestart}
+          retryCost={state.policy.retryCost}
+          myDrops={state.myDrops}
         />
       </div>
 

@@ -62,7 +62,8 @@ export interface TimeRoomRankingList {
   participants: number;
   entries: TimeRoomRankingEntry[];
   serverNowMs?: number | null;
-  unlockedUntilMs?: number | null;
+  /** 순위(1~3) → 잠금 해제 만료 epoch ms. 해제된 순위만 포함 */
+  unlockedUntilMsByRank?: Record<string, number> | null;
 }
 
 export interface RankingTopResponse {
@@ -227,14 +228,15 @@ export async function timeRoomRanking(
 
 export async function timeRoomRankingTop(
   eventId: number,
-  questKey: string
+  questKey: string,
+  rank: number
 ): Promise<RankingTopResponse> {
   return fetchWithRetry<RankingTopResponse>(
     `${BASE_URL}/time-room/${eventId}/ranking/top`,
     {
       method: "POST",
       headers: authHeaders(),
-      body: JSON.stringify({ questKey }),
+      body: JSON.stringify({ questKey, rank }),
     },
     { maxRetries: 2 }
   );
@@ -300,6 +302,9 @@ export interface TerritoryState {
   myHoldSeconds: number;
   myHoldMs: number;
   myCooldownUntilMs: number | null;
+  /** 실시간 내 점수(점령 이력 없으면 null). 이벤트 종료 전 1위는 999, 종료 후 1000 */
+  myScore?: number | null;
+  scoreFinal?: boolean;
   rankingAsOfMs: number;
   ranking: TerritoryRankingEntry[];
 }

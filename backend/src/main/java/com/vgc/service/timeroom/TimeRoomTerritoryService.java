@@ -152,7 +152,7 @@ public class TimeRoomTerritoryService {
         for (Object[] row : holdRepository.sumMillisByUser(eventId, cap)) {
             millisByUser.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
         }
-        Map<Long, Integer> scores = TimeRoomTerritoryScoring.scores(millisByUser);
+        Map<Long, Integer> scores = TimeRoomTerritoryScoring.scores(millisByUser, !now.isBefore(event.getEndAt()));
         for (Map.Entry<Long, Integer> e : scores.entrySet()) {
             scoreService.setScore(eventId, userRepository.getReferenceById(e.getKey()), QUEST_KEY, e.getValue(), now);
         }
@@ -170,8 +170,14 @@ public class TimeRoomTerritoryService {
         long myMillis = holdRepository.sumMillisForUser(eventId, userId, cap).longValue();
         int myCells = holdRepository.countOpenHolds(eventId, userId);
         LocalDateTime cd = cooldownUntil(eventId, userId, now);
+        // 실시간 내 점수: 1초 캐시된 전체 점령 시간에 내 최신 값을 덮어 계산 (종료 전 1위 999, 종료 후 1000)
+        Map<Long, Long> allMs = new HashMap<>();
+        for (TimeRoomTerritoryBoardDto.RankEntry e : rankingSnapshot(event).entries) allMs.put(e.userId, e.holdMs);
+        if (myMillis > 0) allMs.put(userId, myMillis);
+        boolean finalized = !now.isBefore(event.getEndAt());
+        Integer myScore = TimeRoomTerritoryScoring.scores(allMs, finalized).get(userId);
         return new TimeRoomTerritoryBoardDto(toMs(now), toMs(event.getEndAt()), LOCK_SECONDS, COOLDOWN_SECONDS,
-            MAX_CELLS_PER_USER, cells, myCells, myMillis, cd == null ? null : toMs(cd));
+            MAX_CELLS_PER_USER, cells, myCells, myMillis, cd == null ? null : toMs(cd), myScore, finalized);
     }
 
     /** 순위 스냅샷(이벤트별 1초 캐시: 26명이 2초마다 폴링해도 집계 쿼리는 초당 1회 이하). */
@@ -318,10 +324,12 @@ public class TimeRoomTerritoryService {
         public final long myHoldSeconds;
         public final long myHoldMs;
         public final Long myCooldownUntilMs;
+        public final Integer myScore;      // 실시간 내 점수(점령 이력이 없으면 null)
+        public final boolean scoreFinal;   // true: 이벤트 종료로 순위 확정(1위 1000점)
 
         public TimeRoomTerritoryBoardDto(long serverNowMs, long endAtMs, long lockSeconds, long cooldownSeconds,
                                          int maxCells, List<CellInfo> cells, int myCellCount,
-                                         long myHoldMs, Long myCooldownUntilMs) {
+                                         long myHoldMs, Long myCooldownUntilMs, Integer myScore, boolean scoreFinal) {
             this.serverNowMs = serverNowMs;
             this.endAtMs = endAtMs;
             this.lockSeconds = lockSeconds;
@@ -332,6 +340,8 @@ public class TimeRoomTerritoryService {
             this.myHoldSeconds = myHoldMs / 1000;
             this.myHoldMs = myHoldMs;
             this.myCooldownUntilMs = myCooldownUntilMs;
+            this.myScore = myScore;
+            this.scoreFinal = scoreFinal;
         }
 
         public static class RankEntry {

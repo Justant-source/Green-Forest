@@ -133,7 +133,7 @@ flowchart TB
 - `POST /{eventId}/quests/{key}/attempts` — 퀘스트 시작. Idempotency-Key 헤더 선택 사항. 비용 차감 (`UserRepository.deductDrops`, 원자적). 오픈 전 퀘스트(시작·제출·덕담·점령)는 403 "아직 열리지 않은 퀘스트예요. HH시에 열려요.". 사용자 행 `SELECT ... FOR UPDATE` 직렬화.
 - `POST /{eventId}/quests/{key}/attempts/{attemptId}/submit` — 퀘스트 제출·채점.
 - `GET /{eventId}/ranking?questKey=OVERALL|<KEY>` — 탭별 전 참가자 순위 목록(`rank,userId,nickname,score,me`). 1~3위 `score`는 잠금 해제(아래) 전에는 null, 해제 중이면 공개(`unlockedUntilMs`·`serverNowMs`). 잠긴 퀘스트는 `locked=true`·빈 목록. 점령전/종합은 점수 동기화 후 계산.
-- `POST /{eventId}/ranking/top` — 1~3위 점수 잠금 해제 (10💧 차감, 해당 탭 1분간 공개, Idempotency-Key 선택). 해제 중 재요청·참가자 없음은 무과금. 응답 `top[{rank,nickname,score}]`. 이전 `/ranking/first`·`/ranking/second`·`/ranking/me`는 삭제.
+- `POST /{eventId}/ranking/top` — body `{questKey, rank(1~3, 기본 1)}`. 해당 순위 1개의 점수만 잠금 해제 (10💧 차감, 그 탭의 그 순위만 1분간 공개, Idempotency-Key 선택). 같은 순위 해제 중 재요청·해당 순위 참가자 없음은 무과금. 응답 `top[{rank,nickname,score}]`(요청한 순위 1건). `GET /ranking` 은 `unlockedUntilMsByRank`(해제된 순위→만료 epoch ms)를 함께 준다. 이전 `/ranking/first`·`/ranking/second`·`/ranking/me`는 삭제.
 
 `TimeRoomWishController` `/api/time-room/{eventId}/wishes` (인증 필수): 덕담 엔드포인트 4개.
 - `GET /targets` — 덕담 대상 목록.
@@ -142,7 +142,7 @@ flowchart TB
 - `GET /received` — 내가 받은 덕담 (이벤트 ENDED/SCORED만).
 
 `TimeRoomTerritoryController` `/api/time-room/{eventId}/territory` (인증 필수): 시간 조각 점령전(`TERRITORY`) 엔드포인트 2개. 응답의 시각은 모두 epoch ms.
-- `GET /` — 5x5 보드(칸 소유자 id·닉네임·잠금 만료) + 내 보유 칸 수·누적 보유 시간(`myHoldMs`)·쿨다운 (클라이언트가 `myHoldMs` 기준으로 보간). 순위는 응답·push에 포함하지 않으며, 다른 퀘스트와 같이 랭킹 목록(`GET /ranking`)으로 조회하며 1~3위 점수만 `/ranking/top`(10💧, 1분간 공개)으로 확인한다.
+- `GET /` — 5x5 보드(칸 소유자 id·닉네임·잠금 만료) + 내 보유 칸 수·누적 보유 시간(`myHoldMs`)·쿨다운·실시간 내 점수(`myScore`, 종료 전 1위 999·종료 후 `scoreFinal=true` 이면 1000) (클라이언트가 `myHoldMs` 기준으로 보간). 순위는 응답·push에 포함하지 않으며, 다른 퀘스트와 같이 랭킹 목록(`GET /ranking`)으로 조회하며 1~3위 점수만 `/ranking/top`(10💧, 1분간 공개)으로 확인한다.
 - `POST /claim` — 칸 점령 `{cell:0..24}`. 사용자 행 FOR UPDATE → 칸 행 FOR UPDATE 순으로 직렬화(READ_COMMITTED). 잠금 10초·쿨다운 3초·최대 4칸. 400(내 칸/종료)·403(미입장)·409(잠금/쿨다운/최대/DB 잠금 경합). 커밋 후 `/topic/time-room/{eventId}/territory` 로 공개 보드를 push(150ms 합치기). 운영 환경은 `NEXT_PUBLIC_WS_URL` 미설정이라 클라이언트 2초 폴링이 주 채널.
 
 `TimeRoomAdminController` `/api/admin/time-room/{eventId}` (관리자): 시상 관리 엔드포인트 7개.

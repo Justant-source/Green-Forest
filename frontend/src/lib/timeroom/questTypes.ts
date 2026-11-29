@@ -15,4 +15,8 @@ export interface QuestRunnerProps {
   onSubmit: (submission: Record<string, unknown>) => Promise<{ score: number; best: number; improved: boolean }>;
   /** 결과 확인 후 허브로 돌아가기. */
   onClose: () => void;
+  /** 재도전(물방울 차감) 후 새 시도를 발급받는다. 지원하는 퀘스트만 사용. */
+  onRestart?: () => Promise<void>;
+  retryCost?: number;
+  myDrops?: number;
 }

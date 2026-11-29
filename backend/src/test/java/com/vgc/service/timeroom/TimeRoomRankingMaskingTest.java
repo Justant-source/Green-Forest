@@ -179,4 +179,21 @@ class TimeRoomRankingMaskingTest {
         assertEquals(1000, top.get(0).score);
         assertEquals("C", top.get(2).nickname);
     }
+
+    @Test
+    void testOnlyUnlockedRankScoreIsRevealed() {
+        List<TimeRoomRankingService.RankRow> ranking = List.of(
+            new TimeRoomRankingService.RankRow(1L, 1000, LocalDateTime.now(SEOUL)),
+            new TimeRoomRankingService.RankRow(2L, 950, LocalDateTime.now(SEOUL)),
+            new TimeRoomRankingService.RankRow(3L, 900, LocalDateTime.now(SEOUL)),
+            new TimeRoomRankingService.RankRow(4L, 800, LocalDateTime.now(SEOUL))
+        );
+        Map<Long, String> nicknames = Map.of(1L, "A", 2L, "B", 3L, "C", 4L, "D");
+        List<TimeRoomRankingDto.RankEntry> entries =
+            TimeRoomService.maskRankingEntries(ranking, 4L, nicknames, java.util.Set.of(1));
+        assertEquals(1000, entries.get(0).score);
+        assertNull(entries.get(1).score);
+        assertNull(entries.get(2).score);
+        assertEquals(800, entries.get(3).score);
+    }
 }

@@ -22,7 +22,7 @@ last_updated: 2026-11-29
 | `BirthdayAnnouncementScheduler` | `0 0 9 * * *` | 매일 09:00 생일 공지 |
 | `WeeklyReportScheduler` | `0 5 0 * * MON` | 월요일 00:05 주간 리포트 |
 | `OutboundEventCleanupScheduler` | `0 0 3 * * *` | 매일 03:00, 90일 지난 `outbound_events` 삭제 |
-| `TimeRoomTerritoryScheduler` | fixedDelay 15초 | 진행 중(또는 종료 후 10분 이내) TIME_ROOM 이벤트의 점령전 보드 보장 + `TERRITORY` 점수 재계산(보유 시간 상대 점수 0~1000). 시상 미리보기/확정 직전에도 한 번 더 호출 |
+| `TimeRoomTerritoryScheduler` | fixedDelay 15초 | 진행 중(또는 종료 후 10분 이내) TIME_ROOM 이벤트의 점령전 보드 보장 + `TERRITORY` 점수 재계산(참여자 500~1000: 직선(500+500×1위 대비 점령 비율), 종료 전 1위 999·종료 후 확정 1000, 미점령 0). 시상 미리보기/확정 직전에도 한 번 더 호출 |
 
 코드:
 

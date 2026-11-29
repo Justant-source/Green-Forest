@@ -4,7 +4,6 @@ import com.vgc.service.timeroom.TimeRoomAttemptContext;
 import com.vgc.service.timeroom.TimeRoomQuestHandler;
 import org.springframework.stereotype.Component;
 
-import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -20,20 +19,20 @@ import java.util.Random;
  * 사용자는 1부터 25까지 순서대로 최대한 빠르게 터치.
  *
  * SCORING FORMULA:
- * - 최고 점수 1000점: ~12초 (expert-fast)
- * - Gaussian-like steep falloff: score = 1000 * exp(-((t - T0) / sigma)^2)
- *   where T0 = 12000ms, sigma = 8000ms
- * - 결과: casual(25-30s) ~= 150-350점, >=60s ~= 0점
- * - 완성하지 못하거나 순서 오류 또는 5초 미만: 0점
- * - 최소값 0, 정수로 표시
+ * - 점수 = 1000 * (1 - ((경과초 - 15) / 105)^2) - 10 * 잘못 누른 횟수, 0..1000 (음수 없음)
+ * - 15초까지는 시간 감점 없음. 15초부터 점점 가속하며 떨어져 120초(2분)에 0점(초 단위가 아닌 밀리초 연속).
+ * - 클라이언트는 모든 터치(틀린 것 포함)를 순서대로 보내고, 서버가 재생해 잘못 누른 횟수를 센다.
+ * - 25까지 완주하지 못했거나 5초 미만(매크로 의심): 0점
  */
 @Component
 public class NumberGridQuestHandler implements TimeRoomQuestHandler {
 
     private static final int GRID_SIZE = 25; // 5x5
     private static final long MIN_MILLISECONDS = 5000; // 5초 미만은 의심 (매크로)
-    private static final long PERFECT_TIME_MS = 12000; // 12초를 최고점 기준으로 삼음
-    private static final long GAUSSIAN_SIGMA_MS = 10000; // 12초 이하 1000, 20초 ≈527, 25초 ≈185, 30초 ≈39
+    private static final long FREE_TIME_MS = 15000;  // 15초까지 시간 감점 없음
+    private static final long ZERO_TIME_MS = 120000; // 120초(2분)에 시간 점수 0
+    private static final int WRONG_TAP_PENALTY = 10;
+    private static final int MAX_TAP_LOG = 500;
 
     @Override
     public String key() {
@@ -83,37 +82,37 @@ public class NumberGridQuestHandler implements TimeRoomQuestHandler {
 
     @Override
     public int score(TimeRoomAttemptContext ctx, Map<String, Object> submission) {
-        // 클라이언트가 보낸 터치 순서
-        @SuppressWarnings("unchecked")
-        List<Integer> taps = (List<Integer>) submission.get("taps");
-        Boolean completed = (Boolean) submission.get("completed");
-
-        // 완성하지 못했거나 25개를 다 누르지 못했으면 0점
-        if (completed == null || !completed || taps == null || taps.size() != GRID_SIZE) {
+        if (submission == null || !(submission.get("taps") instanceof List<?> rawTaps)) {
+            return 0;
+        }
+        if (rawTaps.size() < GRID_SIZE || rawTaps.size() > MAX_TAP_LOG) {
             return 0;
         }
 
-        // 정답 순서 (1~25)
-        @SuppressWarnings("unchecked")
-        List<Integer> correctSequence = (List<Integer>) ctx.startPayload().get("_correctSequence");
-        if (correctSequence == null || correctSequence.size() != GRID_SIZE) {
-            return 0;
-        }
-
-        // 순서가 정확한지 확인
-        for (int i = 0; i < GRID_SIZE; i++) {
-            if (!taps.get(i).equals(correctSequence.get(i))) {
-                return 0; // 하나라도 틀리면 0점
+        // 터치 기록 재생: 다음 정답 숫자와 같으면 전진, 아니면 오답
+        int expected = 1;
+        int wrong = 0;
+        for (Object o : rawTaps) {
+            if (!(o instanceof Number n)) return 0;
+            int v = n.intValue();
+            if (v < 1 || v > GRID_SIZE) return 0;
+            if (v == expected) {
+                expected++;
+            } else {
+                wrong++;
             }
         }
+        if (expected != GRID_SIZE + 1) {
+            return 0; // 완주하지 못함
+        }
 
-        // 경과 시간 검증 및 점수 계산
         long elapsedMs = ChronoUnit.MILLIS.between(ctx.startedAt(), ctx.submittedAt());
-        // 네트워크 지연 제외: 클라이언트 측정값이 서버 측정과 모순되지 않으면 사용 (server-3000 ≤ client ≤ server+50)
+        // 클라이언트 측정값(시작 버튼 누른 뒤 경과)이 서버 측정과 모순되지 않으면 사용.
+        // 시작 버튼을 누르기 전 대기 시간(최대 120초)을 허용한다.
         Object ce = submission.get("clientElapsedMs");
         if (ce instanceof Number n) {
             long c = n.longValue();
-            if (c > 0 && c <= elapsedMs + 50 && c >= elapsedMs - 3000) elapsedMs = c;
+            if (c > 0 && c <= elapsedMs + 50 && c >= elapsedMs - 120000) elapsedMs = c;
         }
 
         // 5초 미만: 매크로 의심 (0점)
@@ -121,14 +120,18 @@ public class NumberGridQuestHandler implements TimeRoomQuestHandler {
             return 0;
         }
 
-        // Gaussian-like scoring: score = 1000 * exp(-((t - T0) / sigma)^2)
-        return calculateGaussianScore(elapsedMs);
+        return calculateScore(elapsedMs, wrong);
     }
 
-    private int calculateGaussianScore(long elapsedMs) {
-        double timeDiff = (double) Math.max(0, elapsedMs - PERFECT_TIME_MS);
-        double exponent = -Math.pow(timeDiff / GAUSSIAN_SIGMA_MS, 2.0);
-        double scoreDouble = 1000.0 * Math.exp(exponent);
-        return (int) Math.round(Math.max(0, Math.min(1000, scoreDouble)));
+    /**
+     * 점수 = 1000 * (1 - x^2) - 10 * 오답, x = (경과 - 15초) / 105초 (0..1).
+     * 15초까지 1000, 이후 가속하며 하락: 30초 980, 45초 918, 60초 816, 90초 490, 120초 0. 항상 0..1000.
+     */
+    public static int calculateScore(long elapsedMs, int wrongTaps) {
+        double x = (double) (elapsedMs - FREE_TIME_MS) / (ZERO_TIME_MS - FREE_TIME_MS);
+        x = Math.max(0.0, Math.min(1.0, x));
+        double timeScore = 1000.0 * (1.0 - x * x);
+        double score = timeScore - WRONG_TAP_PENALTY * Math.max(0, wrongTaps);
+        return (int) Math.max(0, Math.min(1000, Math.round(score)));
     }
 }

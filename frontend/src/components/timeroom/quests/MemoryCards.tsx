@@ -1,179 +1,116 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
 
-interface CardState {
-  id: number;
-  symbolId: number;
-  isFlipped: boolean;
-  isMatched: boolean;
-}
+const SYMBOLS = ["🌳", "🌲", "🌴", "🌵", "🌾", "🎄", "🌱", "🍀"];
+const MIN_MOVES = 8;
 
-export default function MemoryCards({
-  attempt,
-  onSubmit,
-  onClose,
-}: QuestRunnerProps) {
-  const [cards, setCards] = useState<CardState[]>([]);
-  const [moves, setMoves] = useState(0);
-  const flipsRef = useRef<number[]>([]);
-  const [matchedPairs, setMatchedPairs] = useState(0);
+const FREE_SEC = 15;
+const TIME_PENALTY_PER_SEC = 2; // 0.5초에 1점
+
+/** 서버 공식과 동일: 1000 - 10*(시도-8 초과분) - 2*max(0, 경과초-15) */
+const estimateScore = (moves: number, ms: number) =>
+  Math.max(
+    0,
+    Math.min(1000, Math.round(1000 - 10 * Math.max(0, moves - MIN_MOVES) - TIME_PENALTY_PER_SEC * Math.max(0, ms / 1000 - FREE_SEC)))
+  );
+
+export default function MemoryCards({ attempt, onSubmit, onClose }: QuestRunnerProps) {
+  const layout = (attempt.payload.cardLayout as number[]) || [];
+  const [matched, setMatched] = useState<boolean[]>(() => layout.map(() => false));
   const [flipped, setFlipped] = useState<number[]>([]);
-  const [gameState, setGameState] = useState<"playing" | "completed" | "submitting" | "error">("playing");
-  const [finalScore, setFinalScore] = useState<number | null>(null);
-  const [bestScore, setBestScore] = useState<number | null>(null);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [moves, setMoves] = useState(0);
   const [elapsedMs, setElapsedMs] = useState(0);
+  const [phase, setPhase] = useState<"playing" | "submitting" | "done" | "error">("playing");
+  const [result, setResult] = useState<{ score: number; best: number; improved: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const startTimeRef = useRef<number | null>(null);
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const flipsRef = useRef<number[]>([]);
+  const startRef = useRef(performance.now());
+  const finalMsRef = useRef(0);
+  const lockRef = useRef(false);
 
-  const SYMBOLS = ["🌳", "🌲", "🌴", "🌵", "🌾", "🎄", "🌱", "🍀"];
+  const matchedPairs = matched.filter(Boolean).length / 2;
 
-  // 초기화: 카드 배치 및 타이머 시작
+  // 표시용 타이머 (시작 시각은 performance.now 기준, 완료 시 고정)
   useEffect(() => {
-    const layout = (attempt.payload.cardLayout as number[]) || [];
-    const initialCards = layout.map((symbolId, idx) => ({
-      id: idx,
-      symbolId,
-      isFlipped: false,
-      isMatched: false,
-    }));
-    setCards(initialCards);
+    if (phase !== "playing") return;
+    const id = setInterval(() => setElapsedMs(performance.now() - startRef.current), 50);
+    return () => clearInterval(id);
+  }, [phase]);
 
-    // 타이머 시작
-    startTimeRef.current = Date.now();
-    if (timerRef.current) clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => {
-      if (startTimeRef.current !== null) {
-        setElapsedMs(Date.now() - startTimeRef.current);
-      }
-    }, 100);
-
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [attempt.payload]);
-
-  // 카드 클릭 핸들러
-  const handleCardClick = (cardId: number) => {
-    if (gameState !== "playing") return;
-    if (flipped.length === 2) return;
-    if (flipped.includes(cardId)) return;
-
-    const card = cards[cardId];
-    if (card.isMatched) return;
-
-    const newFlipped = [...flipped, cardId];
-    setFlipped(newFlipped);
-
-    // 2개 카드가 뒤집혔을 때 비교
-    if (newFlipped.length === 2) {
-      setMoves((m) => m + 1);
-      flipsRef.current.push(newFlipped[0], newFlipped[1]);
-
-      const [firstId, secondId] = newFlipped;
-      const firstCard = cards[firstId];
-      const secondCard = cards[secondId];
-
-      if (firstCard.symbolId === secondCard.symbolId) {
-        // 매칭 성공
-        const newCards = [...cards];
-        newCards[firstId].isMatched = true;
-        newCards[secondId].isMatched = true;
-        setCards(newCards);
-
-        const newMatchedPairs = matchedPairs + 1;
-        setMatchedPairs(newMatchedPairs);
-
-        setFlipped([]);
-
-        // 게임 완료 확인
-        if (newMatchedPairs === 8) {
-          setGameState("completed");
-        }
-      } else {
-        // 매칭 실패: 1초 후 카드 뒤로 뒤집기
-        setTimeout(() => {
-          setFlipped([]);
-        }, 1000);
-      }
-    }
-  };
-
-  // 제출 핸들러
-  const handleSubmit = async () => {
-    setIsSubmitting(true);
-    if (timerRef.current) clearInterval(timerRef.current);
+  const submit = async (ms: number) => {
+    setPhase("submitting");
+    setError(null);
     try {
-      const result = await onSubmit({
-        flips: flipsRef.current,
-        clientElapsedMs: elapsedMs,
-      });
-      setFinalScore(result.score);
-      setBestScore(result.best);
-      setGameState("completed");
-    } catch (error) {
-      setSubmitError(
-        error instanceof Error
-          ? error.message
-          : "제출 실패. 다시 시도해주세요."
-      );
-      setGameState("error");
-    } finally {
-      setIsSubmitting(false);
+      const res = await onSubmit({ flips: flipsRef.current, clientElapsedMs: ms });
+      setResult(res);
+      setPhase("done");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "제출 실패");
+      setPhase("error");
     }
   };
 
-  if (gameState === "completed" && finalScore !== null) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-gradient-to-b from-forest-50 to-white p-4">
-        <div className="text-6xl mb-6">🎉</div>
-        <h2 className="text-2xl font-bold text-forest-700 mb-4">완성!</h2>
+  const handleCardClick = (idx: number) => {
+    if (phase !== "playing" || lockRef.current) return;
+    if (matched[idx] || flipped.includes(idx)) return;
 
-        <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-sm mb-6">
-          <div className="mb-4">
-            <div className="text-sm text-gray-600 mb-1">획득 점수</div>
-            <div className="text-4xl font-bold text-forest-500">{finalScore}</div>
+    const next = [...flipped, idx];
+    setFlipped(next);
+    if (next.length < 2) return;
+
+    const [a, b] = next;
+    flipsRef.current.push(a, b);
+    setMoves((m) => m + 1);
+
+    if (layout[a] === layout[b]) {
+      const nm = [...matched];
+      nm[a] = true;
+      nm[b] = true;
+      setMatched(nm);
+      setFlipped([]);
+      if (nm.every(Boolean)) {
+        // 마지막 짝을 맞추는 즉시 시간 고정 + 자동 제출
+        const ms = Math.round(performance.now() - startRef.current);
+        finalMsRef.current = ms;
+        setElapsedMs(ms);
+        void submit(ms);
+      }
+    } else {
+      lockRef.current = true;
+      setTimeout(() => {
+        setFlipped([]);
+        lockRef.current = false;
+      }, 800);
+    }
+  };
+
+  const shownMs = phase === "playing" ? elapsedMs : finalMsRef.current;
+  const extra = Math.max(0, moves - MIN_MOVES);
+
+  if (phase === "done" && result) {
+    return (
+      <div className="flex flex-col items-center py-4">
+        <div className="text-5xl mb-3">🎉</div>
+        <h2 className="text-2xl font-bold text-forest-700 mb-4">완성!</h2>
+        <div className="bg-white rounded-xl shadow p-5 w-full max-w-sm mb-5 space-y-3 text-center">
+          <div className="text-sm text-gray-600">
+            시도 {moves}회{extra > 0 ? ` (8회 초과 ${extra}회 → -${extra * 10}점)` : " (감점 없음)"} · {(finalMsRef.current / 1000).toFixed(1)}초
+            {finalMsRef.current / 1000 > FREE_SEC ? ` (-${Math.round(TIME_PENALTY_PER_SEC * (finalMsRef.current / 1000 - FREE_SEC))}점)` : " (감점 없음)"}
           </div>
           <div>
-            <div className="text-sm text-gray-600 mb-1">최고 점수</div>
-            <div className="text-2xl font-bold text-forest-600">{bestScore}</div>
+            <div className="text-xs text-gray-500">획득 점수</div>
+            <div className="text-5xl font-bold text-forest-500">{result.score}</div>
+            {result.improved && <div className="text-xs text-green-600 mt-1">✨ 최고 기록 갱신!</div>}
+          </div>
+          <div className="pt-3 border-t border-gray-100">
+            <div className="text-xs text-gray-500">내 최고 점수</div>
+            <div className="text-2xl font-bold text-indigo-600">{result.best}</div>
           </div>
         </div>
-
-        <button
-          onClick={onClose}
-          className="w-full px-6 py-3 bg-forest-500 text-white rounded-lg font-semibold hover:bg-forest-600 transition-colors"
-        >
-          돌아가기
-        </button>
-      </div>
-    );
-  }
-
-  if (gameState === "error") {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-white p-4">
-        <div className="text-4xl mb-4">❌</div>
-        <h2 className="text-xl font-bold text-gray-700 mb-4">제출 실패</h2>
-        <p className="text-gray-600 mb-6 text-center">{submitError}</p>
-
-        <button
-          onClick={() => {
-            setGameState("playing");
-            setSubmitError(null);
-          }}
-          className="px-6 py-2 bg-forest-500 text-white rounded-lg font-semibold hover:bg-forest-600 transition-colors mb-2"
-        >
-          다시 시도
-        </button>
-        <button
-          onClick={onClose}
-          className="px-6 py-2 text-forest-500 hover:text-forest-600"
-        >
+        <button onClick={onClose} className="w-full max-w-sm px-6 py-3 bg-forest-500 text-white rounded-lg font-semibold hover:bg-forest-600 transition-colors">
           돌아가기
         </button>
       </div>
@@ -181,60 +118,59 @@ export default function MemoryCards({
   }
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen bg-gradient-to-b from-forest-50 to-white p-4">
-      <div className="mb-6 text-center">
-        <h2 className="text-2xl font-bold text-forest-700 mb-2">기억의 조각</h2>
-        <div className="flex gap-8 justify-center text-sm mb-2">
-          <div>
-            <div className="text-gray-600">시도</div>
-            <div className="text-xl font-bold text-forest-500">{moves}</div>
-          </div>
-          <div>
-            <div className="text-gray-600">매칭</div>
-            <div className="text-xl font-bold text-forest-500">
-              {matchedPairs} / 8
-            </div>
-          </div>
-          <div>
-            <div className="text-gray-600">시간</div>
-            <div className="text-xl font-bold text-forest-500">
-              {(elapsedMs / 1000).toFixed(3)}초
-            </div>
-          </div>
+    <div className="flex flex-col items-center py-4">
+      <h2 className="text-2xl font-bold text-forest-700 mb-1">기억의 조각</h2>
+      <p className="text-xs text-gray-500 mb-4">시도 8회까지·15초까지 감점 없음 · 초과 시 시도 회당 -10점 · 15초 이후 0.5초당 -1점</p>
+
+      <div className="flex gap-6 justify-center text-sm mb-4">
+        <div className="text-center">
+          <div className="text-gray-600">시도</div>
+          <div className={`text-xl font-bold ${extra > 0 ? "text-rose-500" : "text-forest-500"}`}>{moves}</div>
+        </div>
+        <div className="text-center">
+          <div className="text-gray-600">매칭</div>
+          <div className="text-xl font-bold text-forest-500">{matchedPairs} / 8</div>
+        </div>
+        <div className="text-center">
+          <div className="text-gray-600">시간</div>
+          <div className="text-xl font-bold text-forest-500 tabular-nums">{(shownMs / 1000).toFixed(1)}초</div>
+        </div>
+        <div className="text-center">
+          <div className="text-gray-600">예상 점수</div>
+          <div className="text-xl font-bold text-indigo-600 tabular-nums">{estimateScore(moves, shownMs)}</div>
         </div>
       </div>
 
-      {/* 카드 그리드 */}
-      <div className="grid grid-cols-4 gap-3 mb-8 max-w-sm w-full">
-        {cards.map((card) => (
-          <button
-            key={card.id}
-            onClick={() => handleCardClick(card.id)}
-            disabled={gameState !== "playing" || card.isMatched || flipped.includes(card.id)}
-            className={`aspect-square rounded-lg font-bold text-2xl transition-all transform ${
-              card.isMatched
-                ? "bg-forest-200 text-forest-300 opacity-50"
-                : flipped.includes(card.id)
-                ? "bg-forest-500 text-white"
-                : "bg-forest-300 hover:bg-forest-400 active:scale-95"
-            } shadow-md`}
-          >
-            {flipped.includes(card.id) || card.isMatched
-              ? SYMBOLS[card.symbolId]
-              : "?"}
-          </button>
-        ))}
+      <div className="grid grid-cols-4 gap-3 mb-6 max-w-sm w-full">
+        {layout.map((sym, idx) => {
+          const open = matched[idx] || flipped.includes(idx);
+          return (
+            <button
+              key={idx}
+              onClick={() => handleCardClick(idx)}
+              disabled={phase !== "playing" || matched[idx]}
+              className={`aspect-square rounded-lg font-bold text-2xl transition-all shadow-md ${
+                matched[idx]
+                  ? "bg-forest-200 text-forest-700 opacity-60"
+                  : open
+                  ? "bg-forest-500 text-white"
+                  : "bg-forest-300 hover:bg-forest-400 active:scale-95"
+              }`}
+            >
+              {open ? SYMBOLS[sym] : "?"}
+            </button>
+          );
+        })}
       </div>
 
-      {/* 완료 버튼 */}
-      {matchedPairs === 8 && finalScore === null && (
-        <button
-          onClick={handleSubmit}
-          disabled={isSubmitting}
-          className="px-8 py-3 bg-forest-500 text-white rounded-lg font-semibold hover:bg-forest-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {isSubmitting ? "제출 중..." : "완료"}
-        </button>
+      {phase === "submitting" && <p className="text-sm text-gray-600">점수 계산 중...</p>}
+      {phase === "error" && (
+        <div className="text-center space-y-3">
+          <p className="text-sm text-red-600">{error}</p>
+          <button onClick={() => void submit(finalMsRef.current)} className="px-6 py-3 bg-forest-500 text-white rounded-lg font-semibold">
+            다시 제출
+          </button>
+        </div>
       )}
     </div>
   );

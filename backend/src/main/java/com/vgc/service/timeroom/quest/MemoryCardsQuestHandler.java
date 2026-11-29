@@ -12,26 +12,23 @@ import java.util.stream.IntStream;
 /**
  * 기억의 조각: 4x4 카드 짝맞추기
  *
- * SCORING FORMULA:
- * - 최소 조건: 8쌍 완성, 3초 이상, clientElapsedMs 검증 (서버 기준 ±범위)
- * - 최고 점수 1000점: 0 mistakes (8 moves), ~20초
- * - 완만한 감소: mistakes와 time 패널티를 조합하여 steep falloff
- * - Formula: score = 1000 * (1 - mistakes_penalty)^1.5 * (1 - time_penalty)^1.5
- *   where mistakes_penalty = min(1.0, (mistakes / 15)^2)  // 15 mistakes = 1.0x
- *         time_penalty = min(1.0, ((elapsed - 20000) / 50000)^2)  // 70s = 1.0x
- * - 결과: casual(10 mistakes, 60s) ~= 300-400점, sloppy(>20, >80s) <150점
+ * 점수 = 1000 - 10 * max(0, 시도횟수 - 8) - 2 * max(0, 경과초 - 15), 0..1000 범위.
+ * - 시도(moves) = 카드 2장을 뒤집은 횟수. 8회가 최소(완벽)이며 초과분부터 회당 10점 감점.
+ * - 시간은 15초까지 감점 없음, 이후 0.5초마다 1점(1초당 2점) 감점(밀리초 단위 연속 계산).
+ * - 예: 12회·30초 = 930, 20회·60초 = 780, 40회·120초 = 480.
  *
  * start(): 8쌍 카드 배치(셔플된 심볼 ID 배열) 반환. 클라이언트는 _로 시작하는 정답 키는 받지 않음.
- * score(): 뒤집은 순서(flips)를 서버 배치로 재생, mistakes + elapsed time으로 판정.
- *         clientElapsedMs 플래그 및 범위 검증.
+ * score(): 뒤집은 순서(flips)를 서버 배치로 재생해 시도횟수를 판정하고, clientElapsedMs 가 그럴듯하면 시간에 사용.
  */
 @Component
 public class MemoryCardsQuestHandler implements TimeRoomQuestHandler {
 
     private static final String[] SYMBOLS = {"🌳", "🌲", "🌴", "🌵", "🌾", "🎄", "🌱", "🍀"};
     private static final long MIN_ELAPSED_MS = 3000;
-    private static final long PERFECT_TIME_MS = 20000; // 20초를 최고점 기준으로 삼음
-    private static final long TIME_SPREAD_MS = 50000; // 70초(20+50)를 페널티 1.0으로 삼음
+    private static final int MIN_MOVES = 8;
+    private static final int MOVE_PENALTY = 10;
+    private static final long FREE_TIME_MS = 15000;
+    private static final double TIME_PENALTY_PER_SEC = 2.0; // 0.5초에 1점
 
     @Override
     public String key() {
@@ -99,7 +96,7 @@ public class MemoryCardsQuestHandler implements TimeRoomQuestHandler {
         boolean[] matched = new boolean[16];
         int pairs = 0;
         int moves = flips.size() / 2;
-        int mistakes = moves - 8; // 8이 최소 필요 시도
+        int mistakes = moves - MIN_MOVES; // 8회 초과분
         for (int i = 0; i < flips.size(); i += 2) {
             int x = flips.get(i);
             int y = flips.get(i + 1);
@@ -135,11 +132,10 @@ public class MemoryCardsQuestHandler implements TimeRoomQuestHandler {
         return calculateScore(mistakes, usedMs);
     }
 
-    /** 점수 = 1000 * exp(-(실수/9)^2) * exp(-(max(0, t-20s)/40s)^2). 실수 0 + 20초 이내 = 1000. */
+    /** 점수 = 1000 - 10*max(0, 시도-8) - 2*max(0, 경과초-15). mistakes = 시도 - 8 (초과 시도 수). */
     public static int calculateScore(int mistakes, long elapsedMs) {
-        double m = Math.max(0, mistakes) / 9.0;
-        double t = Math.max(0, elapsedMs - PERFECT_TIME_MS) / 40000.0;
-        double score = 1000.0 * Math.exp(-(m * m)) * Math.exp(-(t * t));
+        double score = 1000.0 - MOVE_PENALTY * Math.max(0, mistakes)
+            - TIME_PENALTY_PER_SEC * Math.max(0, elapsedMs - FREE_TIME_MS) / 1000.0;
         return (int) Math.round(Math.max(0, Math.min(1000, score)));
     }
 

@@ -97,7 +97,7 @@ public class TimeRoomController {
 
     /**
      * POST /api/time-room/{eventId}/ranking/top
-     * 1~3등 점수 조회 (유료, 10 drops, Idempotency-Key 지원).
+     * 순위별 점수 조회 (body: questKey, rank=1~3 기본 1). 유료 10 drops, 1분 해제, Idempotency-Key 지원.
      */
     @PostMapping("/{eventId}/ranking/top")
     public ResponseEntity<?> viewTopRank(@PathVariable Long eventId,
@@ -107,7 +107,13 @@ public class TimeRoomController {
         User user = getCurrentUser(auth);
         String questKey = body.getOrDefault("questKey", "OVERALL");
 
-        TimeRoomTopRankDto dto = timeRoomService.viewTopRank(eventId, user, questKey, idempotencyKey);
+        int rank;
+        try {
+            rank = Integer.parseInt(body.getOrDefault("rank", "1"));
+        } catch (NumberFormatException e) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "rank 는 1~3 이어야 합니다.");
+        }
+        TimeRoomTopRankDto dto = timeRoomService.viewTopRank(eventId, user, questKey, rank, idempotencyKey);
         return ResponseEntity.ok(dto);
     }
 }

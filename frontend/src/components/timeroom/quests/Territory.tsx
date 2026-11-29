@@ -177,6 +177,8 @@ export default function Territory({ onClose }: QuestRunnerProps) {
             myCellCount: prev?.myCellCount ?? 0,
             myHoldMs: prev?.myHoldMs ?? 0,
             myCooldownUntilMs: prev?.myCooldownUntilMs ?? null,
+            myScore: prev?.myScore ?? null,
+            scoreFinal: prev?.scoreFinal ?? false,
             lockSeconds: prev?.lockSeconds ?? 10,
             cooldownSeconds: prev?.cooldownSeconds ?? 3,
             maxCells: prev?.maxCells ?? 4,
@@ -430,6 +432,21 @@ export default function Territory({ onClose }: QuestRunnerProps) {
                   {formatMs(myHoldNow)}
                 </span>
               </div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-gray-600">예상 점수</span>
+                <span
+                  className="text-lg font-extrabold text-indigo-600"
+                  style={{ fontVariantNumeric: "tabular-nums" }}
+                  data-testid="territory-my-score"
+                >
+                  {state.myScore ?? 0}
+                </span>
+              </div>
+              <p className="text-[11px] text-gray-500 leading-snug">
+                {state.scoreFinal
+                  ? "순위가 확정됐어요."
+                  : "실시간 점수예요. 현재 1위는 999점이고, 이벤트가 끝나 순위가 확정되면 1위가 1000점이 돼요."}
+              </p>
             </div>
 
             <hr className="border-blue-200" />

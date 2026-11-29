@@ -8,7 +8,7 @@ public class TimeRoomRankingDto {
     public int participants;
     public List<RankEntry> entries;
     public Long serverNowMs;
-    public Long unlockedUntilMs;  // 1~3위 점수 잠금 해제 만료(epoch ms), 잠겨 있으면 null
+    public java.util.Map<Integer, Long> unlockedUntilMsByRank;  // 순위(1~3) -> 잠금 해제 만료(epoch ms). 해제된 순위만 포함
 
     public TimeRoomRankingDto(String questKey, boolean locked, int participants, List<RankEntry> entries) {
         this.questKey = questKey;
@@ -17,8 +17,8 @@ public class TimeRoomRankingDto {
         this.entries = entries;
     }
 
-    public TimeRoomRankingDto withUnlockedUntil(Long ms) {
-        this.unlockedUntilMs = ms;
+    public TimeRoomRankingDto withUnlocks(java.util.Map<Integer, Long> unlocks) {
+        this.unlockedUntilMsByRank = unlocks;
         this.serverNowMs = System.currentTimeMillis();
         return this;
     }

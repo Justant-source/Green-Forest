@@ -61,73 +61,39 @@ class MemoryCardsQuestHandlerTest {
     }
 
     @Test
-    void perfect_fast_game_scores_1000() {
-        // 0 mistakes, 20 seconds
-        int score = handler.score(ctx(20_000), flips(PERFECT));
-        assertThat(score).isEqualTo(1000);
+    void perfect_8_moves_within_15_seconds_is_1000() {
+        assertThat(MemoryCardsQuestHandler.calculateScore(0, 0)).isEqualTo(1000);
+        assertThat(MemoryCardsQuestHandler.calculateScore(0, 15_000)).isEqualTo(1000);
+        assertThat(handler.score(ctx(15_000), flips(PERFECT))).isEqualTo(1000);
     }
 
     @Test
-    void expert_time_fast_scores_high() {
-        // 0 mistakes, 15 seconds (even faster than perfect time)
-        int score = handler.score(ctx(15_000), flips(PERFECT));
-        assertThat(score).isGreaterThan(999);
+    void time_costs_one_point_per_half_second_after_15s() {
+        assertThat(MemoryCardsQuestHandler.calculateScore(0, 15_500)).isEqualTo(999);
+        assertThat(MemoryCardsQuestHandler.calculateScore(0, 25_000)).isEqualTo(980);
+        assertThat(handler.score(ctx(30_000), flips(PERFECT))).isEqualTo(970);
     }
 
     @Test
-    void two_mistakes_slight_penalty() {
-        // 2 mistakes (10 flips), 20 seconds
-        Integer[] twoMissFlips = {0, 2, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
-        int score = handler.score(ctx(20_000), flips(twoMissFlips));
-        assertThat(score).isGreaterThanOrEqualTo(960).isLessThan(1000);
+    void each_extra_move_costs_10() {
+        assertThat(MemoryCardsQuestHandler.calculateScore(1, 0)).isEqualTo(990);
+        // 12회(초과 4) · 30초 = 1000 - 40 - 30 = 930
+        assertThat(MemoryCardsQuestHandler.calculateScore(4, 30_000)).isEqualTo(930);
     }
 
     @Test
-    void five_mistakes_moderate_penalty() {
-        // 5 mistakes (18 flips), 25 seconds
-        Integer[] fiveMissFlips = {
-            0, 2, 0, 1, 2, 4, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
-        };
-        int score = MemoryCardsQuestHandler.calculateScore(5, 25_000);
-        assertThat(score).isGreaterThan(500).isLessThan(900);
+    void realistic_players_land_between_500_and_1000() {
+        // 보통: 20회(초과 12) · 60초 = 1000 - 120 - 90 = 790
+        assertThat(MemoryCardsQuestHandler.calculateScore(12, 60_000)).isEqualTo(790);
+        // 느린 편: 30회(초과 22) · 90초 = 1000 - 220 - 150 = 630
+        assertThat(MemoryCardsQuestHandler.calculateScore(22, 90_000)).isEqualTo(630);
+        // 운 좋은 편: 11회 · 25초 = 1000 - 30 - 20 = 950
+        assertThat(MemoryCardsQuestHandler.calculateScore(3, 25_000)).isEqualTo(950);
     }
 
     @Test
-    void casual_player_moderate_score() {
-        // 10 mistakes (28 flips), 60 seconds (typical casual)
-        Integer[] casualFlips = new Integer[56];
-        int idx = 0;
-        // Simulate 10 wrong attempts (20 flips) + 8 correct (16 flips)
-        int[] attempts = {0, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 7, 0, 8, 0, 9, 0, 10,
-                         1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
-        for (Integer a : attempts) {
-            if (idx < casualFlips.length) {
-                casualFlips[idx++] = a;
-            }
-        }
-        // Pad with correct pairs if needed
-        Integer[] flipsArray = Arrays.copyOf(casualFlips, 56);
-        int score = MemoryCardsQuestHandler.calculateScore(10, 60_000);
-        assertThat(score).isGreaterThan(50).isLessThan(250);
-        assertThat(MemoryCardsQuestHandler.calculateScore(5, 45_000)).isBetween(350, 600);
-    }
-
-    @Test
-    void sloppy_player_low_score() {
-        // 15+ mistakes, very slow
-        Integer[] sloppyFlips = new Integer[64];
-        // 32 flips (16 mistakes) + 16 flips (8 correct)
-        for (int i = 0; i < 32; i++) {
-            sloppyFlips[i] = i % 16;
-        }
-        for (int i = 32; i < 48; i++) {
-            sloppyFlips[i] = i - 32;
-        }
-        for (int i = 48; i < 64; i++) {
-            sloppyFlips[i] = i - 48;
-        }
-        int score = handler.score(ctx(90_000), flips(sloppyFlips));
-        assertThat(score).isLessThan(100);
+    void score_never_negative() {
+        assertThat(MemoryCardsQuestHandler.calculateScore(200, 900_000)).isZero();
     }
 
     @Test

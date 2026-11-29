@@ -3,174 +3,152 @@
 import { useState, useEffect, useRef } from "react";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
 
-type GameState = "ready" | "playing" | "complete" | "error";
+const FREE_SEC = 15;
+const ZERO_SEC = 120;
+const WRONG_PENALTY = 10;
+
+/** 시간 점수: 15초까지 1000, 이후 가속하며 하락해 120초에 0 */
+const timeScoreOf = (ms: number) => {
+  const x = Math.max(0, Math.min(1, (ms / 1000 - FREE_SEC) / (ZERO_SEC - FREE_SEC)));
+  return 1000 * (1 - x * x);
+};
+
+/** 서버 공식과 동일 (음수 없음) */
+const estimate = (ms: number, wrong: number) =>
+  Math.max(0, Math.min(1000, Math.round(timeScoreOf(ms) - WRONG_PENALTY * wrong)));
 
 export default function NumberGrid({ attempt, onSubmit, onClose }: QuestRunnerProps) {
-  const [gameState, setGameState] = useState<GameState>("ready");
-  const [layout, setLayout] = useState<number[]>([]);
-  const [taps, setTaps] = useState<number[]>([]);
-  const [currentStep, setCurrentStep] = useState(1);
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [result, setResult] = useState<{ score: number; best: number } | null>(null);
-  const [loading, setLoading] = useState(false);
+  const layout = ((attempt.payload as { layout?: number[] } | null)?.layout ?? []) as number[];
+  const [phase, setPhase] = useState<"ready" | "playing" | "submitting" | "done" | "error">("ready");
+  const [nextNum, setNextNum] = useState(1);
+  const [wrong, setWrong] = useState(0);
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const [flashCell, setFlashCell] = useState<number | null>(null);
+  const [result, setResult] = useState<{ score: number; best: number; improved?: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const startTimeRef = useRef<number>(0);
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
-  const elapsedMsRef = useRef<number>(0);
+  const startRef = useRef(0);
+  const tapsRef = useRef<number[]>([]);
+  const finalMsRef = useRef(0);
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const payload = attempt.payload as { layout?: number[] } | null;
+  useEffect(() => {
+    if (phase !== "playing") return;
+    const id = setInterval(() => setElapsedMs(performance.now() - startRef.current), 50);
+    return () => clearInterval(id);
+  }, [phase]);
 
-  // 게임 시작
-  const startGame = () => {
-    if (!payload?.layout) {
-      setError("게임 데이터를 로드할 수 없습니다.");
+  useEffect(() => () => {
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+  }, []);
+
+  const start = () => {
+    if (layout.length !== 25) {
+      setError("게임 데이터를 불러올 수 없어요.");
+      setPhase("error");
       return;
     }
+    tapsRef.current = [];
+    startRef.current = performance.now();
+    setNextNum(1);
+    setWrong(0);
+    setElapsedMs(0);
+    setPhase("playing");
+  };
 
-    setLayout([...payload.layout]);
-    setTaps([]);
-    setCurrentStep(1);
-    setElapsedSeconds(0);
+  const submit = async (ms: number) => {
+    setPhase("submitting");
     setError(null);
-    setGameState("playing");
-    startTimeRef.current = Date.now();
-    elapsedMsRef.current = 0;
-
-    // 경과시간 타이머
-    if (timerRef.current) clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => {
-      elapsedMsRef.current = Date.now() - startTimeRef.current;
-      setElapsedSeconds(Math.floor(elapsedMsRef.current / 1000));
-    }, 100);
+    try {
+      const res = await onSubmit({ taps: tapsRef.current, completed: true, clientElapsedMs: ms });
+      setResult(res);
+      setPhase("done");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "제출 중 오류가 발생했어요.");
+      setPhase("error");
+    }
   };
 
-  // 셀 클릭
-  const handleCellClick = (number: number) => {
-    if (gameState !== "playing") return;
+  const handleCellClick = (num: number, idx: number) => {
+    if (phase !== "playing" || num < nextNum) return;
+    tapsRef.current.push(num);
 
-    // 올바른 순서 확인
-    if (number !== currentStep) {
-      setError(`잘못된 순서입니다. 다음은 ${currentStep}을(를) 눌러야 합니다.`);
-      setGameState("error");
-      if (timerRef.current) clearInterval(timerRef.current);
+    if (num !== nextNum) {
+      setWrong((w) => w + 1);
+      setFlashCell(idx);
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+      flashTimerRef.current = setTimeout(() => setFlashCell(null), 500);
+      if (navigator.vibrate) navigator.vibrate(120);
       return;
     }
 
-    // 진동 피드백 (optional)
-    if (navigator.vibrate) {
-      navigator.vibrate(50);
-    }
-
-    const newTaps = [...taps, number];
-    setTaps(newTaps);
-    setCurrentStep(currentStep + 1);
-
-    // 완성했는지 확인
-    if (newTaps.length === 25) {
-      finishGame(newTaps);
+    if (navigator.vibrate) navigator.vibrate(30);
+    if (num === 25) {
+      const ms = Math.round(performance.now() - startRef.current);
+      finalMsRef.current = ms;
+      setElapsedMs(ms);
+      setNextNum(26);
+      void submit(ms);
+    } else {
+      setNextNum(num + 1);
     }
   };
 
-  // 게임 완료
-  const finishGame = async (finalTaps: number[]) => {
-    if (timerRef.current) clearInterval(timerRef.current);
+  const shownMs = phase === "playing" ? elapsedMs : finalMsRef.current || elapsedMs;
 
-    setGameState("complete");
-    setLoading(true);
-
-    try {
-      const res = await onSubmit({
-        taps: finalTaps,
-        completed: true,
-        clientElapsedMs: elapsedMsRef.current,
-      });
-      setResult({ score: res.score, best: res.best });
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "제출 중 오류가 발생했습니다. 다시 시도해주세요."
-      );
-      setGameState("error");
-    }
-    setLoading(false);
-  };
-
-  const handleRetry = () => {
-    startGame();
-  };
-
-  if (gameState === "complete" && result) {
+  if (phase === "done" && result) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-gradient-to-b from-blue-50 to-blue-100 p-4">
-        <div className="bg-white rounded-lg shadow-lg p-8 max-w-sm w-full text-center">
-          <h2 className="text-2xl font-bold mb-4 text-gray-800">게임 완료!</h2>
-
-          <div className="mb-6">
-            <div className="text-5xl font-bold text-blue-600 mb-2">{result.score}</div>
-            <div className="text-sm text-gray-500">이번 점수</div>
+      <div className="flex flex-col items-center py-4">
+        <h2 className="text-2xl font-bold text-gray-800 mb-4">게임 완료!</h2>
+        <div className="bg-white rounded-xl shadow p-6 max-w-sm w-full text-center space-y-3 mb-4">
+          <div className="text-sm text-gray-600">
+            {(finalMsRef.current / 1000).toFixed(1)}초
+            {finalMsRef.current / 1000 > FREE_SEC && ` (-${Math.round(1000 - timeScoreOf(finalMsRef.current))}점)`} · 오답 {wrong}회
+            {wrong > 0 && ` (-${wrong * WRONG_PENALTY}점)`}
           </div>
-
-          <div className="mb-6 p-4 bg-gray-50 rounded">
-            <div className="text-sm text-gray-600 mb-1">최고 점수</div>
-            <div className="text-3xl font-bold text-gray-800">{result.best}</div>
+          <div>
+            <div className="text-5xl font-bold text-blue-600">{result.score}</div>
+            <div className="text-xs text-gray-500">이번 점수</div>
+            {result.improved && <div className="text-xs text-green-600 mt-1">✨ 최고 기록 갱신!</div>}
           </div>
+          <div className="pt-3 border-t border-gray-100">
+            <div className="text-xs text-gray-500">내 최고 점수</div>
+            <div className="text-2xl font-bold text-gray-800">{result.best}</div>
+          </div>
+        </div>
+        <button onClick={onClose} className="max-w-sm w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-lg transition">
+          돌아가기
+        </button>
+      </div>
+    );
+  }
 
-          <button
-            onClick={onClose}
-            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-lg transition"
-          >
-            허브로 돌아가기
+  if (phase === "error") {
+    return (
+      <div className="flex flex-col items-center py-8 text-center space-y-4">
+        <div className="text-red-600 font-bold">제출에 실패했어요</div>
+        <div className="text-sm text-gray-700">{error}</div>
+        {tapsRef.current.length >= 25 ? (
+          <button onClick={() => void submit(finalMsRef.current)} className="px-6 py-3 bg-blue-600 text-white rounded-lg font-bold">
+            다시 제출
           </button>
-        </div>
+        ) : null}
+        <button onClick={onClose} className="px-6 py-2 text-gray-600 underline">돌아가기</button>
       </div>
     );
   }
 
-  if (gameState === "error") {
+  if (phase === "ready") {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-gradient-to-b from-red-50 to-red-100 p-4">
-        <div className="bg-white rounded-lg shadow-lg p-8 max-w-sm w-full text-center">
-          <h2 className="text-2xl font-bold mb-4 text-red-600">게임 오버!</h2>
-          <div className="mb-6 text-gray-700">{error}</div>
-
-          <div className="flex flex-col gap-3">
-            <button
-              onClick={handleRetry}
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 rounded-lg transition"
-            >
-              다시 시도
-            </button>
-            <button
-              onClick={onClose}
-              className="w-full bg-gray-500 hover:bg-gray-600 text-white font-bold py-2 rounded-lg transition"
-            >
-              포기
-            </button>
+      <div className="flex flex-col items-center py-4">
+        <div className="max-w-sm w-full bg-white rounded-xl shadow p-6 text-center">
+          <h1 className="text-2xl font-bold mb-3 text-gray-800">시간의 숫자판</h1>
+          <p className="text-gray-600 mb-4">1부터 25까지 순서대로 최대한 빠르게 터치하세요!</p>
+          <div className="mb-5 p-4 bg-indigo-50 rounded text-sm text-left text-gray-700 space-y-1">
+            <p>• {FREE_SEC}초까지는 감점 없음, 이후 점점 빠르게 감점돼 2분이 지나면 0점</p>
+            <p>• 잘못 누르면 -{WRONG_PENALTY}점 (게임은 계속돼요)</p>
           </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (gameState === "ready") {
-    return (
-      <div className="min-h-screen bg-gradient-to-b from-indigo-50 to-indigo-100 p-4 flex flex-col items-center justify-center">
-        <div className="max-w-sm w-full bg-white rounded-lg shadow-lg p-8 text-center">
-          <h1 className="text-2xl font-bold mb-4 text-gray-800">시간의 숫자판</h1>
-          <p className="text-gray-600 mb-6">1부터 25까지 순서대로 최대한 빠르게 터치하세요!</p>
-
-          <div className="mb-6 p-4 bg-indigo-50 rounded text-sm text-left text-gray-700">
-            <ul className="space-y-2">
-              <li>• 1번부터 25번까지 차례대로</li>
-              <li>• 큰 숫자판 버튼을 터치</li>
-              <li>• 시간이 짧을수록 높은 점수!</li>
-            </ul>
-          </div>
-
-          <button
-            onClick={startGame}
-            className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-lg transition"
-          >
+          <button onClick={start} className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-lg transition">
             게임 시작
           </button>
         </div>
@@ -178,39 +156,43 @@ export default function NumberGrid({ attempt, onSubmit, onClose }: QuestRunnerPr
     );
   }
 
-  // 게임 플레이 화면
   return (
-    <div className="min-h-screen bg-gradient-to-b from-indigo-50 to-indigo-100 p-2 md:p-4 flex flex-col items-center justify-center">
+    <div className="flex flex-col items-center py-2">
       <div className="w-full max-w-sm">
-        {/* 헤더 */}
-        <div className="mb-4 text-center">
-          <div className="text-sm text-gray-600">다음: <span className="text-2xl font-bold text-indigo-600">{currentStep}</span></div>
-          <div className="text-sm text-gray-600">경과: <span className="font-bold">{(elapsedMsRef.current / 1000).toFixed(3)}초</span></div>
+        <div className="mb-3 flex justify-around text-center text-sm text-gray-600">
+          <div>다음<div className="text-2xl font-bold text-indigo-600">{nextNum > 25 ? "-" : nextNum}</div></div>
+          <div>경과<div className="text-2xl font-bold tabular-nums">{(shownMs / 1000).toFixed(1)}초</div></div>
+          <div>오답<div className={`text-2xl font-bold ${wrong > 0 ? "text-rose-500" : ""}`}>{wrong}</div></div>
+          <div>예상 점수<div className="text-2xl font-bold text-blue-600 tabular-nums">{estimate(shownMs, wrong)}</div></div>
         </div>
 
-        {/* 5x5 그리드 */}
-        <div className="bg-white rounded-lg shadow-lg p-2 md:p-4">
+        <div className="bg-white rounded-lg shadow-lg p-2">
           <div className="grid grid-cols-5 gap-1 md:gap-2">
-            {layout.map((number, idx) => (
-              <button
-                key={idx}
-                onClick={() => handleCellClick(number)}
-                className={`aspect-square flex items-center justify-center font-bold text-lg md:text-xl rounded-lg transition transform active:scale-95 ${
-                  taps.includes(number)
-                    ? "bg-green-500 text-white"
-                    : "bg-gray-200 text-gray-700 hover:bg-gray-300"
-                }`}
-              >
-                {number}
-              </button>
-            ))}
+            {layout.map((num, idx) => {
+              const done = num < nextNum;
+              const flashing = flashCell === idx;
+              return (
+                <button
+                  key={idx}
+                  onClick={() => handleCellClick(num, idx)}
+                  disabled={phase !== "playing"}
+                  className={`relative aspect-square flex items-center justify-center font-bold text-lg md:text-xl rounded-lg transition active:scale-95 ${
+                    flashing
+                      ? "bg-rose-500 text-white animate-pulse"
+                      : done
+                      ? "bg-green-500 text-white"
+                      : "bg-gray-200 text-gray-700 hover:bg-gray-300"
+                  }`}
+                >
+                  {flashing ? <span className="text-sm font-extrabold">-{WRONG_PENALTY}점</span> : num}
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {/* 진행 상황 */}
-        <div className="mt-4 text-center text-sm text-gray-600">
-          {taps.length}개 / 25개 완료
-        </div>
+        <div className="mt-3 text-center text-sm text-gray-600">{Math.min(nextNum - 1, 25)}개 / 25개 완료</div>
+        {phase === "submitting" && <div className="mt-2 text-center text-sm text-gray-600">점수 계산 중...</div>}
       </div>
     </div>
   );
