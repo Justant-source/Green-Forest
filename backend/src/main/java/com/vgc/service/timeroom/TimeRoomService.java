@@ -130,7 +130,7 @@ public class TimeRoomService {
             event.getEndAt(),
             LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul")),
             myDrops,
-            new TimeRoomPolicyDto(TimeRoomPolicy.RETRY_COST, TimeRoomPolicy.FIRST_VIEW_COST),
+            new TimeRoomPolicyDto(TimeRoomPolicy.RETRY_COST, TimeRoomPolicy.TOP_VIEW_COST),
             myTotal,
             entered,
             questStates
@@ -266,56 +266,89 @@ public class TimeRoomService {
             userNicknames.put(row.userId(), user.getNickname());
         }
 
-        // 순수 함수를 통해 마스킹된 항목 생성
-        List<TimeRoomRankingDto.RankEntry> entries = maskRankingEntries(ranking, authUser.getId(), userNicknames);
+        // 순수 함수를 통해 마스킹된 항목 생성 (1~3위 잠금 해제 중이면 점수 공개)
+        Long unlockedUntilMs = activeUnlockUntilMs(eventId, authUser.getId(), questKey);
+        List<TimeRoomRankingDto.RankEntry> entries =
+            maskRankingEntries(ranking, authUser.getId(), userNicknames, unlockedUntilMs != null);
 
-        return new TimeRoomRankingDto(questKey, false, ranking.size(), entries);
+        return new TimeRoomRankingDto(questKey, false, ranking.size(), entries).withUnlockedUntil(unlockedUntilMs);
     }
 
     /**
-     * 1등 점수 조회 (유료, 10 drops, Idempotency-Key 지원).
+     * 1~3위 점수 조회 (유료, 10 drops, Idempotency-Key 지원). 멱등 재요청은 과금 없이 현재 값을 돌려준다.
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public TimeRoomFirstRankDto viewFirstRank(Long eventId, User authUser, String questKey, String idempotencyKey) {
+    public TimeRoomTopRankDto viewTopRank(Long eventId, User authUser, String questKey, String idempotencyKey) {
         Long uid = authUser.getId();
         lockUser(uid);
         Event event = getEventAndValidate(eventId);
         validateRankKey(questKey);
 
         String key = scopedKey(uid, idempotencyKey);
-        if (key != null) {
-            var prev = rankViewRepository.findByIdempotencyKey(key);
-            if (prev.isPresent()) {
-                TimeRoomRankView rv = prev.get();
-                return new TimeRoomFirstRankDto(questKey, rv.getResultScore(), rv.getCostDrops(),
-                                                 userRepository.findTotalDrops(uid), rv.getViewedAt());
-            }
-        }
+        var prev = key == null ? java.util.Optional.<TimeRoomRankView>empty() : rankViewRepository.findByIdempotencyKey(key);
 
         // 퀘스트가 잠겨 있으면 403 반환
         checkQuestOpen(event, questKey, authUser);
 
         List<TimeRoomRankingService.RankRow> ranking = ranking(eventId, questKey);
+        LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
         if (ranking.isEmpty()) {
             // 참가자가 없으면 차감하지 않고 반환
-            return new TimeRoomFirstRankDto(questKey, null, 0, userRepository.findTotalDrops(uid),
-                                            LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul")));
+            return new TimeRoomTopRankDto(questKey, List.of(), 0, userRepository.findTotalDrops(uid), now);
+        }
+        List<TimeRoomTopRankDto.Entry> top = topEntries(ranking, nicknamesOf(ranking));
+
+        if (prev.isPresent()) {
+            return new TimeRoomTopRankDto(questKey, top, prev.get().getCostDrops(),
+                                          userRepository.findTotalDrops(uid), prev.get().getViewedAt());
+        }
+        // 이미 잠금 해제 중(1분)이면 재과금 없이 그대로 돌려준다
+        if (activeUnlockUntilMs(eventId, uid, questKey) != null) {
+            return new TimeRoomTopRankDto(questKey, top, 0, userRepository.findTotalDrops(uid), now);
         }
 
-        int cost = TimeRoomPolicy.FIRST_VIEW_COST;
-        int balance = dropService.deductForTimeRoom(uid, cost, "시간의 방 1등 점수 조회 '" + questKey + "'");
+        int cost = TimeRoomPolicy.TOP_VIEW_COST;
+        int balance = dropService.deductForTimeRoom(uid, cost, "시간의 방 1~3위 점수 조회 '" + questKey + "'");
         if (balance < 0) {
             throw new ResponseStatusException(HttpStatus.PAYMENT_REQUIRED, "물방울이 부족합니다.");
         }
 
-        LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
-        int score = ranking.get(0).score();
-        TimeRoomRankView rv = new TimeRoomRankView(eventId, uid, "FIRST", questKey, cost, now);
-        rv.setResultScore(score);
+        TimeRoomRankView rv = new TimeRoomRankView(eventId, uid, "TOP3", questKey, cost, now);
+        rv.setResultScore(top.get(0).score);
         rv.setResultTotal(ranking.size());
         rv.setIdempotencyKey(key);
         rankViewRepository.save(rv);
-        return new TimeRoomFirstRankDto(questKey, score, cost, balance, now);
+        return new TimeRoomTopRankDto(questKey, top, cost, balance, now);
+    }
+
+    /** 1~3위 점수 잠금 해제 만료 시각(epoch ms). 해제 중이 아니면 null. */
+    private Long activeUnlockUntilMs(Long eventId, Long uid, String questKey) {
+        return rankViewRepository
+            .findFirstByEventIdAndUserIdAndQuestKeyAndKindOrderByViewedAtDesc(eventId, uid, questKey, "TOP3")
+            .map(rv -> rv.getViewedAt().atZone(java.time.ZoneId.of("Asia/Seoul")).toInstant().toEpochMilli()
+                + TimeRoomPolicy.TOP_UNLOCK_SECONDS * 1000L)
+            .filter(until -> until > System.currentTimeMillis())
+            .orElse(null);
+    }
+
+    private java.util.Map<Long, String> nicknamesOf(List<TimeRoomRankingService.RankRow> ranking) {
+        java.util.Map<Long, String> m = new java.util.HashMap<>();
+        for (int i = 0; i < Math.min(3, ranking.size()); i++) {
+            Long id = ranking.get(i).userId();
+            userRepository.findById(id).ifPresent(u -> m.put(id, u.getNickname()));
+        }
+        return m;
+    }
+
+    /** 상위 3명 (순수 함수). */
+    public static List<TimeRoomTopRankDto.Entry> topEntries(List<TimeRoomRankingService.RankRow> ranking,
+                                                             java.util.Map<Long, String> nicknames) {
+        List<TimeRoomTopRankDto.Entry> out = new ArrayList<>();
+        for (int i = 0; i < Math.min(3, ranking.size()); i++) {
+            TimeRoomRankingService.RankRow r = ranking.get(i);
+            out.add(new TimeRoomTopRankDto.Entry(i + 1, nicknames.getOrDefault(r.userId(), "Unknown"), r.score()));
+        }
+        return out;
     }
 
     // ===== 헬퍼 메서드 =====
@@ -446,11 +479,19 @@ public class TimeRoomService {
             List<TimeRoomRankingService.RankRow> ranking,
             Long callerId,
             java.util.Map<Long, String> userNicknames) {
+        return maskRankingEntries(ranking, callerId, userNicknames, false);
+    }
+
+    public static List<TimeRoomRankingDto.RankEntry> maskRankingEntries(
+            List<TimeRoomRankingService.RankRow> ranking,
+            Long callerId,
+            java.util.Map<Long, String> userNicknames,
+            boolean unlocked) {
         List<TimeRoomRankingDto.RankEntry> entries = new ArrayList<>();
 
         for (int i = 0; i < ranking.size(); i++) {
             TimeRoomRankingService.RankRow row = ranking.get(i);
-            Integer score = i == 0 ? null : row.score();  // 1등 점수는 null
+            Integer score = (i < 3 && !unlocked) ? null : row.score();  // 1~3등 점수는 null
             boolean isMe = row.userId().equals(callerId);
             String nickname = userNicknames.getOrDefault(row.userId(), "Unknown");
 

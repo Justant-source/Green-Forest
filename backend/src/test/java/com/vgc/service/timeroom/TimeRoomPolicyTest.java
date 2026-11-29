@@ -13,7 +13,7 @@ class TimeRoomPolicyTest {
 
     @Test
     void testFirstViewCost() {
-        assertEquals(10, TimeRoomPolicy.FIRST_VIEW_COST, "First view cost should be 10 drops");
+        assertEquals(10, TimeRoomPolicy.TOP_VIEW_COST, "First view cost should be 10 drops");
     }
 
     @Test

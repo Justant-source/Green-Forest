@@ -8,4 +8,7 @@ import java.util.Optional;
 @Repository
 public interface TimeRoomRankViewRepository extends JpaRepository<TimeRoomRankView, Long> {
     Optional<TimeRoomRankView> findByIdempotencyKey(String idempotencyKey);
+
+    Optional<TimeRoomRankView> findFirstByEventIdAndUserIdAndQuestKeyAndKindOrderByViewedAtDesc(
+            Long eventId, Long userId, String questKey, String kind);
 }

@@ -28,9 +28,9 @@ class TimeRoomRankingMaskingTest {
 
         // Then: 1등 점수는 null, 2등/3등은 점수 표시
         assertEquals(3, entries.size());
-        assertNull(entries.get(0).score, "First place score should be null");
-        assertEquals(950, entries.get(1).score, "Second place score should be 950");
-        assertEquals(900, entries.get(2).score, "Third place score should be 900");
+        assertNull(entries.get(0).score, "1등 점수는 비공개");
+        assertNull(entries.get(1).score, "2등 점수는 비공개");
+        assertNull(entries.get(2).score, "3등 점수는 비공개");
     }
 
     @Test
@@ -157,9 +157,26 @@ class TimeRoomRankingMaskingTest {
         // Given: Policy 상수들
         // Then: 새로운 정책이 반영되어 있는지 확인
         assertEquals(10, TimeRoomPolicy.RETRY_COST, "Retry cost should be 10");
-        assertEquals(10, TimeRoomPolicy.FIRST_VIEW_COST, "First view cost should be 10");
+        assertEquals(10, TimeRoomPolicy.TOP_VIEW_COST, "First view cost should be 10");
 
         // 모든 상수가 public이어야 함
         assertNotNull(TimeRoomPolicy.QUEST_OPEN_HOURS, "Quest open hours should exist");
+    }
+
+    @Test
+    void testTop3VisibleFromFourth() {
+        List<TimeRoomRankingService.RankRow> ranking = List.of(
+            new TimeRoomRankingService.RankRow(1L, 1000, LocalDateTime.now(SEOUL)),
+            new TimeRoomRankingService.RankRow(2L, 950, LocalDateTime.now(SEOUL)),
+            new TimeRoomRankingService.RankRow(3L, 900, LocalDateTime.now(SEOUL)),
+            new TimeRoomRankingService.RankRow(4L, 800, LocalDateTime.now(SEOUL))
+        );
+        Map<Long, String> nicknames = Map.of(1L, "A", 2L, "B", 3L, "C", 4L, "D");
+        List<TimeRoomRankingDto.RankEntry> entries = TimeRoomService.maskRankingEntries(ranking, 4L, nicknames);
+        assertEquals(800, entries.get(3).score);
+        var top = TimeRoomService.topEntries(ranking, nicknames);
+        assertEquals(3, top.size());
+        assertEquals(1000, top.get(0).score);
+        assertEquals("C", top.get(2).nickname);
     }
 }

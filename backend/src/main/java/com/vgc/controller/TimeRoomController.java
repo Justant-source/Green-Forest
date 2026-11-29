@@ -96,18 +96,18 @@ public class TimeRoomController {
     }
 
     /**
-     * POST /api/time-room/{eventId}/ranking/first
-     * 1등 점수 조회 (유료, 10 drops, Idempotency-Key 지원).
+     * POST /api/time-room/{eventId}/ranking/top
+     * 1~3등 점수 조회 (유료, 10 drops, Idempotency-Key 지원).
      */
-    @PostMapping("/{eventId}/ranking/first")
-    public ResponseEntity<?> viewFirstRank(@PathVariable Long eventId,
+    @PostMapping("/{eventId}/ranking/top")
+    public ResponseEntity<?> viewTopRank(@PathVariable Long eventId,
                                           @RequestBody Map<String, String> body,
                                           Authentication auth,
                                           @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
         User user = getCurrentUser(auth);
         String questKey = body.getOrDefault("questKey", "OVERALL");
 
-        TimeRoomFirstRankDto dto = timeRoomService.viewFirstRank(eventId, user, questKey, idempotencyKey);
+        TimeRoomTopRankDto dto = timeRoomService.viewTopRank(eventId, user, questKey, idempotencyKey);
         return ResponseEntity.ok(dto);
     }
 }

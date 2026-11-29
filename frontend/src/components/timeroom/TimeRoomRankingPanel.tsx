@@ -4,11 +4,10 @@ import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
   timeRoomRanking,
-  timeRoomRankingFirst,
+  timeRoomRankingTop,
   TimeRoomError,
   type TimeRoomState,
   type TimeRoomRankingList,
-  type RankingFirstResponse,
 } from "@/lib/timeroom/api";
 
 interface ConfirmationState {
@@ -35,8 +34,8 @@ export default function TimeRoomRankingPanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rankingList, setRankingList] = useState<TimeRoomRankingList | null>(null);
-  const [firstResult, setFirstResult] = useState<RankingFirstResponse | null>(null);
-  const [showFirstModal, setShowFirstModal] = useState(false);
+  const [recvAt, setRecvAt] = useState(0);
+  const [, setTick] = useState(0);
   const [confirmation, setConfirmation] = useState<ConfirmationState>({ type: null, questKey: "", cost: 0 });
   const inFlightRef = useRef(false);
   const refreshIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -48,12 +47,18 @@ export default function TimeRoomRankingPanel({
   };
 
   // Fetch ranking list for current tab
+  const fetchSeqRef = useRef(0);
   const fetchRankingList = async (questKey: string) => {
+    const seq = ++fetchSeqRef.current;
     try {
       const data = await timeRoomRanking(eventId, questKey);
+      // 탭을 바꾼 뒤 늦게 도착한 이전 탭 응답은 무시 (느린 네트워크에서 목록이 뒤섞이는 문제 방지)
+      if (seq !== fetchSeqRef.current) return;
       setRankingList(data);
+      setRecvAt(Date.now());
       setError(null);
     } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
       const msg =
         err instanceof TimeRoomError
           ? err.message
@@ -64,8 +69,9 @@ export default function TimeRoomRankingPanel({
     }
   };
 
-  // Load ranking list on tab change
+  // Load ranking list on tab change (이전 탭 목록은 즉시 비우고 로딩 표시)
   useEffect(() => {
+    setRankingList(null);
     fetchRankingList(activeTab);
   }, [activeTab, eventId]);
 
@@ -81,8 +87,26 @@ export default function TimeRoomRankingPanel({
     };
   }, [activeTab, eventId]);
 
+  // 잠금 해제 남은 시간(초) 표시용 1초 틱, 만료 시 목록 재조회
+  useEffect(() => {
+    const id = setInterval(() => {
+      setTick((t) => t + 1);
+    }, 1000);
+    return () => clearInterval(id);
+  }, []);
+  const unlockRemainMs =
+    rankingList?.unlockedUntilMs && rankingList.serverNowMs
+      ? rankingList.unlockedUntilMs - rankingList.serverNowMs - (Date.now() - recvAt)
+      : 0;
+  const unlocked = unlockRemainMs > 0;
+  const wasUnlockedRef = useRef(false);
+  useEffect(() => {
+    if (wasUnlockedRef.current && !unlocked) fetchRankingList(activeTab);
+    wasUnlockedRef.current = unlocked;
+  }, [unlocked]);
+
   const handleConfirmViewFirst = async () => {
-    if (inFlightRef.current || state.myDrops < state.policy.firstViewCost)
+    if (inFlightRef.current || state.myDrops < state.policy.topViewCost)
       return;
     inFlightRef.current = true;
 
@@ -90,8 +114,7 @@ export default function TimeRoomRankingPanel({
       setLoading(true);
       setError(null);
 
-      const result = await timeRoomRankingFirst(eventId, activeTab);
-      setFirstResult(result);
+      const result = await timeRoomRankingTop(eventId, activeTab);
 
       // state 갱신
       onStateChange({
@@ -99,7 +122,7 @@ export default function TimeRoomRankingPanel({
         myDrops: result.myDrops,
       });
 
-      setShowFirstModal(true);
+      await fetchRankingList(activeTab);
       setConfirmation({ type: null, questKey: "", cost: 0 });
     } catch (err) {
       const msg =
@@ -117,15 +140,14 @@ export default function TimeRoomRankingPanel({
   };
 
   const handleViewFirst = () => {
-    if (state.myDrops < state.policy.firstViewCost) return;
     setConfirmation({
       type: "first",
       questKey: activeTab,
-      cost: state.policy.firstViewCost,
+      cost: state.policy.topViewCost,
     });
   };
 
-  const insufficientFirst = state.myDrops < state.policy.firstViewCost;
+  const insufficientFirst = state.myDrops < state.policy.topViewCost;
 
   const tabs = [
     { id: "OVERALL", label: "종합" },
@@ -186,6 +208,20 @@ export default function TimeRoomRankingPanel({
         })}
       </div>
 
+      {!rankingList && !error && (
+        <div className="text-center py-10 text-gray-500 text-sm">불러오는 중...</div>
+      )}
+      {!rankingList && error && (
+        <div className="text-center py-6">
+          <button
+            onClick={() => fetchRankingList(activeTab)}
+            className="px-4 py-2 rounded-lg border border-indigo-300 text-indigo-700 text-sm font-semibold"
+          >
+            다시 불러오기
+          </button>
+        </div>
+      )}
+
       {/* 랭킹 리스트 */}
       {rankingList && (
         <div className="bg-white rounded-lg border border-gray-200 p-4 space-y-4">
@@ -218,13 +254,31 @@ export default function TimeRoomRankingPanel({
                       }`}
                     >
                       <td className="py-3 px-2 text-center font-semibold">
-                        {getMedalEmoji(entry.rank)}{entry.rank}
+                        {entry.rank <= 3 ? (
+                          <span className="text-2xl leading-none" aria-label={`${entry.rank}등`}>
+                            {getMedalEmoji(entry.rank)}
+                          </span>
+                        ) : (
+                          entry.rank
+                        )}
                       </td>
                       <td className="py-3 px-2 text-gray-900">
                         {entry.nickname}
                       </td>
                       <td className="py-3 px-2 text-right font-semibold text-gray-900">
-                        {entry.score !== null ? entry.score : "🔒 비공개"}
+                        {entry.score !== null ? (
+                          entry.score
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={handleViewFirst}
+                            disabled={loading || isActiveQuestLocked}
+                            aria-label="점수 잠금 해제"
+                            className="px-3 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-300 text-2xl leading-none disabled:opacity-50"
+                          >
+                            🔒
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -233,21 +287,16 @@ export default function TimeRoomRankingPanel({
             </div>
           )}
 
-          {/* 1위 점수 보기 버튼 */}
-          <div className="pt-2 space-y-2">
-            <button
-              onClick={handleViewFirst}
-              disabled={loading || insufficientFirst || isActiveQuestLocked || rankingList.entries.length === 0}
-              className="w-full py-2 px-4 bg-white border border-indigo-300 hover:bg-indigo-50 disabled:bg-gray-100 disabled:border-gray-300 text-indigo-700 disabled:text-gray-500 rounded-lg font-semibold text-sm transition"
-            >
-              {insufficientFirst
-                ? `💧${state.policy.firstViewCost} 부족 (필요: ${state.policy.firstViewCost - state.myDrops})`
-                : `1위 점수 보기 (💧${state.policy.firstViewCost})`}
-            </button>
-
-            <p className="text-xs text-gray-600 text-center">
-              1위의 점수는 물방울 {state.policy.firstViewCost}개로 확인할 수 있어요. 랭킹은 실시간으로 변해요.
-            </p>
+          <div className="pt-2 space-y-1">
+            {unlocked ? (
+              <p className="text-xs text-green-700 text-center font-semibold">
+                🔓 1~3위 점수 공개 중 · {Math.ceil(unlockRemainMs / 1000)}초 남음
+              </p>
+            ) : (
+              <p className="text-xs text-gray-600 text-center">
+                🔒를 누르면 💧{state.policy.topViewCost}로 1~3위 점수를 1분간 볼 수 있어요. 랭킹은 실시간으로 변해요.
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -267,7 +316,7 @@ export default function TimeRoomRankingPanel({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-40">
           <div className="bg-white rounded-lg shadow-xl max-w-sm mx-4 p-6 space-y-4">
             <h2 className="text-lg font-bold text-gray-900">
-              1위 점수 보기
+              1~3위 점수 잠금 해제
             </h2>
 
             <div className="space-y-2 text-sm text-gray-700">
@@ -275,7 +324,7 @@ export default function TimeRoomRankingPanel({
                 물방울 <span className="font-semibold">{confirmation.cost}개</span>가 차감돼요.
               </p>
               <p className="text-gray-600">
-                1위 점수를 볼까요?
+                1~3위 점수를 1분 동안 볼 수 있어요. 해제할까요?
               </p>
             </div>
 
@@ -289,49 +338,16 @@ export default function TimeRoomRankingPanel({
               </button>
               <button
                 onClick={handleConfirmViewFirst}
-                disabled={loading}
+                disabled={loading || state.myDrops < confirmation.cost}
                 className="flex-1 py-2 px-4 bg-indigo-600 hover:bg-indigo-700 disabled:bg-gray-300 text-white rounded-lg font-semibold text-sm transition"
               >
-                {loading ? "진행 중..." : "확인"}
+                {state.myDrops < confirmation.cost ? "물방울 부족" : loading ? "진행 중..." : "확인"}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* 1위 점수 모달 */}
-      {showFirstModal && firstResult && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-40">
-          <div className="bg-white rounded-lg shadow-xl max-w-sm mx-4 p-6 space-y-4">
-            <h2 className="text-lg font-bold text-gray-900">
-              {getTabDisplayLabel(activeTab)} 1위 점수
-            </h2>
-
-            <div className="bg-indigo-50 border border-indigo-200 rounded p-4 py-8 text-center space-y-2">
-              {firstResult.score !== null ? (
-                <div className="text-4xl font-bold text-indigo-600">
-                  {firstResult.score}
-                </div>
-              ) : (
-                <div className="text-lg text-gray-600">
-                  아직 1위가 없어요
-                </div>
-              )}
-            </div>
-
-            <div className="text-xs text-gray-600 text-center">
-              랭킹은 실시간으로 변해요. 다시 보려면 물방울이 다시 필요해요.
-            </div>
-
-            <button
-              onClick={() => setShowFirstModal(false)}
-              className="w-full py-2 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-semibold text-sm transition"
-            >
-              닫기
-            </button>
-          </div>
-        </div>
-      )}
     </>
   );
 }

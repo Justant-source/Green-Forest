@@ -10,7 +10,8 @@ import java.util.Map;
 public class TimeRoomPolicy {
     // 물방울 비용
     public static final int RETRY_COST = 10;           // 재도전 비용
-    public static final int FIRST_VIEW_COST = 10;      // 1등 점수 조회 비용
+    public static final int TOP_VIEW_COST = 10;        // 1~3등 점수 잠금 해제 비용
+    public static final int TOP_UNLOCK_SECONDS = 60;   // 잠금 해제 유지 시간
 
     // 점수
     public static final int MAX_SCORE = 1000;

@@ -3,7 +3,7 @@ import { BASE_URL, authHeaders } from "@/lib/events/api";
 
 export interface TimeRoomPolicy {
   retryCost: number;
-  firstViewCost: number;
+  topViewCost: number;
 }
 
 export interface TimeRoomQuest {
@@ -61,11 +61,13 @@ export interface TimeRoomRankingList {
   locked: boolean;
   participants: number;
   entries: TimeRoomRankingEntry[];
+  serverNowMs?: number | null;
+  unlockedUntilMs?: number | null;
 }
 
-export interface RankingFirstResponse {
+export interface RankingTopResponse {
   questKey: string;
-  score: number | null;
+  top: { rank: number; nickname: string; score: number }[];
   cost: number;
   myDrops: number;
   viewedAt: string;
@@ -223,12 +225,12 @@ export async function timeRoomRanking(
   );
 }
 
-export async function timeRoomRankingFirst(
+export async function timeRoomRankingTop(
   eventId: number,
   questKey: string
-): Promise<RankingFirstResponse> {
-  return fetchWithRetry<RankingFirstResponse>(
-    `${BASE_URL}/time-room/${eventId}/ranking/first`,
+): Promise<RankingTopResponse> {
+  return fetchWithRetry<RankingTopResponse>(
+    `${BASE_URL}/time-room/${eventId}/ranking/top`,
     {
       method: "POST",
       headers: authHeaders(),

@@ -437,7 +437,7 @@ export default function Territory({ onClose }: QuestRunnerProps) {
             <div className="text-xs text-gray-700 leading-relaxed">
               <p className="font-semibold mb-2">⭐ 랭킹을 확인해보세요</p>
               <p className="text-gray-600 mb-3">
-                종합 랭킹 화면에서 모든 순위와 1위 점수를 볼 수 있어요
+                종합 랭킹 화면에서 모든 순위를 볼 수 있고 1~3위 점수는 물방울로 확인할 수 있어요
               </p>
             </div>
 
