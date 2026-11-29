@@ -35,11 +35,12 @@ import {
 import EventAdminTab from "@/components/events/photobingo/admin/EventAdminTab";
 import DropHistoryPanel from "@/components/admin/DropHistoryPanel";
 import RequestAdminPanel from "@/components/admin/RequestAdminPanel";
+import TimeRoomAdminPanel from "@/components/admin/TimeRoomAdminPanel";
 import BirthMonthDaySelect from "@/components/BirthMonthDaySelect";
 import { formatBirthMonthDay } from "@/lib/birthMonthDay";
 import { formatKstDate, formatKstDateTime, toDatetimeLocalKst } from "@/lib/datetime";
 
-type AdminTab = "dashboard" | "users" | "parties" | "quests" | "drops" | "categories" | "announce" | "attendance" | "gacha" | "posts" | "events" | "survey-deliveries" | "requests";
+type AdminTab = "dashboard" | "users" | "parties" | "quests" | "drops" | "categories" | "announce" | "attendance" | "gacha" | "posts" | "events" | "survey-deliveries" | "requests" | "time-room";
 
 const PLANT_OPTIONS = [
   { value: "TABLE_PALM", label: "테이블야자" },
@@ -222,6 +223,7 @@ export default function AdminPage() {
     { key: "parties", label: "파티" },
     { key: "quests", label: "퀘스트" },
     { key: "events", label: "이벤트" },
+    { key: "time-room", label: "시간의 방" },
     { key: "drops", label: "물방울" },
     { key: "categories", label: "게시판" },
     { key: "attendance", label: "출석" },
@@ -1554,6 +1556,9 @@ export default function AdminPage() {
 
       {/* Quest Events */}
       {tab === "events" && <EventAdminTab />}
+
+      {/* 시간의 방 */}
+      {tab === "time-room" && <TimeRoomAdminPanel />}
 
       {/* 설문 배송 */}
       {tab === "survey-deliveries" && <SurveyDeliveryPanel />}

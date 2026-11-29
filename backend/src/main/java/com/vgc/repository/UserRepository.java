@@ -49,4 +49,16 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM User u WHERE u.id = :id")
     Optional<User> findForUpdateById(@Param("id") Long id);
+
+    /** 사용자 행 잠금(스칼라 조회라 영속성 컨텍스트의 오래된 엔티티와 무관). 시간의 방 직렬화용. */
+    @Query(value = "SELECT id FROM users WHERE id = :id FOR UPDATE", nativeQuery = true)
+    Optional<Long> lockRowById(@Param("id") Long id);
+
+    /** 원자적 물방울 차감. 잔액 부족이면 0 반환. */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+    @Query("UPDATE User u SET u.totalDrops = u.totalDrops - :n WHERE u.id = :id AND u.totalDrops >= :n")
+    int deductDrops(@Param("id") Long id, @Param("n") int n);
+
+    @Query("SELECT u.totalDrops FROM User u WHERE u.id = :id")
+    Integer findTotalDrops(@Param("id") Long id);
 }

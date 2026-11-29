@@ -1,5 +1,5 @@
 export type EventStatus = "DRAFT" | "SCHEDULED" | "ACTIVE" | "ENDED" | "SCORED";
-export type EventType = "PHOTO_BINGO" | "PHOTO_EXHIBITION";
+export type EventType = "PHOTO_BINGO" | "PHOTO_EXHIBITION" | "TIME_ROOM";
 export type CellScoreStatus = "PENDING" | "APPROVED" | "REJECTED";
 
 export interface PhotoBingoRewards {

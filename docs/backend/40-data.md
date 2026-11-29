@@ -1,6 +1,6 @@
 ---
 title: L4 Data — MySQL 스키마 · 마이그레이션
-last_updated: 2026-10-28
+last_updated: 2026-11-29
 ---
 
 # backend/40-data — MySQL 스키마 · 마이그레이션
@@ -82,6 +82,12 @@ erDiagram
 | PhotoExhibitionImage | `photo_exhibition_images` |
 | PhotoExhibitionVote | `photo_exhibition_votes` |
 | PhotoExhibitionRewardGrant | `photo_exhibition_reward_grants` |
+| TimeRoomEntry | `time_room_entries` |
+| TimeRoomAttempt | `time_room_attempts` |
+| TimeRoomBest | `time_room_bests` |
+| TimeRoomRankView | `time_room_rank_views` |
+| TimeRoomWish | `time_room_wishes` |
+| TimeRoomAward | `time_room_awards` |
 | Conversation | `conversations` |
 | Message | `messages` |
 | PlantGrowth | `plant_growth` |
@@ -134,8 +140,12 @@ erDiagram
 | `backend/db-migrations/prod_2026_08_05_birth_and_photo_exhibition.sql` |
 | `backend/db-migrations/set_quest_has_status.sql` |
 | `backend/db-migrations/prod_2026_10_28_gacha_guaranteed.sql` |
+| `backend/db-migrations/prod_2026_11_29_time_room.sql` |
 
 prod 반영은 운영자가 이 SQL(또는 `SHOW CREATE TABLE` 복사본)을 **직접** 실행한다.
+
+**마이그레이션 갱신 (2026-11-29):**
+- `prod_2026_11_29_time_room.sql`: 신규 테이블 6개 (`time_room_entries`, `time_room_attempts`, `time_room_bests`, `time_room_rank_views`, `time_room_wishes`, `time_room_awards`) + ENUM 2개 ALTER (`drop_transactions.reason_type` TIME_ROOM_SPEND 추가, `events.type` TIME_ROOM 추가).
 
 ---
 

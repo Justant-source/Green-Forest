@@ -36,7 +36,7 @@ public class EventService {
 
     @Transactional
     public Event createEvent(CreateEventRequest req, User admin) {
-        if (req.getType() == null || (!req.getType().equals("PHOTO_BINGO") && !req.getType().equals("PHOTO_EXHIBITION"))) {
+        if (req.getType() == null || (!req.getType().equals("PHOTO_BINGO") && !req.getType().equals("PHOTO_EXHIBITION") && !req.getType().equals("TIME_ROOM"))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "지원하지 않는 이벤트 타입입니다.");
         }
         if (req.getTitle() == null || req.getTitle().isBlank()) {
@@ -48,6 +48,21 @@ public class EventService {
         if (!req.getEndAt().isAfter(req.getStartAt())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "endAt은 startAt 이후여야 합니다.");
         }
+
+        // TIME_ROOM은 config 불필요
+        if ("TIME_ROOM".equals(req.getType())) {
+            Event event = new Event();
+            event.setType(EventType.TIME_ROOM);
+            event.setTitle(req.getTitle());
+            event.setDescription(req.getDescription());
+            event.setStartAt(req.getStartAt());
+            event.setEndAt(req.getEndAt());
+            event.setStatus(EventStatus.DRAFT);
+            event.setConfigJson(null);
+            event.setCreatedBy(admin);
+            return eventRepository.save(event);
+        }
+
         PhotoBingoConfig config = req.getConfig();
         if ("PHOTO_BINGO".equals(req.getType())) {
             if (config == null || config.getThemes() == null || config.getThemes().size() != 9 || config.getRewards() == null) {

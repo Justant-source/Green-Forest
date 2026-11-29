@@ -15,7 +15,8 @@ public enum DropReasonType {
     ATTENDANCE("출석"),
     ATTENDANCE_WINNER("출석당첨커피"),
     GACHA_BET("뽑기차감"),
-    EVENT_REWARD("이벤트보상");
+    EVENT_REWARD("이벤트보상"),
+    TIME_ROOM_SPEND("시간의방");
 
     private final String label;
 

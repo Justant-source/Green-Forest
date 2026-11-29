@@ -1,6 +1,6 @@
 ---
 title: L3 — 엔티티 · enum · 관계
-last_updated: 2026-10-28
+last_updated: 2026-11-29
 ---
 
 # backend/30-components/entity-and-enum
@@ -21,6 +21,7 @@ last_updated: 2026-10-28
 | Quest | `Quest`, `QuestCompletion`, `QuestCompletionLog` |
 | Attendance / Gacha | `AttendanceCheckin`, `AttendancePhrase`, `GachaPrize`, `GachaDraw`, `GachaPityStack` |
 | Event | `Event`, `EventParticipation`, `PhotoBingoCell`, `PhotoBingoSubmission`, `PhotoExhibitionConfig`, `PhotoExhibitionSubmission`, `PhotoExhibitionImage`, `PhotoExhibitionVote`, `PhotoExhibitionRewardGrant` |
+| TimeRoom | `TimeRoomEntry`, `TimeRoomAttempt`, `TimeRoomBest`, `TimeRoomRankView`, `TimeRoomWish`, `TimeRoomAward` |
 | Chat | `Conversation`, `Message` |
 | System | `SystemSetting`, `Notification`, `Announcement`, `WeeklyReport`, `OutboundEvent`, `DropTransaction` |
 | Request | `SnackCatalogItem`, `SnackRequest`, `SupplyRequest`, `CatalogSyncRun` |
@@ -52,7 +53,7 @@ last_updated: 2026-10-28
 | `Difficulty` | `backend/src/main/java/com/vgc/entity/Difficulty.java` |
 | `NotificationType` | `backend/src/main/java/com/vgc/entity/NotificationType.java` |
 | `AnnouncementType` | `backend/src/main/java/com/vgc/entity/AnnouncementType.java` |
-| `DropReasonType` | `backend/src/main/java/com/vgc/entity/DropReasonType.java` |
+| `DropReasonType` | `backend/src/main/java/com/vgc/entity/DropReasonType.java` (TIME_ROOM_SPEND 추가) |
 | `GrowthScoreReason` | `backend/src/main/java/com/vgc/entity/GrowthScoreReason.java` |
 | `AttendanceDeliveryStatus` | `backend/src/main/java/com/vgc/entity/AttendanceDeliveryStatus.java` |
 | `AttendanceMessageType` | `backend/src/main/java/com/vgc/entity/AttendanceMessageType.java` |
@@ -61,9 +62,10 @@ last_updated: 2026-10-28
 | `SurveyDeliveryStatus` | `backend/src/main/java/com/vgc/entity/SurveyDeliveryStatus.java` |
 | `SurveyOptionType` | `backend/src/main/java/com/vgc/entity/SurveyOptionType.java` |
 | `EventStatus` | `backend/src/main/java/com/vgc/entity/event/EventStatus.java` |
-| `EventType` | `backend/src/main/java/com/vgc/entity/event/EventType.java` |
+| `EventType` | `backend/src/main/java/com/vgc/entity/event/EventType.java` (PHOTO_BINGO, PHOTO_EXHIBITION, TIME_ROOM) |
 | `CellScoreStatus` | `backend/src/main/java/com/vgc/entity/event/photobingo/CellScoreStatus.java` |
 | `PhotoExhibitionPhase` | `backend/src/main/java/com/vgc/service/event/photoexhibition/PhotoExhibitionPhase.java` |
+| `TimeRoomAwardTier` | `backend/src/main/java/com/vgc/entity/timeroom/TimeRoomAwardTier.java` (FIRST, SECOND, PARTICIPANT) |
 | `RequestStatus` | PENDING, PURCHASED, REJECTED |
 | `RequestRejectReason` | OUT_OF_STOCK, POLICY, DUPLICATE, OTHER |
 | `CatalogSyncStatus` | RUNNING, SUCCESS, FAIL |

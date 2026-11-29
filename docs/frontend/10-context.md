@@ -1,6 +1,6 @@
 ---
 title: L1 Context — frontend 경계
-last_updated: 2026-08-31
+last_updated: 2026-11-29
 ---
 
 # frontend/10-context — Next.js UI

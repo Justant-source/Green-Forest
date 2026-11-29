@@ -423,4 +423,30 @@ public class DropService {
         recordTransaction(user, -amount, DropReasonType.GACHA_BET,
                 "뽑기[" + prizeName + "] " + result + "|drawId=" + drawId, null, null);
     }
+
+    /**
+     * 시간의 방 물방울 차감 (동시성 보장).
+     * 조건: 잔액이 충분해야 함. 부족시 RuntimeException.
+     * 차감과 거래기록을 한 트랜잭션에서 처리.
+     */
+    /**
+     * 시간의 방 물방울 차감. 원자적 조건부 UPDATE 로 이중 차감·음수 잔액을 막는다.
+     * @return 차감 후 잔액, 잔액 부족이면 -1
+     */
+    @Transactional
+    public int deductForTimeRoom(Long userId, int amount, String memo) {
+        if (amount <= 0) {
+            throw new IllegalArgumentException("차감 금액은 1 이상이어야 합니다.");
+        }
+        if (userRepository.deductDrops(userId, amount) == 0) {
+            return -1;
+        }
+        DropTransaction tx = new DropTransaction();
+        tx.setUser(userRepository.getReferenceById(userId));
+        tx.setAmount(-amount);
+        tx.setReasonType(DropReasonType.TIME_ROOM_SPEND);
+        tx.setReasonDetail(memo);
+        dropTransactionRepository.save(tx);
+        return userRepository.findTotalDrops(userId);
+    }
 }

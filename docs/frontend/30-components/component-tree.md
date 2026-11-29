@@ -1,6 +1,6 @@
 ---
 title: L3 — 페이지 · Context · 컴포넌트
-last_updated: 2026-10-29
+last_updated: 2026-11-29
 ---
 
 # frontend/30-components/component-tree
@@ -20,7 +20,7 @@ last_updated: 2026-10-29
 | `/posts/[id]` | `frontend/src/app/posts/[id]/page.tsx` |
 | `/posts/[id]/edit` | `frontend/src/app/posts/[id]/edit/page.tsx` |
 | `/posts/[id]/survey-edit` | `frontend/src/app/posts/[id]/survey-edit/page.tsx` |
-| `/admin` | `frontend/src/app/admin/page.tsx` (뽑기 탭: 선물 뽑기 묶음 수정·묶음 활성화/비활성화 포함; 사용자 표기는 `lib/displayName.ts` 닉네임(실명)) |
+| `/admin` | `frontend/src/app/admin/page.tsx` (뽑기 탭: 선물 뽑기 묶음 수정·묶음 활성화/비활성화; 시간의 방 탭: 번들 토글·상태 관리; 사용자 표기는 `lib/displayName.ts` 닉네임(실명)) |
 | `/events` | `frontend/src/app/events/page.tsx` |
 | `/events/[id]` | `frontend/src/app/events/[id]/page.tsx` |
 | `/attendance` | `frontend/src/app/attendance/page.tsx` |
@@ -40,6 +40,7 @@ last_updated: 2026-10-29
 | `/requests/snacks` | `frontend/src/app/requests/snacks/page.tsx` |
 | `/requests/supplies` | `frontend/src/app/requests/supplies/page.tsx` |
 | `/requests/mine` | `frontend/src/app/requests/mine/page.tsx` |
+| `/time-room/[id]` | `frontend/src/app/time-room/[id]/page.tsx` |
 
 레이아웃: `frontend/src/app/layout.tsx`. 요청 셸: `frontend/src/app/requests/layout.tsx`.
 
@@ -60,8 +61,8 @@ last_updated: 2026-10-29
 | 셸 | `Header.tsx`, `BottomNav.tsx`, `GridFeed.tsx`, `GridItem.tsx`, `TitleCard.tsx` |
 | 게시·설문 | `PostContent.tsx`, `PostDetail.tsx`, `CommentSection.tsx`, `SurveyView.tsx`, `SurveyCreateForm.tsx` |
 | 기능 | `GachaDrawModal.tsx`, `ChatRoom.tsx`, `AttendanceBoard.tsx`, `PlantGrowthBadge.tsx` |
-| 이벤트 | `frontend/src/components/events/` (photobingo, photoexhibition, `EventModeBanner.tsx`) |
-| 관리 | `frontend/src/components/admin/DropHistoryPanel.tsx`, `RequestAdminPanel.tsx` |
+| 이벤트 | `frontend/src/components/events/` (photobingo, photoexhibition, timeroom, `EventModeBanner.tsx`) |
+| 관리 | `frontend/src/components/admin/DropHistoryPanel.tsx`, `RequestAdminPanel.tsx`, `TimeRoomAdminPanel.tsx` |
 | 요청 | `frontend/src/components/requests/SnackCard.tsx`, `MyRequestList.tsx`, `SnackCategoryTabs.tsx` |
 
 요청 셸 탭: 간식 / 사무용품 / **내 요청**(`/requests/mine`). 내 요청은 간식·사무용품 이력을 **조회만** 한다(취소 없음). 관리자가 구매·거절·사유를 바꾸면 이 목록이 다시 불러와 상태가 맞춰진다. 요청 알림(`NotificationType.REQUEST`)은 `/requests/mine`으로 간다.

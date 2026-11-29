@@ -1,0 +1,117 @@
+"use client";
+
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import TimeRoomHub from "@/components/timeroom/TimeRoomHub";
+import { timeRoomState, timeRoomEnter, TimeRoomError } from "@/lib/timeroom/api";
+import type { TimeRoomState } from "@/lib/timeroom/api";
+import { useAuth } from "@/context/AuthContext";
+
+export default function TimeRoomPage() {
+  const params = useParams<{ id: string }>();
+  const router = useRouter();
+  const { isLoggedIn, authLoaded } = useAuth();
+  const eventId = Number(params?.id);
+
+  const [state, setState] = useState<TimeRoomState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const enterAttemptedRef = useRef(false);
+
+  useEffect(() => {
+    if (authLoaded && !isLoggedIn) {
+      router.replace("/login?redirect=" + encodeURIComponent(`/time-room/${eventId}`));
+    }
+  }, [authLoaded, isLoggedIn, eventId, router]);
+
+  useEffect(() => {
+    if (!Number.isFinite(eventId) || !isLoggedIn) return;
+
+    let mounted = true;
+
+    const loadState = async () => {
+      try {
+        setLoading(true);
+        const data = await timeRoomState(eventId);
+        if (mounted) setState(data);
+      } catch (err) {
+        if (mounted) {
+          setError(err instanceof Error ? err.message : "상태를 불러올 수 없습니다.");
+        }
+      }
+    };
+
+    // 첫 로드: state를 먼저 조회
+    loadState().then(() => {
+      if (!mounted) return;
+      setLoading(false);
+
+      // enter는 멱등이므로 state 조회 후 호출. 실패해도 무시 (다음 진입에 재시도)
+      if (!enterAttemptedRef.current && Number.isFinite(eventId)) {
+        enterAttemptedRef.current = true;
+        timeRoomEnter(eventId).catch(() => {
+          // 진입 실패는 무시, 다음 진입 때 재시도
+        });
+      }
+    });
+
+    return () => {
+      mounted = false;
+    };
+  }, [eventId, isLoggedIn]);
+
+  if (!authLoaded || !isLoggedIn) {
+    return (
+      <div className="flex justify-center py-20">
+        <div className="w-10 h-10 border-4 border-gray-300 border-t-forest-500 rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center gap-2 text-sm">
+          <Link href="/" className="text-gray-500 hover:text-gray-700">
+            ← 뒤로
+          </Link>
+        </div>
+        <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700 text-center">
+          <p className="font-semibold mb-2">{error}</p>
+          <button
+            onClick={() => {
+              setError(null);
+              setLoading(true);
+              timeRoomState(eventId)
+                .then(setState)
+                .catch((err) => setError(err?.message ?? "재로드 실패"));
+            }}
+            className="text-red-600 underline text-sm hover:text-red-800"
+          >
+            다시 시도
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (loading || !state) {
+    return (
+      <div className="flex justify-center py-20">
+        <div className="w-10 h-10 border-4 border-gray-300 border-t-forest-500 rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center gap-2 text-sm">
+        <Link href="/" className="text-gray-500 hover:text-gray-700">
+          ← 뒤로
+        </Link>
+      </div>
+      <TimeRoomHub eventId={eventId} initialState={state} onStateChange={setState} />
+    </div>
+  );
+}

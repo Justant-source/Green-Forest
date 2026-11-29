@@ -1,11 +1,11 @@
 ---
 title: L3 — 컨트롤러 분류 · HTTP 매핑
-last_updated: 2026-10-29
+last_updated: 2026-11-29
 ---
 
 # backend/30-components/controller-structure
 
-> `@RestController` / `@Controller` 개수와 HTTP 매핑 합계는 **코드가 정본**. 2026-09-08 `*Controller.java` 실측 32파일, HTTP 매핑 **197**.
+> `@RestController` / `@Controller` 개수와 HTTP 매핑 합계는 **코드가 정본**. 2026-11-29 `*Controller.java` 실측 35파일, HTTP 매핑 **216** (TimeRoom 3컨트롤러 +17).
 > 계획서 스냅샷의 199는 코드와 불일치 — **코드가 정본**.
 
 ---
@@ -14,12 +14,12 @@ last_updated: 2026-10-29
 
 | 메서드 | 건수 |
 |---|---|
-| GET | 92 |
-| POST | 50 |
+| GET | 100 |
+| POST | 59 |
 | PUT | 19 |
 | DELETE | 18 |
-| PATCH | 18 |
-| **합계** | **197** |
+| PATCH | 20 |
+| **합계** | **216** |
 
 `ChatMessageController`는 HTTP 매핑이 없고 STOMP `@MessageMapping`만 쓴다.
 
@@ -63,11 +63,14 @@ flowchart TB
     PhotoBingoAdminController
     PhotoExhibitionAdminController
     AdminRequestController
+    TimeRoomAdminController
   end
-  subgraph event["/api/events"]
+  subgraph event["/api/events & /api/time-room"]
     EventController
     PhotoBingoController
     PhotoExhibitionController
+    TimeRoomController
+    TimeRoomWishController
   end
   subgraph ws["STOMP"]
     ChatMessageController
@@ -108,14 +111,44 @@ flowchart TB
 | `PhotoBingoAdminController` | `/api/admin/events/{eventId}` |
 | `PhotoExhibitionAdminController` | `/api/admin/events/{eventId}/photo-exhibition` |
 | `AdminRequestController` | `/api/admin/requests` |
+| `TimeRoomAdminController` | `/api/admin/time-room/{eventId}` |
 | `EventController` | `/api/events` |
 | `PhotoBingoController` | `/api/events/{eventId}/photo-bingo` |
 | `PhotoExhibitionController` | `/api/events/{eventId}/photo-exhibition` |
+| `TimeRoomController` | `/api/time-room` |
+| `TimeRoomWishController` | `/api/time-room/{eventId}/wishes` |
 | `ChatMessageController` | (없음) `/app/chat/{conversationId}` |
 
 경로 권위: 각 파일의 `@RequestMapping`.
 
 `SurveyController` `/api/surveys`: 생성(`POST /`)은 로그인 회원. `PATCH .../close`, `PATCH .../close-by-post/{postId}`는 작성자 또는 관리자. `GET /{id}/votes`는 관리자, 또는 비익명 설문의 작성자. `PATCH /{id}/meta`, `PATCH /{id}/options/{optionId}`, `DELETE .../options/{optionId}`, `POST /{id}/admin-options`는 작성자 또는 관리자. 배송여부 변경은 관리자만 반영. 일반 회원이 보낸 공지/배송/참여자추가 플래그는 서버에서 무시한다. `closesAt`은 타임존 없는 벽시계(서울 시각)로 저장·비교한다.
+
+**시간의 방 (TimeRoom) — 3개 컨트롤러, 17개 엔드포인트.**
+
+`TimeRoomController` `/api/time-room` (인증 필수): 회원 참여 엔드포인트 6개.
+- `POST /{eventId}/enter` — 참가 등록 (사용자-이벤트 UNIQUE).
+- `GET /{eventId}/state` — 현재 상태 조회.
+- `POST /{eventId}/quests/{key}/attempts` — 퀘스트 시작. Idempotency-Key 헤더 선택 사항. 비용 차감 (`UserRepository.deductDrops`, 원자적). 사용자 행 `SELECT ... FOR UPDATE` 직렬화.
+- `POST /{eventId}/quests/{key}/attempts/{attemptId}/submit` — 퀘스트 제출·채점.
+- `POST /{eventId}/ranking/second` — 2위 순위 조회 (비용 차감, Idempotency-Key 선택).
+- `POST /{eventId}/ranking/me` — 내 순위 조회 (비용 차감, Idempotency-Key 선택).
+
+`TimeRoomWishController` `/api/time-room/{eventId}/wishes` (인증 필수): 덕담 엔드포인트 4개.
+- `GET /targets` — 덕담 대상 목록.
+- `POST /` — 덕담 전송.
+- `GET /mine` — 내가 보낸 덕담.
+- `GET /received` — 내가 받은 덕담 (이벤트 ENDED/SCORED만).
+
+`TimeRoomAdminController` `/api/admin/time-room/{eventId}` (관리자): 시상 관리 엔드포인트 7개.
+- `GET /results` — 순위 미리보기.
+- `POST /awards/finalize` — 시상 확정 (비관적 락).
+- `GET /awards` — 확정된 시상 목록 (지급 체크).
+- `PATCH /awards/{id}/delivered` — 배송 상태 토글.
+- `GET /entries` — 참가자 목록.
+- `POST /entries` — 수동 참가자 추가 (멱등).
+- `GET /non-entrants` — 미입장자 목록.
+
+Idempotency-Key 범위: 사용자별 스코프.
 
 `RequestController` 카탈로그: `GET /api/requests/snacks/categories`(사용자에게 **보이는 상품이 있는 분류만**), `GET /api/requests/snacks/catalog?category=`(`category` 생략·공백·`ALL`이면 전체 분류).
 관리자 화면 닉네임(실명) 표기를 위해 `GachaController` `/admin/draws`, `AdminController` `/gacha/deliveries`, `AdminRequestController` 간식·비품 목록 응답에 `userName`(실명)이 포함된다.

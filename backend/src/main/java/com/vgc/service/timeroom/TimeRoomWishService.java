@@ -1,0 +1,174 @@
+package com.vgc.service.timeroom;
+
+import com.vgc.entity.User;
+import com.vgc.entity.event.Event;
+import com.vgc.entity.event.EventStatus;
+import com.vgc.entity.event.EventType;
+import com.vgc.entity.timeroom.TimeRoomEntry;
+import com.vgc.entity.timeroom.TimeRoomWish;
+import com.vgc.repository.UserRepository;
+import com.vgc.repository.event.EventRepository;
+import com.vgc.repository.timeroom.TimeRoomEntryRepository;
+import com.vgc.repository.timeroom.TimeRoomWishRepository;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+@Service
+public class TimeRoomWishService {
+    private static final int MAX_TARGETS = 5;
+    private static final int POINTS_PER_WISH = 200;
+    private static final int MAX_POINTS = 1000;
+
+    private final TimeRoomWishRepository wishRepository;
+    private final TimeRoomEntryRepository entryRepository;
+    private final EventRepository eventRepository;
+    private final UserRepository userRepository;
+    private final TimeRoomScoreService scoreService;
+
+    public TimeRoomWishService(
+            TimeRoomWishRepository wishRepository,
+            TimeRoomEntryRepository entryRepository,
+            EventRepository eventRepository,
+            UserRepository userRepository,
+            TimeRoomScoreService scoreService) {
+        this.wishRepository = wishRepository;
+        this.entryRepository = entryRepository;
+        this.eventRepository = eventRepository;
+        this.userRepository = userRepository;
+        this.scoreService = scoreService;
+    }
+
+    /**
+     * 덕담을 보낸다. 중복 요청 시 "already sent"로 멱등 처리.
+     * 5명 한도를 초과하려면 DataIntegrityViolationException으로 실패.
+     * 동시 요청 시 from_user 행 락으로 직렬화.
+     */
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public TimeRoomWish sendWish(Long eventId, Long fromUserId, Long toUserId, String message) {
+        // 0. 사용자 행 잠금을 첫 문장으로(직렬화). 이후 읽기는 락 획득 뒤 커밋된 데이터를 본다.
+        userRepository.lockRowById(fromUserId)
+                .orElseThrow(() -> new IllegalArgumentException("From user not found"));
+
+        // 1. 이벤트 검증
+        Event event = eventRepository.findById(eventId)
+                .orElseThrow(() -> new IllegalArgumentException("Event not found"));
+
+        if (event.getType() != EventType.TIME_ROOM) {
+            throw new IllegalArgumentException("Event is not TIME_ROOM type");
+        }
+        if (event.getStatus() != EventStatus.ACTIVE) {
+            throw new IllegalArgumentException("Event is not ACTIVE");
+        }
+
+        // 2. from_user 로드 (락은 0단계에서 확보)
+        User fromUser = userRepository.findById(fromUserId)
+                .orElseThrow(() -> new IllegalArgumentException("From user not found"));
+
+        // 3. 기본 사용자 정보 조회
+        User toUser = userRepository.findById(toUserId)
+                .orElseThrow(() -> new IllegalArgumentException("To user not found"));
+
+        if (fromUserId.equals(toUserId)) {
+            throw new IllegalArgumentException("Cannot send wish to self");
+        }
+
+        TimeRoomEntry fromEntry = entryRepository.findByEventIdAndUserId(eventId, fromUserId)
+                .orElseThrow(() -> new IllegalArgumentException("From user has not entered event"));
+        TimeRoomEntry toEntry = entryRepository.findByEventIdAndUserId(eventId, toUserId)
+                .orElseThrow(() -> new IllegalArgumentException("To user has not entered event"));
+
+        // 4. 메시지 검증 (10-100자, 공백 trim 후)
+        String trimmedMessage = message.trim();
+        if (trimmedMessage.length() < 10 || trimmedMessage.length() > 100) {
+            throw new IllegalArgumentException("Message must be 10-100 characters after trimming");
+        }
+
+        // 5. 이미 보낸 덕담 확인 (중복 체크)
+        Optional<TimeRoomWish> existing = wishRepository.findByEventIdAndFromUserIdAndToUserId(eventId, fromUserId, toUserId);
+        if (existing.isPresent()) {
+            // 멱등 처리: 이미 보낸 것 반환
+            return existing.get();
+        }
+
+        // 6. 5명 한도 체크 (from_user 락 내에서 수행)
+        long currentCount = wishRepository.countByEventIdAndFromUserId(eventId, fromUserId);
+
+        if (currentCount >= MAX_TARGETS) {
+            throw new IllegalArgumentException("Cannot send wishes to more than " + MAX_TARGETS + " people");
+        }
+
+        // 7. 덕담 저장 및 점수 반영 (from_user 락 내에서 보호)
+        LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
+        TimeRoomWish wish = new TimeRoomWish(eventId, fromUser, toUser, trimmedMessage, now);
+
+        try {
+            wish = wishRepository.save(wish);
+
+            // 점수 계산 및 반영: 보낸 덕담 수 × 200 (최대 1000)
+            long wishCount = wishRepository.countByEventIdAndFromUserId(eventId, fromUserId);
+            int score = (int) Math.min(wishCount * POINTS_PER_WISH, MAX_POINTS);
+
+            // TimeRoomScoreService.recordScore로 점수 반영
+            scoreService.recordScore(eventId, fromUser, "GOOD_WORDS", score, now);
+
+            return wish;
+        } catch (DataIntegrityViolationException e) {
+            // 동시 요청으로 unique constraint 위반 시 멱등 처리
+            // 여기서 count를 다시 확인하고 이미 5명 이상이면 에러 반환
+            long finalCount = wishRepository.countByEventIdAndFromUserId(eventId, fromUserId);
+            if (finalCount >= MAX_TARGETS) {
+                throw new IllegalArgumentException("Cannot send wishes to more than " + MAX_TARGETS + " people");
+            }
+
+            existing = wishRepository.findByEventIdAndFromUserIdAndToUserId(eventId, fromUserId, toUserId);
+            if (existing.isPresent()) {
+                return existing.get();
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * 내가 보낸 덕담 목록을 반환한다.
+     */
+    @Transactional(readOnly = true)
+    public List<TimeRoomWish> getMyWishes(Long eventId, Long fromUserId) {
+        return wishRepository.findByEventIdAndFromUserId(eventId, fromUserId);
+    }
+
+    /**
+     * 내가 받은 덕담 목록을 반환한다.
+     * 이벤트가 ENDED 또는 SCORED 상태일 때만 조회 가능.
+     */
+    @Transactional(readOnly = true)
+    public List<TimeRoomWish> getReceivedWishes(Long eventId, Long toUserId) {
+        Event event = eventRepository.findById(eventId)
+                .orElseThrow(() -> new IllegalArgumentException("Event not found"));
+
+        if (event.getStatus() != EventStatus.ENDED && event.getStatus() != EventStatus.SCORED) {
+            throw new IllegalArgumentException("Cannot view received wishes until event is ENDED or SCORED");
+        }
+
+        return wishRepository.findByEventIdAndToUserId(eventId, toUserId);
+    }
+
+    /**
+     * 내가 더 이상 보낼 수 없는 사람인지 확인 (이미 보냈는지).
+     */
+    @Transactional(readOnly = true)
+    public boolean hasAlreadySent(Long eventId, Long fromUserId, Long toUserId) {
+        return wishRepository.findByEventIdAndFromUserIdAndToUserId(eventId, fromUserId, toUserId).isPresent();
+    }
+
+    /**
+     * 내가 보낸 덕담 수를 반환한다.
+     */
+    @Transactional(readOnly = true)
+    public long getWishCount(Long eventId, Long fromUserId) {
+        return wishRepository.countByEventIdAndFromUserId(eventId, fromUserId);
+    }
+}

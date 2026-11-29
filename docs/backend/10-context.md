@@ -1,6 +1,6 @@
 ---
 title: L1 Context — backend 경계 · 액터 · 외부 의존
-last_updated: 2026-09-08
+last_updated: 2026-11-29
 ---
 
 # backend/10-context — 비즈니스 도메인 · 외부 의존성 · 액터
@@ -44,7 +44,11 @@ OAuth·결제·외부 LLM은 사용하지 않는다.
 
 ## §4. 인증
 
-JWT (`backend/src/main/java/com/vgc/security/JwtUtil.java`). 필터 체인: `backend/src/main/java/com/vgc/config/SecurityConfig.java`. `/api/requests/**` 는 인증 필수.
+JWT (`backend/src/main/java/com/vgc/security/JwtUtil.java`). 필터 체인: `backend/src/main/java/com/vgc/config/SecurityConfig.java`.
+
+인증 필수 경로:
+- `/api/requests/**` — 카탈로그·신청 조회·관리.
+- `/api/time-room/**` — 모든 엔드포인트 (진입·상태·퀘스트·랭킹).
 
 ---
 

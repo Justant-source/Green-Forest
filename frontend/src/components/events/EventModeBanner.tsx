@@ -32,11 +32,14 @@ export default function EventModeBanner() {
 
   const phase = event.phase;
   const exhibition = event.type === "PHOTO_EXHIBITION";
-  // 잠금/종료 단계에서는 배너 숨김
+  const timeRoom = event.type === "TIME_ROOM";
+
+  // 잠금/종료 단계에서는 배너 숨김 (사진전만)
   if (exhibition && phase !== "SUBMISSION" && phase !== "VOTING") return null;
 
-  const deadline =
-    exhibition && phase === "SUBMISSION" && event.photoExhibitionConfig?.submissionEnd
+  const deadline = timeRoom
+    ? event.endAt
+    : exhibition && phase === "SUBMISSION" && event.photoExhibitionConfig?.submissionEnd
       ? event.photoExhibitionConfig.submissionEnd
       : exhibition && phase === "VOTING" && event.photoExhibitionConfig?.votingEnd
         ? event.photoExhibitionConfig.votingEnd
@@ -46,8 +49,8 @@ export default function EventModeBanner() {
   const { days, hours, minutes, totalSec } = formatRemaining(endMs - now.getTime());
   const urgent = totalSec <= 3600;
   const voting = phase === "VOTING";
-  const cta = voting ? "투표하러 가기 →" : "이벤트 참여하기 →";
-  const label = voting ? "투표 마감까지" : exhibition ? "출품 마감까지" : "종료까지";
+  const cta = timeRoom ? "2026 시간의 방 입장 →" : voting ? "투표하러 가기 →" : "이벤트 참여하기 →";
+  const label = voting ? "투표 마감까지" : exhibition ? "출품 마감까지" : timeRoom ? "종료까지" : "종료까지";
 
   return (
     <div
@@ -86,7 +89,7 @@ export default function EventModeBanner() {
         </div>
       </div>
       <Link
-        href={`/events/${event.id}`}
+        href={timeRoom ? `/time-room/${event.id}` : `/events/${event.id}`}
         className="block text-center bg-white/95 text-forest-700 hover:bg-white rounded-full py-2 text-sm font-semibold"
       >
         {cta}

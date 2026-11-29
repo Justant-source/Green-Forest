@@ -125,7 +125,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/events/*").permitAll()
                         .requestMatchers("/api/events/**").authenticated()
 
-                        // 8-6. 설문 - 조회 공개, 생성/투표/옵션추가 인증 필요
+                        // 8-7. 시간의 방 - 모든 엔드포인트 인증 필요
+                        .requestMatchers("/api/time-room/**").authenticated()
+
+                        // 8-8. 설문 - 조회 공개, 생성/투표/옵션추가 인증 필요
                         .requestMatchers(HttpMethod.GET, "/api/surveys/notices").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/surveys/by-post/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/surveys/*/votes").authenticated()
