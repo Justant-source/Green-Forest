@@ -88,6 +88,8 @@ erDiagram
 | TimeRoomRankView | `time_room_rank_views` |
 | TimeRoomWish | `time_room_wishes` |
 | TimeRoomAward | `time_room_awards` |
+| TimeRoomCell | `time_room_cells` (점령전 5x5 보드, UNIQUE(event_id, idx)) |
+| TimeRoomCellHold | `time_room_cell_holds` (점령전 소유 구간 원장, insert-only; 점수는 SUM) |
 | Conversation | `conversations` |
 | Message | `messages` |
 | PlantGrowth | `plant_growth` |
@@ -145,7 +147,7 @@ erDiagram
 prod 반영은 운영자가 이 SQL(또는 `SHOW CREATE TABLE` 복사본)을 **직접** 실행한다.
 
 **마이그레이션 갱신 (2026-11-29):**
-- `prod_2026_11_29_time_room.sql`: 신규 테이블 6개 (`time_room_entries`, `time_room_attempts`, `time_room_bests`, `time_room_rank_views`, `time_room_wishes`, `time_room_awards`) + ENUM 2개 ALTER (`drop_transactions.reason_type` TIME_ROOM_SPEND 추가, `events.type` TIME_ROOM 추가).
+- `prod_2026_11_29_time_room.sql`: 신규 테이블 8개 (`time_room_entries`, `time_room_attempts`, `time_room_bests`, `time_room_rank_views`, `time_room_wishes`, `time_room_awards`, `time_room_cells`, `time_room_cell_holds`) + ENUM 2개 ALTER (`drop_transactions.reason_type` TIME_ROOM_SPEND 추가, `events.type` TIME_ROOM 추가).
 
 ---
 

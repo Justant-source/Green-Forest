@@ -5,7 +5,7 @@ last_updated: 2026-11-29
 
 # backend/30-components/controller-structure
 
-> `@RestController` / `@Controller` 개수와 HTTP 매핑 합계는 **코드가 정본**. 2026-11-29 `*Controller.java` 실측 35파일, HTTP 매핑 **216** (TimeRoom 3컨트롤러 +17).
+> `@RestController` / `@Controller` 개수와 HTTP 매핑 합계는 **코드가 정본**. 2026-11-29 `*Controller.java` 실측 36파일, HTTP 매핑 **218** (TimeRoom 4컨트롤러 +19).
 > 계획서 스냅샷의 199는 코드와 불일치 — **코드가 정본**.
 
 ---
@@ -14,12 +14,12 @@ last_updated: 2026-11-29
 
 | 메서드 | 건수 |
 |---|---|
-| GET | 100 |
-| POST | 59 |
+| GET | 101 |
+| POST | 60 |
 | PUT | 19 |
 | DELETE | 18 |
 | PATCH | 20 |
-| **합계** | **216** |
+| **합계** | **218** |
 
 `ChatMessageController`는 HTTP 매핑이 없고 STOMP `@MessageMapping`만 쓴다.
 
@@ -71,6 +71,7 @@ flowchart TB
     PhotoExhibitionController
     TimeRoomController
     TimeRoomWishController
+    TimeRoomTerritoryController
   end
   subgraph ws["STOMP"]
     ChatMessageController
@@ -117,13 +118,14 @@ flowchart TB
 | `PhotoExhibitionController` | `/api/events/{eventId}/photo-exhibition` |
 | `TimeRoomController` | `/api/time-room` |
 | `TimeRoomWishController` | `/api/time-room/{eventId}/wishes` |
+| `TimeRoomTerritoryController` | `/api/time-room/{eventId}/territory` |
 | `ChatMessageController` | (없음) `/app/chat/{conversationId}` |
 
 경로 권위: 각 파일의 `@RequestMapping`.
 
 `SurveyController` `/api/surveys`: 생성(`POST /`)은 로그인 회원. `PATCH .../close`, `PATCH .../close-by-post/{postId}`는 작성자 또는 관리자. `GET /{id}/votes`는 관리자, 또는 비익명 설문의 작성자. `PATCH /{id}/meta`, `PATCH /{id}/options/{optionId}`, `DELETE .../options/{optionId}`, `POST /{id}/admin-options`는 작성자 또는 관리자. 배송여부 변경은 관리자만 반영. 일반 회원이 보낸 공지/배송/참여자추가 플래그는 서버에서 무시한다. `closesAt`은 타임존 없는 벽시계(서울 시각)로 저장·비교한다.
 
-**시간의 방 (TimeRoom) — 3개 컨트롤러, 17개 엔드포인트.**
+**시간의 방 (TimeRoom) — 4개 컨트롤러, 19개 엔드포인트.**
 
 `TimeRoomController` `/api/time-room` (인증 필수): 회원 참여 엔드포인트 6개.
 - `POST /{eventId}/enter` — 참가 등록 (사용자-이벤트 UNIQUE).
@@ -138,6 +140,10 @@ flowchart TB
 - `POST /` — 덕담 전송.
 - `GET /mine` — 내가 보낸 덕담.
 - `GET /received` — 내가 받은 덕담 (이벤트 ENDED/SCORED만).
+
+`TimeRoomTerritoryController` `/api/time-room/{eventId}/territory` (인증 필수): 시간 조각 점령전(`TERRITORY`) 엔드포인트 2개. 응답의 시각은 모두 epoch ms.
+- `GET /` — 5x5 보드(칸 소유자 id·닉네임·잠금 만료) + 내 보유 칸 수·누적 보유 시간(`myHoldMs`)·쿨다운 + 누적 보유 시간 순위 `ranking[{rank,userId,nickname,holdMs,cells}]`(`rankingAsOfMs` 기준, 클라이언트가 `cells` 배수로 보간, 이벤트별 1초 캐시). 이 퀘스트의 순위는 물방울 없이 공개한다.
+- `POST /claim` — 칸 점령 `{cell:0..24}`. 사용자 행 FOR UPDATE → 칸 행 FOR UPDATE 순으로 직렬화(READ_COMMITTED). 잠금 10초·쿨다운 3초·최대 4칸. 400(내 칸/종료)·403(미입장)·409(잠금/쿨다운/최대/DB 잠금 경합). 커밋 후 `/topic/time-room/{eventId}/territory` 로 공개 보드를 push(150ms 합치기). 운영 환경은 `NEXT_PUBLIC_WS_URL` 미설정이라 클라이언트 2초 폴링이 주 채널.
 
 `TimeRoomAdminController` `/api/admin/time-room/{eventId}` (관리자): 시상 관리 엔드포인트 7개.
 - `GET /results` — 순위 미리보기.

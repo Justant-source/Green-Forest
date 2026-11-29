@@ -23,6 +23,49 @@ public class TimeRoomScoreService {
     }
 
     /**
+     * 사용자의 점수를 무조건 덮어씀 (setScore).
+     * recordScore와 달리 최고점 비교 없이 현재 점수로 갱신.
+     * achievedAt은 점수 값이 변경될 때만 업데이트.
+     */
+    @Transactional
+    public void setScore(Long eventId, User user, String questKey, int score, LocalDateTime at) {
+        score = Math.max(0, Math.min(score, TimeRoomPolicy.MAX_SCORE));
+
+        // best 행 FOR UPDATE로 조회
+        var best = bestRepository.findForUpdateByEventIdAndUserIdAndQuestKey(eventId, user.getId(), questKey);
+
+        if (best.isEmpty()) {
+            // 신규 기록
+            try {
+                TimeRoomBest newBest = new TimeRoomBest(eventId, user, questKey, score, at, 1);
+                bestRepository.save(newBest);
+            } catch (DataIntegrityViolationException e) {
+                // 동시 insert 경합 → 1회 재시도
+                var retry = bestRepository.findForUpdateByEventIdAndUserIdAndQuestKey(eventId, user.getId(), questKey);
+                if (retry.isPresent()) {
+                    TimeRoomBest existing = retry.get();
+                    if (score != existing.getBestScore()) {
+                        existing.setBestScore(score);
+                        existing.setAchievedAt(at);
+                    }
+                    existing.setAttempts(existing.getAttempts() + 1);
+                    bestRepository.save(existing);
+                } else {
+                    throw e;
+                }
+            }
+        } else {
+            TimeRoomBest existing = best.get();
+            if (score != existing.getBestScore()) {
+                existing.setBestScore(score);
+                existing.setAchievedAt(at);
+            }
+            existing.setAttempts(existing.getAttempts() + 1);
+            bestRepository.save(existing);
+        }
+    }
+
+    /**
      * 사용자의 점수를 기록 또는 갱신 (최고점만 유지).
      * @return 최고점이 갱신되었는지 여부
      */

@@ -24,4 +24,10 @@ public interface EventRepository extends JpaRepository<Event, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select e from Event e where e.id = :id")
     Optional<Event> findByIdForUpdate(@org.springframework.data.repository.query.Param("id") Long id);
+
+    /** 점령전 점수 동기화 대상: 진행 중이거나 since 이후 종료된 TIME_ROOM 이벤트. */
+    @Query("SELECT e FROM Event e WHERE e.type = com.vgc.entity.event.EventType.TIME_ROOM "
+         + "AND (e.status = com.vgc.entity.event.EventStatus.ACTIVE OR e.endAt >= :since)")
+    List<Event> findTimeRoomEventsForTerritorySync(
+        @org.springframework.data.repository.query.Param("since") LocalDateTime since);
 }

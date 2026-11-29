@@ -8,7 +8,7 @@ import java.util.Map;
  */
 public interface TimeRoomQuestHandler {
 
-    /** 퀘스트 식별자 (MEMORY_CARDS, STOP_WATCH, NUMBER_GRID, KEY_SEQUENCE, GOOD_WORDS). */
+    /** 퀘스트 식별자 (MEMORY_CARDS, STOP_WATCH, NUMBER_GRID, TERRITORY, GOOD_WORDS). */
     String key();
 
     String title();

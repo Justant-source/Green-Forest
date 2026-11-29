@@ -37,19 +37,22 @@ public class TimeRoomAwardService {
     private final TimeRoomAwardRepository awardRepository;
     private final TimeRoomQuestRegistry questRegistry;
     private final EntityManager entityManager;
+    private final TimeRoomTerritoryService territoryService;
 
     public TimeRoomAwardService(EventRepository eventRepository,
                                TimeRoomEntryRepository entryRepository,
                                TimeRoomBestRepository bestRepository,
                                TimeRoomAwardRepository awardRepository,
                                TimeRoomQuestRegistry questRegistry,
-                               EntityManager entityManager) {
+                               EntityManager entityManager,
+                               TimeRoomTerritoryService territoryService) {
         this.eventRepository = eventRepository;
         this.entryRepository = entryRepository;
         this.bestRepository = bestRepository;
         this.awardRepository = awardRepository;
         this.questRegistry = questRegistry;
         this.entityManager = entityManager;
+        this.territoryService = territoryService;
     }
 
     /**
@@ -58,6 +61,7 @@ public class TimeRoomAwardService {
      */
     @Transactional(readOnly = true)
     public List<TimeRoomAward> preview(Long eventId) {
+        territoryService.syncScores(eventId); // 점령전 점수를 최신으로(별도 트랜잭션, 이후 읽기보다 먼저)
         Event event = eventRepository.findById(eventId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "이벤트를 찾을 수 없습니다."));
 
@@ -70,6 +74,7 @@ public class TimeRoomAwardService {
      */
     @Transactional
     public List<TimeRoomAward> finalize(Long eventId, boolean force) {
+        territoryService.syncScores(eventId); // 점령전 점수를 최신으로(별도 트랜잭션, 이후 읽기보다 먼저)
         Event event = eventRepository.findById(eventId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "이벤트를 찾을 수 없습니다."));
 

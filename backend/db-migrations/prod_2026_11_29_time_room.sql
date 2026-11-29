@@ -133,3 +133,34 @@ ALTER TABLE time_room_rank_views
   ADD COLUMN result_score INT NULL,
   ADD COLUMN result_rank INT NULL,
   ADD COLUMN result_total INT NULL;
+
+-- 11. time_room_cells: 시간 조각 점령전 보드 셀
+CREATE TABLE time_room_cells (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    event_id BIGINT NOT NULL,
+    idx INT NOT NULL,
+    owner_user_id BIGINT,
+    owned_since DATETIME(6),
+    locked_until DATETIME(6),
+    UNIQUE KEY uk_time_room_cells_event_idx (event_id, idx),
+    INDEX idx_time_room_cells_event_idx (event_id, idx),
+    INDEX idx_time_room_cells_owner (owner_user_id),
+    INDEX idx_time_room_cells_locked_until (locked_until),
+    FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
+    FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE SET NULL
+) CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 12. time_room_cell_holds: 셀 소유 기록 (insert-only 원장)
+CREATE TABLE time_room_cell_holds (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    event_id BIGINT NOT NULL,
+    cell_idx INT NOT NULL,
+    user_id BIGINT NOT NULL,
+    held_from DATETIME(6) NOT NULL,
+    held_to DATETIME(6),
+    INDEX idx_time_room_cell_holds_event_cell (event_id, cell_idx),
+    INDEX idx_time_room_cell_holds_event_user (event_id, user_id),
+    INDEX idx_time_room_cell_holds_held_from (held_from),
+    FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

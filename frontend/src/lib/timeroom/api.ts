@@ -273,3 +273,53 @@ export async function timeRoomMyWishes(eventId: number): Promise<Array<{ id: num
     { maxRetries: 1 }
   );
 }
+
+export interface TerritoryRankingEntry {
+  rank: number;
+  userId: number;
+  nickname: string;
+  holdMs: number;
+  cells: number;
+}
+
+export interface TerritoryState {
+  serverNowMs: number;
+  endAtMs: number;
+  lockSeconds: number;
+  cooldownSeconds: number;
+  maxCells: number;
+  cells: Array<{
+    idx: number;
+    ownerId: number | null;
+    ownerNickname: string | null;
+    lockedUntilMs: number | null;
+  }>;
+  myCellCount: number;
+  myHoldSeconds: number;
+  myHoldMs: number;
+  myCooldownUntilMs: number | null;
+  rankingAsOfMs: number;
+  ranking: TerritoryRankingEntry[];
+}
+
+export async function getTerritory(eventId: number): Promise<TerritoryState> {
+  return fetchWithRetry<TerritoryState>(
+    `${BASE_URL}/time-room/${eventId}/territory`,
+    {
+      headers: authHeaders(),
+    },
+    { maxRetries: 1 }
+  );
+}
+
+export async function claimTerritory(eventId: number, cell: number): Promise<TerritoryState> {
+  return fetchWithRetry<TerritoryState>(
+    `${BASE_URL}/time-room/${eventId}/territory/claim`,
+    {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({ cell }),
+    },
+    { maxRetries: 0 } // No automatic retry for claim (retried claim could double-act)
+  );
+}

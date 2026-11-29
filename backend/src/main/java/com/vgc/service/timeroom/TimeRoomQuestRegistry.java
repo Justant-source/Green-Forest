@@ -8,7 +8,7 @@ import java.util.stream.Collectors;
 /**
  * 시간의 방 퀘스트 핸들러 레지스트리.
  * B/C/D 에이전트가 @Component 로 등록한 TimeRoomQuestHandler 들을 수집·조회.
- * 고정 순서: MEMORY_CARDS, STOP_WATCH, NUMBER_GRID, KEY_SEQUENCE, GOOD_WORDS
+ * 고정 순서: MEMORY_CARDS, STOP_WATCH, NUMBER_GRID, TERRITORY, GOOD_WORDS
  */
 @Component
 public class TimeRoomQuestRegistry {
@@ -17,7 +17,7 @@ public class TimeRoomQuestRegistry {
 
     // 고정 순서 (시상 시 사용)
     private static final List<String> FIXED_ORDER = List.of(
-        "MEMORY_CARDS", "STOP_WATCH", "NUMBER_GRID", "KEY_SEQUENCE", "GOOD_WORDS"
+        "MEMORY_CARDS", "STOP_WATCH", "NUMBER_GRID", "TERRITORY", "GOOD_WORDS"
     );
 
     public TimeRoomQuestRegistry(List<TimeRoomQuestHandler> handlers) {

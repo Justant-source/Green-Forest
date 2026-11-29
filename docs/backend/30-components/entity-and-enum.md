@@ -21,7 +21,7 @@ last_updated: 2026-11-29
 | Quest | `Quest`, `QuestCompletion`, `QuestCompletionLog` |
 | Attendance / Gacha | `AttendanceCheckin`, `AttendancePhrase`, `GachaPrize`, `GachaDraw`, `GachaPityStack` |
 | Event | `Event`, `EventParticipation`, `PhotoBingoCell`, `PhotoBingoSubmission`, `PhotoExhibitionConfig`, `PhotoExhibitionSubmission`, `PhotoExhibitionImage`, `PhotoExhibitionVote`, `PhotoExhibitionRewardGrant` |
-| TimeRoom | `TimeRoomEntry`, `TimeRoomAttempt`, `TimeRoomBest`, `TimeRoomRankView`, `TimeRoomWish`, `TimeRoomAward` |
+| TimeRoom | `TimeRoomEntry`, `TimeRoomAttempt`, `TimeRoomBest`, `TimeRoomRankView`, `TimeRoomWish`, `TimeRoomAward`, `TimeRoomCell`, `TimeRoomCellHold` |
 | Chat | `Conversation`, `Message` |
 | System | `SystemSetting`, `Notification`, `Announcement`, `WeeklyReport`, `OutboundEvent`, `DropTransaction` |
 | Request | `SnackCatalogItem`, `SnackRequest`, `SupplyRequest`, `CatalogSyncRun` |

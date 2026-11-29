@@ -1,0 +1,357 @@
+package com.vgc.service.timeroom;
+
+import com.vgc.entity.User;
+import com.vgc.entity.event.Event;
+import com.vgc.entity.event.EventStatus;
+import com.vgc.entity.event.EventType;
+import com.vgc.entity.timeroom.TimeRoomCell;
+import com.vgc.entity.timeroom.TimeRoomCellHold;
+import com.vgc.repository.UserRepository;
+import com.vgc.repository.event.EventRepository;
+import com.vgc.repository.timeroom.TimeRoomCellHoldRepository;
+import com.vgc.repository.timeroom.TimeRoomCellRepository;
+import com.vgc.repository.timeroom.TimeRoomEntryRepository;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.stream.Collectors;
+
+/**
+ * 시간 조각 점령전(TERRITORY) 서비스. 5x5 = 25칸, 칸 보유 시간이 점수.
+ *
+ * 동시성 규칙 (TimeRoomService 와 동일):
+ * - 모든 쓰기 경로는 READ_COMMITTED, 첫 문장이 사용자 행 FOR UPDATE(lockRowById) → 그 다음 칸 행 FOR UPDATE.
+ * - 칸을 뺏을 때 이전 소유자의 열린 hold 는 "칸 행 잠금" 아래에서만 닫는다(다른 사용자 행은 건드리지 않음 → 교착 없음).
+ * - 보유 칸 수/쿨다운 검사는 사용자 잠금 아래에서 수행(본인의 claim 만 값을 늘리므로 안전).
+ * - 보드(25행)는 INSERT IGNORE 로 멱등 생성(중복키 예외로 트랜잭션이 rollback-only 되는 것을 방지).
+ * - 시각은 전부 KST wall-clock. API 는 epoch ms 로 내려준다.
+ *   (events.start_at/end_at 엔티티 값도 KST 벽시계다: EventScheduler 가 now(Asia/Seoul) 과 비교한다.
+ *    DB 컬럼은 JDBC serverTimezone=Asia/Seoul + JVM UTC 때문에 엔티티 값보다 +9시간으로 저장돼 보인다.
+ *    SQL 로 직접 이벤트를 만들면 end_at 에 +9시간을 더해야 한다. 가능하면 관리자 화면으로 만든다.)
+ */
+@Service
+public class TimeRoomTerritoryService {
+    static final String QUEST_KEY = "TERRITORY";
+    static final int BOARD_SIZE = 25;
+    static final long LOCK_SECONDS = 10L;
+    static final long COOLDOWN_SECONDS = 3L;
+    static final int MAX_CELLS_PER_USER = 4;
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+
+    private final EventRepository eventRepository;
+    private final TimeRoomEntryRepository entryRepository;
+    private final TimeRoomCellRepository cellRepository;
+    private final TimeRoomCellHoldRepository holdRepository;
+    private final UserRepository userRepository;
+    private final TimeRoomScoreService scoreService;
+    private final TimeRoomTerritoryBroadcaster broadcaster;
+    private final Map<Long, RankingSnapshot> rankingCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public TimeRoomTerritoryService(EventRepository eventRepository,
+                                    TimeRoomEntryRepository entryRepository,
+                                    TimeRoomCellRepository cellRepository,
+                                    TimeRoomCellHoldRepository holdRepository,
+                                    UserRepository userRepository,
+                                    TimeRoomScoreService scoreService,
+                                    TimeRoomTerritoryBroadcaster broadcaster) {
+        this.eventRepository = eventRepository;
+        this.entryRepository = entryRepository;
+        this.cellRepository = cellRepository;
+        this.holdRepository = holdRepository;
+        this.userRepository = userRepository;
+        this.scoreService = scoreService;
+        this.broadcaster = broadcaster;
+    }
+
+    /** 보드 + 내 정보. 입장한 사용자만. */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public TimeRoomTerritoryBoardDto getBoard(Long eventId, User user) {
+        Event event = loadTimeRoomEvent(eventId);
+        requireEntered(eventId, user.getId());
+        return buildBoard(event, user.getId(), now());
+    }
+
+    /** 칸 점령. 에러: 400 잘못된 칸/내 칸/종료, 403 미입장, 409 잠금/쿨다운/최대 보유. */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public TimeRoomTerritoryBoardDto claimCell(Long eventId, User authUser, int cellIndex) {
+        Long uid = authUser.getId();
+        lockUser(uid);
+
+        Event event = loadTimeRoomEvent(eventId);
+        LocalDateTime now = now();
+        if (!EventStatus.ACTIVE.equals(event.getStatus()) || !now.isBefore(event.getEndAt())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "이벤트가 진행 중이 아닙니다.");
+        }
+        requireEntered(eventId, uid);
+        if (cellIndex < 0 || cellIndex >= BOARD_SIZE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "유효하지 않은 칸입니다.");
+        }
+        ensureBoard(eventId);
+
+        // 주의: 이 시점까지 TimeRoomCell 엔티티를 영속성 컨텍스트에 올리지 않았으므로(스칼라 조회만) 잠금 조회가 최신 행을 읽는다.
+        TimeRoomCell cell = cellRepository.findForUpdateByEventIdAndCellIndex(eventId, cellIndex)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "칸을 찾을 수 없습니다."));
+        // 칸 잠금 이후 시각을 다시 잡는다(잠금 대기 중 흐른 시간 반영)
+        now = now();
+
+        if (uid.equals(cell.getOwnerUserId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "이미 내 칸입니다.");
+        }
+        if (cell.getLockedUntil() != null && cell.getLockedUntil().isAfter(now)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "잠긴 칸입니다. (" + ceilSeconds(now, cell.getLockedUntil()) + "초 후 가능)");
+        }
+        LocalDateTime cooldownUntil = cooldownUntil(eventId, uid, now);
+        if (cooldownUntil != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "잠시 후 다시 눌러주세요. (" + ceilSeconds(now, cooldownUntil) + "초)");
+        }
+        if (holdRepository.countOpenHolds(eventId, uid) >= MAX_CELLS_PER_USER) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "최대 " + MAX_CELLS_PER_USER + "칸까지 보유할 수 있어요.");
+        }
+
+        if (cell.getOwnerUserId() != null) {
+            final LocalDateTime closeAt = now;
+            holdRepository.findOpenHoldByEventIdAndCellIndex(eventId, cellIndex)
+                .ifPresent(prev -> prev.setHeldTo(closeAt));
+        }
+        TimeRoomCellHold hold = new TimeRoomCellHold(eventId, cellIndex, uid, now);
+        holdRepository.save(hold);
+
+        cell.setOwnerUserId(uid);
+        cell.setOwnedSince(now);
+        cell.setLockedUntil(now.plusSeconds(LOCK_SECONDS));
+        cellRepository.save(cell);
+
+        TimeRoomTerritoryBoardDto board = buildBoard(event, uid, now);
+        afterCommit(() -> broadcaster.requestPublish(eventId));
+        return board;
+    }
+
+    /** 점수 동기화(스케줄러/시상 직전 호출). 별도 트랜잭션. 멱등. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
+    public int syncScores(Long eventId) {
+        Event event = eventRepository.findById(eventId).orElse(null);
+        if (event == null || !EventType.TIME_ROOM.equals(event.getType())) return 0;
+
+        LocalDateTime now = now();
+        LocalDateTime cap = now.isAfter(event.getEndAt()) ? event.getEndAt() : now;
+        Map<Long, Long> millisByUser = new HashMap<>();
+        for (Object[] row : holdRepository.sumMillisByUser(eventId, cap)) {
+            millisByUser.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+        }
+        Map<Long, Integer> scores = TimeRoomTerritoryScoring.scores(millisByUser);
+        for (Map.Entry<Long, Integer> e : scores.entrySet()) {
+            scoreService.setScore(eventId, userRepository.getReferenceById(e.getKey()), QUEST_KEY, e.getValue(), now);
+        }
+        return scores.size();
+    }
+
+    // ===== 내부 =====
+
+    private TimeRoomTerritoryBoardDto buildBoard(Event event, Long userId, LocalDateTime now) {
+        Long eventId = event.getId();
+        ensureBoard(eventId);
+        List<TimeRoomTerritoryBoardDto.CellInfo> cells = loadCells(eventId, now);
+
+        LocalDateTime cap = now.isAfter(event.getEndAt()) ? event.getEndAt() : now;
+        long myMillis = holdRepository.sumMillisForUser(eventId, userId, cap).longValue();
+        int myCells = holdRepository.countOpenHolds(eventId, userId);
+        LocalDateTime cd = cooldownUntil(eventId, userId, now);
+        RankingSnapshot rk = rankingSnapshot(event);
+        return new TimeRoomTerritoryBoardDto(toMs(now), toMs(event.getEndAt()), LOCK_SECONDS, COOLDOWN_SECONDS,
+            MAX_CELLS_PER_USER, cells, myCells, myMillis, cd == null ? null : toMs(cd), rk.asOfMs, rk.entries);
+    }
+
+    /** 순위 스냅샷(이벤트별 1초 캐시: 26명이 2초마다 폴링해도 집계 쿼리는 초당 1회 이하). */
+    RankingSnapshot rankingSnapshot(Event event) {
+        Long eventId = event.getId();
+        long nowMs = System.currentTimeMillis();
+        RankingSnapshot cached = rankingCache.get(eventId);
+        if (cached != null && nowMs - cached.computedAtMs < 1000) return cached;
+        synchronized (rankingCache) {
+            cached = rankingCache.get(eventId);
+            nowMs = System.currentTimeMillis();
+            if (cached != null && nowMs - cached.computedAtMs < 1000) return cached;
+            LocalDateTime now = now();
+            LocalDateTime cap = now.isAfter(event.getEndAt()) ? event.getEndAt() : now;
+            Map<Long, Long> ms = new HashMap<>();
+            for (Object[] r : holdRepository.sumMillisByUser(eventId, cap)) {
+                ms.put(((Number) r[0]).longValue(), ((Number) r[1]).longValue());
+            }
+            Map<Long, Integer> open = new HashMap<>();
+            if (now.isBefore(event.getEndAt())) { // 종료 후에는 더 쌓이지 않으므로 배수 0
+                for (Object[] r : holdRepository.countOpenHoldsByUser(eventId)) {
+                    open.put(((Number) r[0]).longValue(), ((Number) r[1]).intValue());
+                }
+            }
+            List<Long> ids = ms.entrySet().stream()
+                .sorted((a, b) -> b.getValue() != a.getValue().longValue()
+                    ? Long.compare(b.getValue(), a.getValue()) : Long.compare(a.getKey(), b.getKey()))
+                .map(Map.Entry::getKey).collect(Collectors.toList());
+            Map<Long, String> nick = new HashMap<>();
+            if (!ids.isEmpty()) for (User u : userRepository.findAllById(ids)) nick.put(u.getId(), u.getNickname());
+            List<TimeRoomTerritoryBoardDto.RankEntry> entries = new ArrayList<>();
+            int rank = 0;
+            for (Long id : ids) {
+                entries.add(new TimeRoomTerritoryBoardDto.RankEntry(++rank, id, nick.get(id), ms.get(id), open.getOrDefault(id, 0)));
+            }
+            RankingSnapshot snap = new RankingSnapshot(toMs(now), nowMs, entries);
+            rankingCache.put(eventId, snap);
+            return snap;
+        }
+    }
+
+    static final class RankingSnapshot {
+        final long asOfMs;
+        final long computedAtMs;
+        final List<TimeRoomTerritoryBoardDto.RankEntry> entries;
+        RankingSnapshot(long asOfMs, long computedAtMs, List<TimeRoomTerritoryBoardDto.RankEntry> entries) {
+            this.asOfMs = asOfMs; this.computedAtMs = computedAtMs; this.entries = entries;
+        }
+    }
+
+    /** 공개 보드(브로드캐스트용). 개인 필드 없음. */
+    List<TimeRoomTerritoryBoardDto.CellInfo> loadCells(Long eventId, LocalDateTime now) {
+        List<TimeRoomCell> cells = cellRepository.findByEventId(eventId);
+        Set<Long> ownerIds = cells.stream().map(TimeRoomCell::getOwnerUserId)
+            .filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, String> nicknames = new HashMap<>();
+        if (!ownerIds.isEmpty()) {
+            for (User u : userRepository.findAllById(ownerIds)) nicknames.put(u.getId(), u.getNickname());
+        }
+        List<TimeRoomTerritoryBoardDto.CellInfo> out = new ArrayList<>();
+        for (TimeRoomCell c : cells) {
+            Long owner = c.getOwnerUserId();
+            Long lockedMs = (c.getLockedUntil() != null && c.getLockedUntil().isAfter(now)) ? toMs(c.getLockedUntil()) : null;
+            out.add(new TimeRoomTerritoryBoardDto.CellInfo(c.getCellIndex(), owner,
+                owner == null ? null : nicknames.get(owner), lockedMs));
+        }
+        return out;
+    }
+
+    private void ensureBoard(Long eventId) {
+        if (cellRepository.countByEventId(eventId) >= BOARD_SIZE) return;
+        for (int i = 0; i < BOARD_SIZE; i++) cellRepository.insertIgnore(eventId, i);
+    }
+
+    private LocalDateTime cooldownUntil(Long eventId, Long userId, LocalDateTime now) {
+        LocalDateTime last = holdRepository.findMostRecentHeldFrom(eventId, userId);
+        if (last == null) return null;
+        LocalDateTime until = last.plusSeconds(COOLDOWN_SECONDS);
+        return until.isAfter(now) ? until : null;
+    }
+
+    private Event loadTimeRoomEvent(Long eventId) {
+        Event event = eventRepository.findById(eventId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "이벤트를 찾을 수 없습니다."));
+        if (!EventType.TIME_ROOM.equals(event.getType())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "이벤트를 찾을 수 없습니다.");
+        }
+        return event;
+    }
+
+    private void requireEntered(Long eventId, Long userId) {
+        if (entryRepository.findByEventIdAndUserId(eventId, userId).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "먼저 시간의 방에 입장해 주세요.");
+        }
+    }
+
+    private void lockUser(Long userId) {
+        userRepository.lockRowById(userId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "사용자를 찾을 수 없습니다."));
+    }
+
+    private void afterCommit(Runnable r) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { r.run(); }
+            });
+        } else {
+            r.run();
+        }
+    }
+
+    private static LocalDateTime now() { return LocalDateTime.now(KST); }
+    private static long toMs(LocalDateTime t) { return t.atZone(KST).toInstant().toEpochMilli(); }
+    private static long ceilSeconds(LocalDateTime from, LocalDateTime to) {
+        return Math.max(1, (ChronoUnit.MILLIS.between(from, to) + 999) / 1000);
+    }
+
+    // ===== DTO =====
+
+    public static class TimeRoomTerritoryBoardDto {
+        public final long serverNowMs;
+        public final long endAtMs;
+        public final long lockSeconds;
+        public final long cooldownSeconds;
+        public final int maxCells;
+        public final List<CellInfo> cells;
+        public final int myCellCount;
+        public final long myHoldSeconds;
+        public final long myHoldMs;
+        public final Long myCooldownUntilMs;
+        /** 누적 보유 시간 순위. holdMs 는 rankingAsOfMs 시점 값이고, 클라이언트가 cells(초당 증가 배수)로 보간한다. */
+        public final long rankingAsOfMs;
+        public final List<RankEntry> ranking;
+
+        public TimeRoomTerritoryBoardDto(long serverNowMs, long endAtMs, long lockSeconds, long cooldownSeconds,
+                                         int maxCells, List<CellInfo> cells, int myCellCount,
+                                         long myHoldMs, Long myCooldownUntilMs,
+                                         long rankingAsOfMs, List<RankEntry> ranking) {
+            this.serverNowMs = serverNowMs;
+            this.endAtMs = endAtMs;
+            this.lockSeconds = lockSeconds;
+            this.cooldownSeconds = cooldownSeconds;
+            this.maxCells = maxCells;
+            this.cells = cells;
+            this.myCellCount = myCellCount;
+            this.myHoldSeconds = myHoldMs / 1000;
+            this.myHoldMs = myHoldMs;
+            this.myCooldownUntilMs = myCooldownUntilMs;
+            this.rankingAsOfMs = rankingAsOfMs;
+            this.ranking = ranking;
+        }
+
+        public static class RankEntry {
+            public final int rank;
+            public final Long userId;
+            public final String nickname;
+            public final long holdMs;
+            public final int cells;
+
+            public RankEntry(int rank, Long userId, String nickname, long holdMs, int cells) {
+                this.rank = rank;
+                this.userId = userId;
+                this.nickname = nickname;
+                this.holdMs = holdMs;
+                this.cells = cells;
+            }
+        }
+
+        public static class CellInfo {
+            public final int idx;
+            public final Long ownerId;
+            public final String ownerNickname;
+            public final Long lockedUntilMs;
+
+            public CellInfo(int idx, Long ownerId, String ownerNickname, Long lockedUntilMs) {
+                this.idx = idx;
+                this.ownerId = ownerId;
+                this.ownerNickname = ownerNickname;
+                this.lockedUntilMs = lockedUntilMs;
+            }
+        }
+    }
+}
