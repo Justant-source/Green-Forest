@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, Suspense } from "react";
 import TimeRoomHub from "@/components/timeroom/TimeRoomHub";
+import { ChristmasBackdrop } from "@/components/timeroom/christmas/ChristmasDecor";
 import { timeRoomState, timeRoomEnter, TimeRoomError } from "@/lib/timeroom/api";
 import type { TimeRoomState } from "@/lib/timeroom/api";
 import { useAuth } from "@/context/AuthContext";
@@ -65,21 +66,25 @@ function TimeRoomPageContent() {
 
   if (!authLoaded || !isLoggedIn) {
     return (
-      <div className="flex justify-center py-20">
-        <div className="w-10 h-10 border-4 border-gray-300 border-t-forest-500 rounded-full animate-spin" />
-      </div>
+      <ChristmasBackdrop>
+        <div className="flex flex-col items-center gap-3 py-24 text-white/80">
+          <div className="w-10 h-10 border-4 border-white/30 border-t-red-400 rounded-full animate-spin" />
+          <p className="text-sm">시간의 방으로 가는 중…</p>
+        </div>
+      </ChristmasBackdrop>
     );
   }
 
   if (error) {
     return (
+      <ChristmasBackdrop>
       <div className="space-y-4">
         <div className="flex items-center gap-2 text-sm">
-          <Link href="/" className="text-gray-500 hover:text-gray-700">
+          <Link href="/" className="inline-flex items-center rounded-full bg-white/10 px-3 py-1.5 font-semibold text-white ring-1 ring-white/25">
             ← 뒤로
           </Link>
         </div>
-        <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700 text-center">
+        <div className="bg-white/95 rounded-2xl p-5 text-red-700 text-center shadow-xl">
           <p className="font-semibold mb-2">{error}</p>
           <button
             onClick={() => {
@@ -95,25 +100,31 @@ function TimeRoomPageContent() {
           </button>
         </div>
       </div>
+      </ChristmasBackdrop>
     );
   }
 
   if (loading || !state) {
     return (
-      <div className="flex justify-center py-20">
-        <div className="w-10 h-10 border-4 border-gray-300 border-t-forest-500 rounded-full animate-spin" />
-      </div>
+      <ChristmasBackdrop>
+        <div className="flex flex-col items-center gap-3 py-24 text-white/80">
+          <div className="w-10 h-10 border-4 border-white/30 border-t-red-400 rounded-full animate-spin" />
+          <p className="text-sm">시간의 방으로 가는 중…</p>
+        </div>
+      </ChristmasBackdrop>
     );
   }
 
   return (
-    <TimeRoomHub
-      eventId={eventId}
-      initialState={state}
-      onStateChange={setState}
-      view={view as "ranking" | null}
-      questKey={questKey}
-    />
+    <ChristmasBackdrop>
+      <TimeRoomHub
+        eventId={eventId}
+        initialState={state}
+        onStateChange={setState}
+        view={view as "ranking" | null}
+        questKey={questKey}
+      />
+    </ChristmasBackdrop>
   );
 }
 
@@ -121,9 +132,11 @@ export default function TimeRoomPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex justify-center py-20">
-          <div className="w-10 h-10 border-4 border-gray-300 border-t-forest-500 rounded-full animate-spin" />
-        </div>
+        <ChristmasBackdrop>
+          <div className="flex justify-center py-24">
+            <div className="w-10 h-10 border-4 border-white/30 border-t-red-400 rounded-full animate-spin" />
+          </div>
+        </ChristmasBackdrop>
       }
     >
       <TimeRoomPageContent />

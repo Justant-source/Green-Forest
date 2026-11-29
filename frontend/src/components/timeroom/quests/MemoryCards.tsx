@@ -1,10 +1,23 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type ComponentType } from "react";
+import { ChristmasTree, GiftBox } from "../christmas/ChristmasDecor";
+import { IconSantaHat, IconStar, IconBell, IconSnowman, IconCandyCane, IconHolly, IconSnowflake } from "../christmas/XmasIcons";
+import { xmasBtn, xmasBtnSize, xmasInlineError, xmasStatusText } from "../christmas/theme";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
 import { QuestHeader, QuestStatBar, QuestGuide, QuestResultCard, QuestActions, QuestSubmitError, formatElapsed } from "./common";
 
-const SYMBOLS = ["🌳", "🌲", "🌴", "🌵", "🌾", "🎄", "🌱", "🍀"];
+// 카드 그림 8종 (서버가 주는 0~7 번호에 대응). 이모지는 기기마다 달라 보여서 SVG 로 고정한다.
+const SYMBOLS: Array<ComponentType<{ className?: string }>> = [
+  IconSantaHat,
+  ChristmasTree,
+  GiftBox,
+  IconStar,
+  IconBell,
+  IconSnowman,
+  IconCandyCane,
+  IconHolly,
+];
 const MIN_MOVES = 8;
 
 const FREE_SEC = 15;
@@ -131,7 +144,7 @@ export default function MemoryCards({ attempt, onSubmit, onClose, onRestart, onR
   if (phase === "done" && result) {
     return (
       <div className="flex flex-col items-center py-4">
-        <QuestHeader title="기억의 조각" goal="🎉 완성!" />
+        <QuestHeader title="기억의 조각" goal="완성!" />
         <QuestResultCard
           score={result.score}
           best={result.best}
@@ -153,11 +166,11 @@ export default function MemoryCards({ attempt, onSubmit, onClose, onRestart, onR
     return (
       <div className="flex flex-col items-center py-4">
         <QuestHeader title="기억의 조각" goal="같은 그림 8쌍을 모두 맞추세요!" />
-        {error && <p className="text-sm text-red-600 mb-3 text-center">{error}</p>}
+        {error && <p className={xmasInlineError}>{error}</p>}
         <button
           onClick={() => void start()}
           disabled={phase === "starting"}
-          className="w-full max-w-sm bg-forest-500 hover:bg-forest-600 disabled:bg-gray-300 text-white font-bold py-3 rounded-lg transition active:scale-95 disabled:active:scale-100"
+          className={`max-w-sm ${xmasBtn.primary} ${xmasBtnSize.lg}`}
           data-testid="memory-start-button"
         >
           {phase === "starting" ? "준비 중..." : "게임 시작"}
@@ -180,29 +193,30 @@ export default function MemoryCards({ attempt, onSubmit, onClose, onRestart, onR
         ]}
       />
 
-      <div className="grid grid-cols-4 gap-3 mb-6 max-w-sm w-full">
+      <div className="grid grid-cols-4 gap-2.5 mb-6 max-w-sm w-full rounded-2xl bg-green-800 p-2.5 shadow-inner">
         {layout.map((sym, idx) => {
           const open = matched[idx] || flipped.includes(idx);
+          const Symbol = SYMBOLS[sym] ?? IconStar;
           return (
             <button
               key={idx}
               onClick={() => handleCardClick(idx)}
               disabled={phase !== "playing" || matched[idx]}
-              className={`aspect-square rounded-lg font-bold text-2xl transition-all shadow-md ${
+              className={`aspect-square flex items-center justify-center rounded-xl transition-all shadow-md ${
                 matched[idx]
-                  ? "bg-forest-200 text-forest-700 opacity-60"
+                  ? "bg-green-100 ring-2 ring-green-400 opacity-70"
                   : open
-                  ? "bg-forest-500 text-white"
-                  : "bg-forest-300 hover:bg-forest-400 active:scale-95"
+                  ? "bg-white ring-2 ring-yellow-300"
+                  : "xmas-wrap bg-red-600 text-white/80 ring-1 ring-white/50 active:scale-95"
               }`}
             >
-              {open ? SYMBOLS[sym] : "?"}
+              {open ? <Symbol className="h-[68%] w-[68%]" /> : <IconSnowflake className="h-[42%] w-[42%]" />}
             </button>
           );
         })}
       </div>
 
-      {phase === "submitting" && <p className="text-sm text-gray-600">점수 계산 중...</p>}
+      {phase === "submitting" && <p className={xmasStatusText}>점수 계산 중...</p>}
       {phase === "error" && <QuestSubmitError message={error} onRetry={() => void submit(finalMsRef.current)} />}
 
       {guide}

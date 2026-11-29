@@ -1,8 +1,32 @@
 "use client";
 
 import { parseKstWall } from "@/lib/datetime";
+import { IconCards, IconStopwatch, IconGrid, IconFlag, IconLetter, IconLock } from "./christmas/XmasIcons";
+import { xmasBtn, xmasBtnSize, xmasNoticeOnDark } from "./christmas/theme";
 import { useState, useRef, useEffect } from "react";
 import TimeRoomRetryModal from "./TimeRoomRetryModal";
+import { GiftBox } from "./christmas/ChristmasDecor";
+
+/** 퀘스트별 선물 상자 색·아이콘 (키가 없으면 순서대로 순환) */
+const GIFT_THEMES = [
+  { box: "#dc2626", ribbon: "#facc15", from: "from-red-600", to: "to-rose-700" },
+  { box: "#16a34a", ribbon: "#fde047", from: "from-green-600", to: "to-emerald-700" },
+  { box: "#2563eb", ribbon: "#f8fafc", from: "from-blue-600", to: "to-indigo-700" },
+  { box: "#9333ea", ribbon: "#facc15", from: "from-purple-600", to: "to-fuchsia-700" },
+  { box: "#ea580c", ribbon: "#f8fafc", from: "from-orange-500", to: "to-red-600" },
+];
+const QUEST_THEME_INDEX: Record<string, number> = {
+  MEMORY_CARDS: 0,
+  STOP_WATCH: 1,
+  NUMBER_GRID: 2,
+  TERRITORY: 3,
+  GOOD_WORDS: 4,
+};
+const QUEST_ICONS = [IconCards, IconStopwatch, IconGrid, IconFlag, IconLetter];
+function giftTheme(key: string, i: number) {
+  const idx = (QUEST_THEME_INDEX[key] ?? i) % GIFT_THEMES.length;
+  return { ...GIFT_THEMES[idx], Icon: QUEST_ICONS[idx] };
+}
 import { timeRoomStartAttempt, timeRoomState, TimeRoomError } from "@/lib/timeroom/api";
 import type { TimeRoomState, TimeRoomQuest, TimeRoomPolicy, QuestAttempt } from "@/lib/timeroom/api";
 
@@ -16,7 +40,7 @@ interface TimeRoomQuestCardsProps {
   onStateChange: (state: TimeRoomState) => void;
 }
 
-function LockedQuestCard({ quest, state, onOpen }: { quest: TimeRoomQuest; state: TimeRoomState; onOpen: () => void }) {
+function LockedQuestCard({ quest, state, onOpen, index }: { quest: TimeRoomQuest; state: TimeRoomState; onOpen: () => void; index: number }) {
   const [countdown, setCountdown] = useState<string>("");
   const [opened, setOpened] = useState(false);
   const countdownIntervalRef = useRef<NodeJS.Timeout | null>(null);
@@ -58,18 +82,26 @@ function LockedQuestCard({ quest, state, onOpen }: { quest: TimeRoomQuest; state
   // 오픈 시각은 항상 KST(UTC+9)로 표시 (기기 시간대 무관)
   const openHour = quest.openAtMs ? new Date(quest.openAtMs + 9 * 3600 * 1000).getUTCHours() : 0;
 
-  return (
-    <div className="bg-gradient-to-br from-purple-900 via-purple-800 to-indigo-900 border border-purple-500 rounded-lg p-4 hover:shadow-lg transition relative overflow-hidden">
-      {/* Shimmer effect background */}
-      <div className="absolute inset-0 opacity-20 animate-pulse"></div>
+  const theme = giftTheme(quest.key, index);
 
-      <div className="absolute top-3 right-3 z-10 text-right text-purple-200">
-        <div className="text-2xl leading-none mb-1">🔒</div>
-        <p className="text-xs">{String(openHour).padStart(2, '0')}:00 오픈</p>
+  return (
+    <div className={`relative overflow-hidden rounded-2xl bg-gradient-to-br ${theme.from} ${theme.to} p-4 shadow-xl ring-2 ring-white/70`}>
+      {/* 포장 리본 (세로·가로) */}
+      <div aria-hidden className="absolute inset-y-0 left-1/2 w-5 -translate-x-1/2" style={{ backgroundColor: theme.ribbon, opacity: 0.9 }} />
+      <div aria-hidden className="absolute inset-x-0 top-1/2 h-5 -translate-y-1/2" style={{ backgroundColor: theme.ribbon, opacity: 0.9 }} />
+      <div aria-hidden className="xmas-wrap absolute inset-0" />
+      <div aria-hidden className="xmas-shine absolute inset-0 opacity-40" />
+
+      <div className="absolute right-3 top-3 z-10 inline-flex items-center gap-1 rounded-full bg-black/45 px-2.5 py-1 text-xs font-bold text-white">
+        <IconLock className="h-3 w-3" />
+        {String(openHour).padStart(2, "0")}:00 오픈
       </div>
 
-      <div className="relative z-10 flex items-center justify-center py-4">
-        <div className="text-8xl font-black text-purple-100 leading-none drop-shadow-[0_0_18px_rgba(216,180,254,0.8)]">?</div>
+      <div className="relative z-10 flex items-center justify-center py-3">
+        <div className="relative">
+          <GiftBox className="xmas-bob h-20 w-20 drop-shadow-xl" color={theme.box} ribbon={theme.ribbon} />
+          <span className="absolute inset-0 flex items-center justify-center pt-5 text-3xl font-black text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)]">?</span>
+        </div>
       </div>
 
       <div className="relative z-10">
@@ -77,13 +109,13 @@ function LockedQuestCard({ quest, state, onOpen }: { quest: TimeRoomQuest; state
           type="button"
           disabled={!opened}
           onClick={onOpen}
-          className={`w-full py-2.5 rounded-lg text-sm font-bold tabular-nums transition ${
+          className={`w-full rounded-xl py-2.5 text-sm font-bold tabular-nums transition ${
             opened
-              ? "bg-gradient-to-r from-yellow-300 to-amber-400 text-indigo-950 shadow-lg hover:from-yellow-200 hover:to-amber-300"
-              : "bg-purple-950/60 text-purple-300 cursor-not-allowed"
+              ? "bg-gradient-to-r from-yellow-300 to-amber-400 text-red-900 shadow-lg active:scale-[0.98]"
+              : "bg-black/45 text-white cursor-not-allowed"
           }`}
         >
-          {opened ? "입장하기" : countdown || "…"}
+          {opened ? "선물 상자 열기" : countdown || "…"}
         </button>
       </div>
     </div>
@@ -225,7 +257,7 @@ export default function TimeRoomQuestCards({
   return (
     <>
       {error && (
-        <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-red-700 text-sm">
+        <div className={`mb-3 ${xmasNoticeOnDark}`}>
           {error}
           <button
             onClick={() => setError(null)}
@@ -236,11 +268,13 @@ export default function TimeRoomQuestCards({
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-3">
-        {state_.quests.map((quest) => {
+      <div className="grid grid-cols-1 gap-4">
+        {state_.quests.map((quest, index) => {
+          const theme = giftTheme(quest.key, index);
           if (quest.locked) {
             return <LockedQuestCard
                 key={quest.key}
+                index={index}
                 quest={quest}
                 state={state_}
                 onOpen={() => {
@@ -254,42 +288,54 @@ export default function TimeRoomQuestCards({
               />;
           }
 
+          // 서버는 미참여 퀘스트도 myBest 0 을 줄 수 있으므로 시도 횟수로 참여 여부를 판단한다
+          const played = quest.attempts > 0;
           return (
             <div
               key={quest.key}
-              className="bg-white border border-gray-200 rounded-lg p-4 hover:shadow-md transition cursor-pointer"
+              className="relative cursor-pointer overflow-hidden rounded-2xl bg-white shadow-xl ring-2 ring-white/70 transition active:scale-[0.99]"
               onClick={() => handleQuestStart(quest)}
             >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex-1 min-w-0">
-                  <h3 className="font-semibold text-gray-900 text-sm">{quest.title}</h3>
-                  <p className="text-xs text-gray-600 mt-1 line-clamp-2">
-                    {quest.description}
+              {/* 상자 뚜껑 띠 */}
+              <div className={`relative flex items-center gap-3 bg-gradient-to-r ${theme.from} ${theme.to} px-4 py-3 text-white`}>
+                <div aria-hidden className="xmas-wrap absolute inset-0" />
+                <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/20 ring-1 ring-white/40">
+                  <theme.Icon className="h-8 w-8" />
+                </div>
+                <div className="relative min-w-0 flex-1">
+                  <h3 className="truncate text-base font-black">{quest.title}</h3>
+                  <p className="text-[11px] font-semibold text-white/80">
+                    {quest.retryable ? `도전 ${quest.attempts}회` : quest.attempts > 0 ? "참여 완료" : "자유 참여"}
                   </p>
                 </div>
-                <div className="text-right flex-shrink-0">
-                  <p className="text-xs text-gray-500">최고점</p>
-                  <p className="font-bold text-base text-indigo-600">
-                    {quest.myBest ?? "—"}
+                <div className="relative shrink-0 rounded-xl bg-white/95 px-2.5 py-1 text-right shadow">
+                  <p className="text-[10px] font-bold text-gray-500">최고점</p>
+                  <p className={`text-lg font-black leading-tight tabular-nums ${played ? "text-red-600" : "text-gray-300"}`}>
+                    {played ? quest.myBest ?? 0 : "—"}
                   </p>
                 </div>
               </div>
 
-              <div className="mt-3 flex items-center justify-between text-xs text-gray-600">
-                <span>시도: {quest.attempts}</span>
-                {quest.attempts > 0 && quest.retryable && quest.nextAttemptCost > 0 && (
-                  <span className="font-semibold text-orange-600">
-                    💧{quest.nextAttemptCost} 재도전
-                  </span>
-                )}
-              </div>
+              <div className="px-4 pb-4 pt-3">
+                <p className="line-clamp-2 text-xs leading-relaxed text-gray-600">{quest.description}</p>
 
-              <button
-                disabled={loading}
-                className="mt-3 w-full py-2 px-3 bg-indigo-500 hover:bg-indigo-600 disabled:bg-gray-300 text-white text-xs font-semibold rounded transition"
-              >
-                {loading ? "진행 중..." : "입장하기"}
-              </button>
+                <button
+                  disabled={loading}
+                  className={`mt-3 ${xmasBtn.primary} ${xmasBtnSize.md}`}
+                >
+                  {loading ? (
+                    "진행 중..."
+                  ) : quest.attempts > 0 && quest.retryable && quest.nextAttemptCost > 0 ? (
+                    <>
+                      재도전 <span className="rounded-full bg-white/25 px-1.5 py-0.5 text-xs">💧{quest.nextAttemptCost}</span>
+                    </>
+                  ) : played ? (
+                    "다시 입장하기"
+                  ) : (
+                    "입장하기"
+                  )}
+                </button>
+              </div>
             </div>
           );
         })}

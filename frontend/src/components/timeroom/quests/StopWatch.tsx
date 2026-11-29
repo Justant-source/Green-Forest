@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { xmasBtn, xmasBtnSize, xmasInlineError, xmasStatusText } from "../christmas/theme";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
 import { QuestHeader, QuestStatBar, QuestGuide, QuestResultCard, QuestActions, QuestSubmitError, formatElapsed } from "./common";
 
@@ -122,7 +123,7 @@ export default function StopWatch({
   if (phase === "done" && result) {
     return (
       <div className="flex flex-col items-center py-4">
-        <QuestHeader title="초침 멈추기" goal="⏱ 기록 완료!" />
+        <QuestHeader title="초침 멈추기" goal="기록 완료!" />
         <QuestResultCard
           score={result.score}
           best={result.best}
@@ -152,22 +153,22 @@ export default function StopWatch({
       />
 
       <div
-        className={`font-mono text-6xl font-bold mb-2 px-6 py-5 rounded-2xl tabular-nums ${
-          idle ? "text-gray-400 bg-gray-100" : phase === "playing" ? "text-forest-600 bg-forest-50" : "text-forest-700 bg-forest-100"
+        className={`font-mono text-6xl font-bold mb-2 px-6 py-5 rounded-2xl tabular-nums bg-[#0b1a3a] shadow-inner ring-4 ${
+          idle ? "text-slate-500 ring-slate-300" : phase === "playing" ? "text-yellow-300 ring-red-500" : "text-green-300 ring-green-500"
         }`}
         data-testid="stopwatch-timer-display"
       >
         {formatTime(showTimer)}
       </div>
-      <div className="text-sm text-gray-500 mb-6">목표: 10.000초</div>
+      <div className="text-sm font-semibold text-gray-500 mb-6">목표: 10.000초</div>
 
-      {idle && error && <p className="text-sm text-red-600 mb-3 text-center">{error}</p>}
+      {idle && error && <p className={xmasInlineError}>{error}</p>}
 
       {idle && (
         <button
           onClick={() => void start()}
           disabled={phase === "starting"}
-          className="w-full max-w-sm px-6 py-4 bg-forest-500 text-white rounded-lg font-semibold hover:bg-forest-600 active:scale-95 transition disabled:bg-gray-300 disabled:active:scale-100"
+          className={`max-w-sm ${xmasBtn.primary} ${xmasBtnSize.lg}`}
           data-testid="stopwatch-start-button"
         >
           {phase === "starting" ? "준비 중..." : "시작"}
@@ -175,12 +176,12 @@ export default function StopWatch({
       )}
 
       {phase === "playing" && (
-        <button onClick={stop} className="w-full max-w-sm px-6 py-6 bg-rose-500 text-white text-xl rounded-lg font-bold hover:bg-rose-600 active:scale-95 transition" data-testid="stopwatch-stop-button">
+        <button onClick={stop} className={`max-w-sm ${xmasBtn.primary} w-full px-6 py-6 text-xl ring-4 ring-yellow-300`} data-testid="stopwatch-stop-button">
           멈추기
         </button>
       )}
 
-      {phase === "submitting" && <p className="text-sm text-gray-600">점수 계산 중...</p>}
+      {phase === "submitting" && <p className={xmasStatusText}>점수 계산 중...</p>}
 
       {phase === "error" && <QuestSubmitError message={error} onRetry={() => void submit(finalMsRef.current)} />}
 

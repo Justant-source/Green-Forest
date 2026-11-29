@@ -62,6 +62,7 @@ last_updated: 2026-11-30
 | 게시·설문 | `PostContent.tsx`, `PostDetail.tsx`, `CommentSection.tsx`, `SurveyView.tsx`, `SurveyCreateForm.tsx` |
 | 기능 | `GachaDrawModal.tsx`, `ChatRoom.tsx`, `AttendanceBoard.tsx`, `PlantGrowthBadge.tsx` |
 | 이벤트 | `frontend/src/components/events/` (photobingo, photoexhibition, timeroom, `EventModeBanner.tsx`) |
+| 시간의 방 | `frontend/src/components/timeroom/` — 크리스마스 테마. `christmas/ChristmasDecor.tsx`(인라인 SVG 산타·루돌프·트리·썰매, 눈 내림, 전구 줄, `ChristmasBackdrop`·`SnowCard`·`RibbonTitle`·`XmasLoading`), `christmas/XmasIcons.tsx`(아이콘은 이모지 대신 SVG로 통일), `christmas/theme.ts`(버튼·알림·모달 공통 스타일 토큰 — 화면별로 따로 정의하지 않는다), 애니메이션은 `globals.css`의 `xmas-*` 클래스(`prefers-reduced-motion` 시 정지) |
 | 관리 | `frontend/src/components/admin/DropHistoryPanel.tsx`, `RequestAdminPanel.tsx`, `TimeRoomAdminPanel.tsx` (시간의 방: 시상 확정·재계산(force), 시도 감사 탭) |
 | 요청 | `frontend/src/components/requests/SnackCard.tsx`, `MyRequestList.tsx`, `SnackCategoryTabs.tsx` |
 

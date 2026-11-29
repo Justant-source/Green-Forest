@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { IconLock } from "./christmas/XmasIcons";
+import { XmasLoading } from "./christmas/ChristmasDecor";
+import { xmasBtn, xmasModal, xmasNotice, xmasNoticeOnDark } from "./christmas/theme";
 import {
   timeRoomRanking,
   timeRoomRankingTop,
@@ -21,7 +23,6 @@ interface TimeRoomRankingPanelProps {
   eventId: number;
   state: TimeRoomState;
   onStateChange: (state: TimeRoomState) => void;
-  onClose: () => void;
   /** 이벤트 종료 후: 점수가 항상 공개되므로 잠금/물방울 UI와 자동 새로고침을 끈다 */
   ended?: boolean;
 }
@@ -30,10 +31,8 @@ export default function TimeRoomRankingPanel({
   eventId,
   state,
   onStateChange,
-  onClose,
   ended = false,
 }: TimeRoomRankingPanelProps) {
-  const router = useRouter();
   const [activeTab, setActiveTab] = useState<"OVERALL" | string>("OVERALL");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,12 +42,6 @@ export default function TimeRoomRankingPanel({
   const [confirmation, setConfirmation] = useState<ConfirmationState>({ type: null, questKey: "", cost: 0, rank: 1 });
   const inFlightRef = useRef(false);
   const refreshIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  // "시간의 방으로 돌아가기": 항상 /time-room/{id} 로 이동 (직접 링크로 진입해도 사이트를 벗어나지 않게)
-  const handleClose = () => {
-    onClose();
-    router.replace(`/time-room/${eventId}`);
-  };
 
   // Fetch ranking list for current tab
   const fetchSeqRef = useRef(0);
@@ -176,11 +169,11 @@ export default function TimeRoomRankingPanel({
     return isLocked ? "???" : tab.label;
   };
 
-  const getMedalEmoji = (rank: number): string => {
-    if (rank === 1) return "🥇";
-    if (rank === 2) return "🥈";
-    if (rank === 3) return "🥉";
-    return "";
+  // 1~3위 메달 색 (금·은·동)
+  const MEDAL_CLASS: Record<number, string> = {
+    1: "bg-gradient-to-b from-yellow-300 to-amber-500 text-amber-950 ring-amber-200",
+    2: "bg-gradient-to-b from-slate-200 to-slate-400 text-slate-800 ring-slate-100",
+    3: "bg-gradient-to-b from-orange-300 to-orange-600 text-orange-950 ring-orange-200",
   };
 
   const isActiveQuestLocked = activeTab !== "OVERALL" && (state.quests.find((q) => q.key === activeTab)?.locked ?? false);
@@ -188,7 +181,7 @@ export default function TimeRoomRankingPanel({
   return (
     <>
       {error && (
-        <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-red-700 text-sm mb-4">
+        <div className={`${xmasNoticeOnDark} mb-4`}>
           {error}
           <button
             onClick={() => setError(null)}
@@ -200,7 +193,7 @@ export default function TimeRoomRankingPanel({
       )}
 
       {/* 탭 */}
-      <div className="flex gap-2 overflow-x-auto pb-3 mb-4 border-b border-gray-200">
+      <div className="scrollbar-hide -mx-1 flex gap-2 overflow-x-auto px-1 pb-3 mb-3">
         {tabs.map((tab) => {
           const quest = state.quests.find((q) => q.key === tab.id);
           const isLocked = quest?.locked ?? false;
@@ -210,10 +203,10 @@ export default function TimeRoomRankingPanel({
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-2 font-semibold text-sm whitespace-nowrap transition ${
+              className={`rounded-full px-4 py-2 text-sm font-bold whitespace-nowrap transition ${
                 activeTab === tab.id
-                  ? "text-indigo-600 border-b-2 border-indigo-600"
-                  : "text-gray-600 hover:text-gray-900"
+                  ? "bg-red-600 text-white shadow-lg ring-2 ring-yellow-300"
+                  : "bg-white/15 text-white ring-1 ring-white/30 hover:bg-white/25"
               }`}
             >
               {displayLabel}
@@ -223,13 +216,13 @@ export default function TimeRoomRankingPanel({
       </div>
 
       {!rankingList && !error && (
-        <div className="text-center py-10 text-gray-500 text-sm">불러오는 중...</div>
+        <XmasLoading dark />
       )}
       {!rankingList && error && (
         <div className="text-center py-6">
           <button
             onClick={() => fetchRankingList(activeTab)}
-            className="px-4 py-2 rounded-lg border border-indigo-300 text-indigo-700 text-sm font-semibold"
+            className={`px-5 py-2.5 text-sm ${xmasBtn.ghost}`}
           >
             다시 불러오기
           </button>
@@ -238,20 +231,19 @@ export default function TimeRoomRankingPanel({
 
       {/* 랭킹 리스트 */}
       {rankingList && (
-        <div className="bg-white rounded-lg border border-gray-200 p-4 space-y-4">
-          <div className="text-sm font-semibold text-gray-700">
-            참여자 {rankingList.participants}명
+        <div className="rounded-2xl bg-white p-4 space-y-4 shadow-2xl ring-2 ring-white/70">
+          <div className="flex items-center justify-between text-sm font-bold text-green-800">
+            <span>참여자 {rankingList.participants}명</span>
+            {!ended && <span className="text-[11px] font-semibold text-gray-400">10초마다 갱신</span>}
           </div>
 
           {rankingList.entries.length === 0 ? (
-            <div className="text-center py-8 text-gray-500 text-sm">
-              아직 참여자가 없어요
-            </div>
+            <div className={xmasNotice.empty}>아직 참여자가 없어요. 첫 번째 주인공이 되어 보세요!</div>
           ) : (
             <div className="space-y-2 overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="text-xs text-gray-600 border-b border-gray-200">
+                  <tr className="text-xs text-red-700 border-b-2 border-red-100">
                     <th className="text-left py-2 px-2 font-semibold w-12">순위</th>
                     <th className="text-left py-2 px-2 font-semibold flex-1">닉네임</th>
                     <th className="text-right py-2 px-2 font-semibold w-20">점수</th>
@@ -263,23 +255,31 @@ export default function TimeRoomRankingPanel({
                       key={entry.userId}
                       className={`border-b border-gray-100 ${
                         entry.me
-                          ? "bg-indigo-50"
-                          : "hover:bg-gray-50"
+                          ? "bg-yellow-50 ring-2 ring-inset ring-yellow-300"
+                          : entry.rank <= 3
+                            ? "bg-red-50/60"
+                            : ""
                       }`}
                     >
                       <td className="py-3 px-2 text-center font-semibold">
                         {entry.rank <= 3 ? (
-                          <span className="text-2xl leading-none" aria-label={`${entry.rank}등`}>
-                            {getMedalEmoji(entry.rank)}
+                          <span
+                            className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-sm font-black shadow ring-2 ${MEDAL_CLASS[entry.rank]}`}
+                            aria-label={`${entry.rank}등`}
+                          >
+                            {entry.rank}
                           </span>
                         ) : (
                           entry.rank
                         )}
                       </td>
                       <td className="py-3 px-2 text-gray-900">
-                        {entry.nickname}
+                        <span className={entry.rank <= 3 ? "font-bold" : undefined}>{entry.nickname}</span>
+                        {entry.me && (
+                          <span className="ml-1.5 rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">나</span>
+                        )}
                       </td>
-                      <td className="py-3 px-2 text-right font-semibold text-gray-900">
+                      <td className="py-3 px-2 text-right font-black tabular-nums text-red-700">
                         {entry.score !== null ? (
                           entry.score
                         ) : ended ? (
@@ -290,9 +290,9 @@ export default function TimeRoomRankingPanel({
                             onClick={() => handleViewRank(entry.rank)}
                             disabled={loading || isActiveQuestLocked}
                             aria-label={`${entry.rank}위 점수 잠금 해제`}
-                            className="text-2xl leading-none bg-transparent border-0 p-0 cursor-pointer hover:scale-110 transition-transform disabled:opacity-50"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-red-600 text-white shadow transition active:scale-95 disabled:bg-gray-300"
                           >
-                            🔒
+                            <IconLock className="h-4 w-4" />
                           </button>
                         )}
                       </td>
@@ -306,8 +306,8 @@ export default function TimeRoomRankingPanel({
           {!ended && (
           <div className="pt-2 space-y-1">
             {anyUnlockedRemainMs > 0 ? (
-              <p className="text-xs text-green-700 text-center font-semibold">
-                🔓 공개 중 ·{" "}
+              <p className="rounded-full bg-green-50 py-1.5 text-xs text-green-700 text-center font-bold">
+                공개 중 ·{" "}
                 {remains
                   .map((r, i) => (r > 0 ? `${i + 1}위 ${Math.ceil(r / 1000)}초` : null))
                   .filter(Boolean)
@@ -315,8 +315,8 @@ export default function TimeRoomRankingPanel({
                 남음
               </p>
             ) : (
-              <p className="text-xs text-gray-600 text-center">
-                순위의 🔒를 누르면 💧{state.policy.topViewCost}로 그 순위의 점수를 1분간 볼 수 있어요. 랭킹은 실시간으로 변해요.
+              <p className="text-xs leading-relaxed text-gray-600 text-center">
+                순위의 자물쇠를 누르면 💧{state.policy.topViewCost}로 그 순위의 점수를 1분간 볼 수 있어요. 랭킹은 실시간으로 변해요.
               </p>
             )}
           </div>
@@ -324,27 +324,15 @@ export default function TimeRoomRankingPanel({
         </div>
       )}
 
-      {/* 정보 */}
-      {!ended && (
-      <div className="mt-4 text-center">
-        <button
-          onClick={handleClose}
-          className="text-indigo-600 hover:text-indigo-700 font-semibold text-sm"
-        >
-          ← 시간의 방으로 돌아가기
-        </button>
-      </div>
-      )}
-
       {/* 확인 모달 (종료 후에는 잠금 해제 자체가 없음) */}
       {!ended && confirmation.type && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-40">
-          <div className="bg-white rounded-lg shadow-xl max-w-sm mx-4 p-6 space-y-4">
-            <h2 className="text-lg font-bold text-gray-900">
+        <div className={xmasModal.overlay}>
+          <div className={`${xmasModal.panel} xmas-pop`}>
+            <h2 className={xmasModal.title}>
               {confirmation.rank}위 점수 잠금 해제
             </h2>
 
-            <div className="space-y-2 text-sm text-gray-700">
+            <div className={xmasModal.body}>
               <p>
                 물방울 <span className="font-semibold">{confirmation.cost}개</span>가 차감돼요.
               </p>
@@ -353,18 +341,18 @@ export default function TimeRoomRankingPanel({
               </p>
             </div>
 
-            <div className="flex gap-3 pt-2">
+            <div className={xmasModal.actions}>
               <button
                 onClick={() => setConfirmation({ type: null, questKey: "", cost: 0, rank: 1 })}
                 disabled={loading}
-                className="flex-1 py-2 px-4 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 disabled:bg-gray-100 font-semibold text-sm transition"
+                className={`flex-1 py-2.5 text-sm ${xmasBtn.ghost}`}
               >
                 취소
               </button>
               <button
                 onClick={handleConfirmViewFirst}
                 disabled={loading || state.myDrops < confirmation.cost}
-                className="flex-1 py-2 px-4 bg-indigo-600 hover:bg-indigo-700 disabled:bg-gray-300 text-white rounded-lg font-semibold text-sm transition"
+                className={`flex-1 py-2.5 text-sm ${xmasBtn.primary}`}
               >
                 {state.myDrops < confirmation.cost ? "물방울 부족" : loading ? "진행 중..." : "확인"}
               </button>

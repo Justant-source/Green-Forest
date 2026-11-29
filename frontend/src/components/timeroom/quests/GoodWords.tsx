@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
+import { XmasLoading } from "../christmas/ChristmasDecor";
+import { xmasBtn, xmasBtnSize, xmasNotice, xmasListItem, xmasBadge } from "../christmas/theme";
 import { useParams } from "next/navigation";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
 import { getToken } from "@/lib/auth";
@@ -291,7 +293,7 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
     return (
       <div className="flex flex-col items-center py-6">
         <QuestHeader title="시간 속 덕담" goal="올해 감사 인사를 나눠요" />
-        <div className="text-center text-gray-500 py-10">로딩 중...</div>
+        <XmasLoading />
       </div>
     );
   }
@@ -307,47 +309,43 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
         items={[
           { label: "현재 점수", value: currentScore, tone: "accent" },
           { label: "보낸 덕담", value: `${sentCount}/${maxWishes}` },
-          { label: "받은 덕담", value: unreadCount > 0 ? `${unreadCount}✨` : receivedWishes.length, tone: unreadCount > 0 ? "warn" : "default" },
+          { label: "받은 덕담", value: unreadCount > 0 ? `새 글 ${unreadCount}` : receivedWishes.length, tone: unreadCount > 0 ? "warn" : "default" },
         ]}
       />
 
       {/* 에러 메시지 */}
       {error && (
-        <div className="w-full max-w-sm mx-auto mb-4 p-3 bg-rose-50 border border-rose-200 text-rose-600 text-sm rounded-lg">
+        <div className={`w-full max-w-sm mx-auto mb-4 ${xmasNotice.error}`}>
           {error}
         </div>
       )}
 
       {/* 성공 메시지 */}
       {sendSuccess && (
-        <div className="w-full max-w-sm mx-auto mb-4 p-3 bg-emerald-50 border border-emerald-200 text-emerald-600 text-sm rounded-lg">
-          덕담이 전송되었습니다! 💚
+        <div className={`w-full max-w-sm mx-auto mb-4 ${xmasNotice.success}`}>
+          덕담이 전송되었습니다!
         </div>
       )}
 
       {/* 탭 */}
-      <div className="w-full max-w-sm mx-auto flex gap-4 mb-4 border-b border-gray-200">
+      <div className="w-full max-w-sm mx-auto grid grid-cols-2 gap-1 mb-4 rounded-full bg-gray-100 p-1">
         <button
           onClick={() => setActiveTab("send")}
-          className={`pb-2 font-semibold text-sm transition ${
-            activeTab === "send"
-              ? "text-forest-600 border-b-2 border-forest-600"
-              : "text-gray-600 hover:text-gray-900"
+          className={`rounded-full py-2 font-bold text-sm transition ${
+            activeTab === "send" ? "bg-red-600 text-white shadow" : "text-gray-600"
           }`}
         >
           보내기
         </button>
         <button
           onClick={() => setActiveTab("receive")}
-          className={`pb-2 font-semibold text-sm transition relative ${
-            activeTab === "receive"
-              ? "text-forest-600 border-b-2 border-forest-600"
-              : "text-gray-600 hover:text-gray-900"
+          className={`relative rounded-full py-2 font-bold text-sm transition ${
+            activeTab === "receive" ? "bg-red-600 text-white shadow" : "text-gray-600"
           }`}
         >
           받기
           {unreadCount > 0 && (
-            <span className="absolute -top-1 -right-2 inline-flex items-center justify-center w-5 h-5 text-xs font-bold text-white bg-rose-500 rounded-full">
+            <span className="absolute -top-1 right-1 inline-flex items-center justify-center w-5 h-5 text-xs font-bold text-red-900 bg-yellow-300 ring-2 ring-white rounded-full">
               {unreadCount}
             </span>
           )}
@@ -359,12 +357,12 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
         <div className="w-full max-w-sm mx-auto space-y-4">
           {/* 대상 선택 */}
           {availableTargets.length === 0 ? (
-            <div className="p-4 bg-gray-50 border border-gray-200 rounded-lg text-center text-sm text-gray-600">
+            <div className={xmasNotice.empty}>
               아직 시간의 방에 입장한 동료가 없어요
             </div>
           ) : (
             <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-2">
+              <label className="block text-sm font-bold text-green-800 mb-2">
                 대상 선택 ({Math.min(availableTargets.length, maxWishes - sentCount)}명 가능)
               </label>
               <div className="flex flex-wrap gap-2">
@@ -373,12 +371,12 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
                     key={target.id}
                     onClick={() => !target.alreadySent && sentCount < maxWishes && setSelectedTargetId(target.id)}
                     disabled={target.alreadySent || sentCount >= maxWishes || submitting}
-                    className={`px-3 py-1 rounded-full font-medium text-sm transition ${
+                    className={`px-3 py-1.5 rounded-full font-bold text-sm transition ${
                       target.alreadySent
                         ? "bg-gray-100 text-gray-400 line-through cursor-not-allowed"
                         : selectedTargetId === target.id
-                          ? "bg-forest-500 text-white"
-                          : "bg-forest-100 text-forest-700 hover:bg-forest-200"
+                          ? "bg-red-600 text-white shadow ring-2 ring-yellow-300"
+                          : "bg-green-50 text-green-800 ring-1 ring-green-200"
                     } ${sentCount >= maxWishes && !target.alreadySent ? "opacity-50" : ""}`}
                   >
                     {target.nickname}
@@ -391,7 +389,7 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
 
           {/* 메시지 입력 */}
           <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">
+            <label className="block text-sm font-bold text-green-800 mb-2">
               덕담 작성 ({countNonWhitespace(message)}/100자, 공백 제외)
             </label>
             <textarea
@@ -400,7 +398,7 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
               disabled={submitting || sentCount >= maxWishes || availableTargets.length === 0}
               placeholder="1~100자 사이의 덕담을 작성하세요"
               rows={4}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-forest-500 disabled:bg-gray-100 disabled:cursor-not-allowed resize-none"
+              className="w-full px-3 py-2 border border-red-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-400 disabled:bg-gray-100 disabled:cursor-not-allowed resize-none"
             />
             <div className="text-xs text-gray-500 mt-1">공백 제외 최소 1자 이상, 최대 100자까지 입력 가능합니다.</div>
           </div>
@@ -415,21 +413,21 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
               message.length > 100 ||
               sentCount >= maxWishes
             }
-            className="w-full px-4 py-3 bg-forest-500 text-white rounded-lg font-semibold hover:bg-forest-600 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
+            className={`${xmasBtn.primary} ${xmasBtnSize.md}`}
           >
-            {submitting ? "전송 중..." : "보내기"}
+            {submitting ? "전송 중..." : "덕담 보내기"}
           </button>
 
           {/* 보낸 덕담 목록 */}
           {sentWishes.length > 0 && (
-            <div className="pt-4 border-t border-gray-200">
-              <h3 className="text-sm font-semibold text-gray-700 mb-3">보낸 덕담 ({sentWishes.length})</h3>
+            <div className="pt-4 border-t border-dashed border-red-200">
+              <h3 className="text-sm font-bold text-green-800 mb-3">보낸 덕담 ({sentWishes.length})</h3>
               <div className="space-y-2">
                 {sentWishes.map((w) => (
-                  <div key={w.id} className="p-3 bg-forest-50 border border-forest-100 rounded-lg text-sm">
+                  <div key={w.id} className="p-3 bg-green-50 ring-1 ring-green-200 rounded-xl text-sm">
                     <div className="flex items-start justify-between mb-1">
-                      <span className="font-semibold text-forest-700">{w.toUserNickname}</span>
-                      {w.readAt && <span className="text-xs text-gray-500">읽음</span>}
+                      <span className="font-bold text-green-800">To. {w.toUserNickname}</span>
+                      {w.readAt && <span className="text-xs font-semibold text-green-700">✓ 읽음</span>}
                     </div>
                     <div className="text-gray-700 mb-1">{w.message}</div>
                     <div className="text-xs text-gray-500">
@@ -452,24 +450,24 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
       {activeTab === "receive" && (
         <div className="w-full max-w-sm mx-auto space-y-4">
           {receivedWishes.length === 0 ? (
-            <div className="p-4 bg-gray-50 border border-gray-200 rounded-lg text-center text-sm text-gray-600">
+            <div className={xmasNotice.empty}>
               아직 받은 덕담이 없어요
             </div>
           ) : (
             <>
               <div className="space-y-2">
                 {receivedWishes.map((w) => (
-                  <div key={w.id} className="border border-gray-200 rounded-lg overflow-hidden">
+                  <div key={w.id} className={xmasListItem}>
                     <button
                       onClick={() => setExpandedWishId(expandedWishId === w.id ? null : w.id)}
                       disabled={markingRead}
-                      className="w-full p-3 text-left hover:bg-gray-50 disabled:opacity-50 transition"
+                      className="w-full p-3 text-left disabled:opacity-50 transition"
                     >
                       <div className="flex items-center justify-between">
                         <div className="flex-1">
                           <div className="flex items-center gap-2">
                             <span className="font-semibold text-gray-900">{w.fromUserNickname}</span>
-                            {!w.readAt && <span className="inline-block px-2 py-0.5 bg-rose-500 text-white text-xs font-bold rounded">NEW</span>}
+                            {!w.readAt && <span className={xmasBadge}>NEW</span>}
                           </div>
                           <div className="text-sm text-gray-600 mt-1 line-clamp-1">{w.message}</div>
                           <div className="text-xs text-gray-500 mt-1">
@@ -486,13 +484,13 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
                     </button>
 
                     {expandedWishId === w.id && (
-                      <div className="p-3 bg-gray-50 border-t border-gray-200 space-y-3">
-                        <div className="text-sm text-gray-700">{w.message}</div>
+                      <div className="p-3 bg-red-50/60 border-t border-red-100 space-y-3">
+                        <div className="text-sm text-gray-700 whitespace-pre-wrap break-words">{w.message}</div>
                         {!w.readAt && (
                           <button
                             onClick={() => handleMarkRead(w.id)}
                             disabled={markingRead}
-                            className="w-full px-3 py-2 bg-forest-500 text-white text-sm rounded-lg font-semibold hover:bg-forest-600 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
+                            className={`${xmasBtn.nav} ${xmasBtnSize.sm}`}
                           >
                             {markingRead ? "처리 중..." : "읽음"}
                           </button>
@@ -507,7 +505,7 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
                 <button
                   onClick={handleMarkAllRead}
                   disabled={markingRead}
-                  className="w-full px-4 py-3 bg-forest-100 text-forest-700 rounded-lg font-semibold hover:bg-forest-200 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
+                  className={`${xmasBtn.soft} ${xmasBtnSize.md}`}
                 >
                   {markingRead ? "처리 중..." : "모두 읽음"}
                 </button>

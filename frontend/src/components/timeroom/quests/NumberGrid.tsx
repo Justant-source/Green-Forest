@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { xmasBtn, xmasBtnSize, xmasInlineError, xmasStatusText } from "../christmas/theme";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
 import { QuestHeader, QuestStatBar, QuestGuide, QuestResultCard, QuestActions, QuestSubmitError, formatElapsed } from "./common";
 
@@ -132,7 +133,7 @@ export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRa
   if (phase === "done" && result) {
     return (
       <div className="flex flex-col items-center py-4">
-        <QuestHeader title="시간의 숫자판" goal="🎉 완료!" />
+        <QuestHeader title="시간의 숫자판" goal="완료!" />
         <QuestResultCard
           score={result.score}
           best={result.best}
@@ -155,7 +156,7 @@ export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRa
     return (
       <div className="flex flex-col items-center py-4">
         <QuestHeader title="시간의 숫자판" />
-        <p className="text-sm text-red-600 mb-4">{error}</p>
+        <p className={xmasInlineError}>{error}</p>
         <QuestActions onClose={onClose} onRanking={onRanking} />
       </div>
     );
@@ -165,11 +166,11 @@ export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRa
     return (
       <div className="flex flex-col items-center py-4">
         <QuestHeader title="시간의 숫자판" goal="1부터 25까지 순서대로 최대한 빠르게 터치하세요!" />
-        {error && <p className="text-sm text-red-600 mb-3 text-center">{error}</p>}
+        {error && <p className={xmasInlineError}>{error}</p>}
         <button
           onClick={() => void start()}
           disabled={phase === "starting"}
-          className="w-full max-w-sm bg-forest-500 hover:bg-forest-600 disabled:bg-gray-300 text-white font-bold py-3 rounded-lg transition active:scale-95 disabled:active:scale-100"
+          className={`max-w-sm ${xmasBtn.primary} ${xmasBtnSize.lg}`}
         >
           {phase === "starting" ? "준비 중..." : "게임 시작"}
         </button>
@@ -191,8 +192,8 @@ export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRa
           ]}
         />
 
-        <div className="bg-white rounded-lg shadow-lg p-2">
-          <div className="grid grid-cols-5 gap-1 md:gap-2">
+        <div className="rounded-2xl bg-green-800 p-2 shadow-inner">
+          <div className="grid grid-cols-5 gap-1.5 md:gap-2">
             {layout.map((num, idx) => {
               const done = num < nextNum;
               const flashing = flashCell === idx;
@@ -205,8 +206,8 @@ export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRa
                     flashing
                       ? "bg-rose-500 text-white animate-pulse"
                       : done
-                      ? "bg-green-500 text-white"
-                      : "bg-gray-200 text-gray-700 hover:bg-gray-300"
+                      ? "bg-green-600/60 text-white/70"
+                      : "bg-white text-red-700 shadow"
                   }`}
                 >
                   {flashing ? <span className="text-sm font-extrabold">-{WRONG_PENALTY}점</span> : num}
@@ -216,8 +217,8 @@ export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRa
           </div>
         </div>
 
-        <div className="mt-3 text-center text-sm text-gray-600">{Math.min(nextNum - 1, 25)}개 / 25개 완료</div>
-        {phase === "submitting" && <div className="mt-2 text-center text-sm text-gray-600">점수 계산 중...</div>}
+        <div className="mt-3 text-center text-sm font-semibold text-gray-600">{Math.min(nextNum - 1, 25)}개 / 25개 완료</div>
+        {phase === "submitting" && <div className={`mt-2 ${xmasStatusText}`}>점수 계산 중...</div>}
         {phase === "error" && <QuestSubmitError message={error} onRetry={() => void submit(finalMsRef.current)} />}
       </div>
       {guide}

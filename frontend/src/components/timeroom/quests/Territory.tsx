@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useState, useRef, useCallback } from "react";
+import { IconLock } from "../christmas/XmasIcons";
+import { XmasLoading } from "../christmas/ChristmasDecor";
+import { xmasNotice } from "../christmas/theme";
 import { useParams } from "next/navigation";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
 import { useAuth } from "@/context/AuthContext";
@@ -43,7 +46,7 @@ async function handle<T>(res: Response): Promise<T> {
 }
 
 function getStableColor(ownerId: number | null): string {
-  if (ownerId === null) return "#f3f4f6"; // gray-100
+  if (ownerId === null) return "#f8fafc"; // 빈 칸: 눈 색
   // 황금각(137.5°)으로 연속된 id 도 색이 확실히 갈라지게 한다. 흰 글씨가 읽히도록 명도 42%
   const hue = Math.round((ownerId * 137.508) % 360);
   const sat = 58 + (ownerId % 3) * 8;
@@ -243,9 +246,7 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
 
   if (loading || !state) {
     return (
-      <div className="p-6 text-center">
-        <div className="text-gray-500">로딩 중...</div>
-      </div>
+      <XmasLoading />
     );
   }
 
@@ -276,7 +277,11 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
 
       <QuestStatBar
         items={[
-          { label: eventEnded ? "상태" : "남은 시간", value: eventEnded ? "종료" : `${timeLeftMinutes}:${String(timeLeftSeconds).padStart(2, "0")}`, tone: eventEnded ? "warn" : "default" },
+          { label: eventEnded ? "상태" : "남은 시간", value: eventEnded
+              ? "종료"
+              : timeLeftMinutes >= 60
+                ? `${Math.floor(timeLeftMinutes / 60)}:${String(timeLeftMinutes % 60).padStart(2, "0")}:${String(timeLeftSeconds).padStart(2, "0")}`
+                : `${timeLeftMinutes}:${String(timeLeftSeconds).padStart(2, "0")}`, tone: eventEnded ? "warn" : "default" },
           { label: "예상 점수", value: state.myScore ?? 0, tone: "accent", testId: "territory-my-score" },
           { label: "나의 칸", value: `${myCells}/${state.maxCells}` },
           { label: "누적 시간", value: formatMs(myHoldNow), testId: "territory-my-hold" },
@@ -285,17 +290,17 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
 
       <div className="w-full max-w-sm mb-2 flex items-center justify-end gap-2">
         <div className={`w-2 h-2 rounded-full ${live ? "bg-green-500" : "bg-orange-500"}`} title={live ? "실시간 갱신 중" : "연결 확인 중..."} />
-        <span className="text-xs text-gray-500">{live ? "실시간" : "연결 확인 중"}</span>
+        <span className="text-xs font-semibold text-gray-500">{live ? "실시간" : "연결 확인 중"}</span>
       </div>
 
       {error && (
-        <div className="w-full max-w-sm mb-3 p-3 bg-red-50 border border-red-200 text-red-600 text-sm rounded">{error}</div>
+        <div className={`w-full max-w-sm mb-3 ${xmasNotice.error}`}>{error}</div>
       )}
 
       {/* 쿨다운 막대 */}
-      <div className="w-full max-w-sm mb-3 h-1.5 rounded bg-gray-200 overflow-hidden" aria-hidden>
+      <div className="w-full max-w-sm mb-3 h-2 rounded-full bg-red-100 overflow-hidden" aria-hidden>
         <div
-          className="h-full bg-blue-500"
+          className="h-full rounded-full bg-red-500"
           style={{
             width:
               state.myCooldownUntilMs !== null && state.myCooldownUntilMs > now
@@ -308,7 +313,7 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
       {/* 5x5 Grid */}
       <div className="w-full max-w-sm mb-5">
           <div
-            className="w-full aspect-square bg-gray-100 rounded-lg p-2 gap-2 grid grid-cols-5 grid-rows-5"
+            className="w-full aspect-square bg-green-800 rounded-2xl p-2 gap-1.5 grid grid-cols-5 grid-rows-5 shadow-inner"
             style={{
               gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
               gridTemplateRows: "repeat(5, minmax(0, 1fr))",
@@ -335,7 +340,7 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
                   }
                   data-testid={`territory-cell-${cell.idx}`}
                   className={`relative w-full h-full rounded-lg min-w-0 min-h-0 overflow-hidden ${
-                    isMine ? "ring-[3px] ring-offset-1 ring-white outline outline-2 outline-blue-500" : ""
+                    isMine ? "ring-[3px] ring-offset-1 ring-white outline outline-2 outline-yellow-300" : ""
                   } ${isClaimingThis ? "opacity-50 cursor-wait" : ""} ${
                     eventEnded || isLocked || userOnCooldown
                       ? "cursor-not-allowed"
@@ -350,8 +355,8 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
                 >
                   {/* 잠금 표시: 칸 크기에 영향이 없도록 전부 absolute */}
                   {isLocked && (
-                    <span className="absolute top-0.5 right-0.5 text-[10px] leading-none pointer-events-none" title="잠금">
-                      🔒
+                    <span className="absolute top-0.5 right-0.5 pointer-events-none" title="잠금">
+                      <IconLock className="h-2.5 w-2.5" />
                     </span>
                   )}
                   <div className="absolute inset-0 flex items-center justify-center px-0.5 pointer-events-none">

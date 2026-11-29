@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, useRef } from "react";
+import { xmasBtn, xmasBtnSize, xmasNoticeOnDark } from "./christmas/theme";
 import { QUEST_COMPONENTS } from "./quests";
 import { timeRoomSubmit, timeRoomState, timeRoomStartAttempt, timeRoomBeginAttempt, TimeRoomError } from "@/lib/timeroom/api";
 import type { TimeRoomState, QuestAttempt } from "@/lib/timeroom/api";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
+import { StringLights } from "./christmas/ChristmasDecor";
 
 const SELF_RESULT_QUESTS = new Set(["MEMORY_CARDS", "STOP_WATCH", "NUMBER_GRID", "TERRITORY"]);
 
@@ -40,11 +42,11 @@ export default function TimeRoomQuestRunner({
 
   if (!QuestComponent) {
     return (
-      <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700 text-center">
+      <div className="bg-white/95 rounded-2xl shadow-xl p-5 text-red-700 text-center">
         <p>지원하지 않는 퀘스트입니다.</p>
         <button
           onClick={handleClose}
-          className="mt-3 px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700"
+          className={`mt-3 px-5 py-2.5 text-sm ${xmasBtn.nav}`}
         >
           돌아가기
         </button>
@@ -110,29 +112,29 @@ export default function TimeRoomQuestRunner({
   if (result) {
     return (
       <div className="space-y-5">
-        <div className="text-xl font-bold text-gray-900">채점 완료</div>
-        <div className="bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 rounded-lg p-6 space-y-4">
+        <div className="text-center text-2xl font-black text-white drop-shadow">채점 완료</div>
+        <div className="xmas-candy-border rounded-2xl p-6 space-y-4 shadow-2xl">
           <div className="grid grid-cols-2 gap-4">
             <div>
               <p className="text-xs text-gray-600">이번 점수</p>
-              <p className="text-3xl font-bold text-emerald-600">{result.score}</p>
+              <p className="text-3xl font-black text-red-600">{result.score}</p>
             </div>
             <div className="text-right">
               <p className="text-xs text-gray-600">최고 점수</p>
-              <p className="text-3xl font-bold text-indigo-600">{result.best}</p>
+              <p className="text-3xl font-black text-green-700">{result.best}</p>
             </div>
           </div>
 
           {result.improved && (
             <div className="bg-yellow-50 border border-yellow-200 rounded p-3 text-center text-sm">
-              <p className="font-semibold text-yellow-800">🎉 새로운 최고 점수!</p>
+              <p className="font-semibold text-yellow-800">새로운 최고 점수!</p>
             </div>
           )}
         </div>
 
         <button
           onClick={handleClose}
-          className="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg transition"
+          className={`${xmasBtn.nav} ${xmasBtnSize.lg} ring-2 ring-yellow-300/80`}
         >
           시간의 방으로 돌아가기
         </button>
@@ -141,9 +143,9 @@ export default function TimeRoomQuestRunner({
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {error && (
-        <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-red-700 text-sm">
+        <div className={xmasNoticeOnDark}>
           <p>{error}</p>
           <button
             onClick={() => setError(null)}
@@ -154,7 +156,9 @@ export default function TimeRoomQuestRunner({
         </div>
       )}
 
-      <div className="bg-white border border-gray-200 rounded-lg p-4">
+      <div className="xmas-candy-border overflow-hidden rounded-3xl shadow-2xl">
+        <StringLights className="bg-white" />
+        <div className="px-4 pb-5 pt-2">
         <QuestComponent
           key={attempt.attemptId}
           attempt={attempt}
@@ -166,11 +170,12 @@ export default function TimeRoomQuestRunner({
           retryCost={state.policy.retryCost}
           myDrops={state.myDrops}
         />
+        </div>
       </div>
 
       {loading && (
-        <div className="text-center text-sm text-gray-600">
-          제출 중...
+        <div className="text-center text-sm font-semibold text-white/90" role="status">
+          점수 계산 중...
         </div>
       )}
     </div>

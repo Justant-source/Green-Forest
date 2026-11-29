@@ -15,3 +15,75 @@
 .safe-area-bottom {
   padding-bottom: env(safe-area-inset-bottom);
 }
+
+/* ── 시간의 방 크리스마스 테마 ─────────────────────────── */
+@keyframes xmas-snow {
+  0%   { transform: translate3d(0, -10vh, 0); }
+  100% { transform: translate3d(var(--xmas-drift, 20px), 110vh, 0); }
+}
+@keyframes xmas-twinkle {
+  0%, 100% { opacity: 1; filter: brightness(1.2); }
+  50%      { opacity: 0.35; filter: brightness(0.7); }
+}
+@keyframes xmas-sleigh {
+  0%   { transform: translateX(-60vw) translateY(0) rotate(-4deg); }
+  50%  { transform: translateX(40vw) translateY(-10px) rotate(-2deg); }
+  100% { transform: translateX(140vw) translateY(4px) rotate(-4deg); }
+}
+@keyframes xmas-sway {
+  0%, 100% { transform: rotate(-3deg); }
+  50%      { transform: rotate(3deg); }
+}
+@keyframes xmas-bob {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-4px); }
+}
+@keyframes xmas-shine {
+  0%   { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.xmas-snowflake {
+  position: absolute;
+  top: 0;
+  color: #fff;
+  user-select: none;
+  pointer-events: none;
+  animation-name: xmas-snow;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+.xmas-twinkle { animation: xmas-twinkle 1.6s ease-in-out infinite; }
+.xmas-sleigh  { animation: xmas-sleigh 22s linear infinite; }
+.xmas-sway    { animation: xmas-sway 3s ease-in-out infinite; transform-origin: bottom center; }
+.xmas-bob     { animation: xmas-bob 2.4s ease-in-out infinite; }
+.xmas-shine {
+  background-image: linear-gradient(110deg, transparent 35%, rgba(255,255,255,0.45) 50%, transparent 65%);
+  background-size: 200% 100%;
+  animation: xmas-shine 3s linear infinite;
+}
+.xmas-candy-border {
+  border: 4px solid transparent;
+  background:
+    linear-gradient(#fff, #fff) padding-box,
+    repeating-linear-gradient(45deg, #dc2626 0 10px, #fff 10px 20px) border-box;
+}
+@media (prefers-reduced-motion: reduce) {
+  .xmas-snowflake, .xmas-twinkle, .xmas-sleigh, .xmas-sway, .xmas-bob, .xmas-shine { animation: none !important; }
+  .xmas-snowflake { display: none; }
+}
+/* 포장지 물방울 무늬 (선물 상자 카드 위에 겹친다) */
+.xmas-wrap {
+  background-image:
+    radial-gradient(circle at 8px 8px, rgba(255,255,255,0.16) 2px, transparent 2.5px),
+    radial-gradient(circle at 20px 20px, rgba(255,255,255,0.1) 1.5px, transparent 2px);
+  background-size: 24px 24px;
+}
+@keyframes xmas-pop {
+  0%   { transform: scale(0.92); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.xmas-pop { animation: xmas-pop 0.18s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .xmas-pop { animation: none !important; }
+}
