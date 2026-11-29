@@ -40,7 +40,6 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS}
       UPLOAD_PATH: /app/uploads
       NOTIFY_API_TOKEN: ${NOTIFY_API_TOKEN}
-      TIME_ROOM_OPEN_ALL: "true"
     volumes:
       - ./backend/src:/app/src
       - ./backend/build.gradle:/app/build.gradle

@@ -1,6 +1,6 @@
 ---
 title: L2 Containers — Compose 토폴로지
-last_updated: 2026-11-29
+last_updated: 2026-11-30
 ---
 
 # env/20-containers — Docker Compose · 포트 · 볼륨
@@ -83,4 +83,4 @@ docker compose -p green-forest-dev -f docker-compose.dev.yml --env-file .env.dev
 docker compose -p green-forest-prod -f docker-compose.prod.yml --env-file .env.prod up -d
 ```
 
-compose가 넘기는 변수 예: `DB_PASSWORD`, `JWT_SECRET`, `ADMIN_PASSWORD`, `CORS_ORIGINS`, `NOTIFY_API_TOKEN`. dev 백엔드 전용 `TIME_ROOM_OPEN_ALL=true`(시간의 방 퀘스트 오픈 시각 제한 해제, prod 미설정). 프론트는 `frontend/.env.dev` / prod build args `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_IMAGE_BASE_URL`.
+compose가 넘기는 변수 예: `DB_PASSWORD`, `JWT_SECRET`, `ADMIN_PASSWORD`, `CORS_ORIGINS`, `NOTIFY_API_TOKEN`. `TIME_ROOM_OPEN_ALL=true`(시간의 방 퀘스트 오픈 시각 제한 해제, 테스트 전용 — 2026-11-30부터 dev compose에서도 미설정, prod와 동일). 프론트는 `frontend/.env.dev` / prod build args `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_IMAGE_BASE_URL`.
