@@ -54,8 +54,8 @@ public class TimeRoomWishController {
                 .map(e -> {
                     User user = e.getUser();
                     boolean alreadySent = wishService.hasAlreadySent(eventId, currentUser.getId(), user.getId());
-                    // 일반 사용자는 닉네임만 표시 (실명 노출 금지)
-                    return new WishTargetResponse(user.getId(), user.getNickname(), alreadySent);
+                    // 덕담 대상은 실명으로 고른다 (사용자 요청, 2026-11-30)
+                    return new WishTargetResponse(user.getId(), user.getNickname(), user.getName(), alreadySent);
                 })
                 .collect(Collectors.toList());
 

@@ -137,7 +137,7 @@ flowchart TB
 - `POST /{eventId}/ranking/top` — body `{questKey, rank(1~3, 기본 1)}`. 해당 순위 1개의 점수만 잠금 해제 (10💧 차감, 그 탭의 그 순위만 1분간 공개, Idempotency-Key 선택). 같은 순위 해제 중 재요청·해당 순위 참가자 없음은 무과금. 이벤트 종료 후 409. 응답 `top[{rank,nickname,score}]`(요청한 순위 1건). `GET /ranking` 은 `unlockedUntilMsByRank`(해제된 순위→만료 epoch ms)를 함께 준다. 이전 `/ranking/first`·`/ranking/second`·`/ranking/me`는 삭제.
 
 `TimeRoomWishController` `/api/time-room/{eventId}/wishes` (인증 필수): 덕담 엔드포인트 7개. 랭킹 없음, 보낸 덕담 1개당 200점(최대 5명·1000점).
-- `GET /targets` — 덕담 대상 목록(`id,nickname,alreadySent`).
+- `GET /targets` — 덕담 대상 목록(`id,nickname,name,alreadySent`). 대상 선택은 실명(`name`)으로 하므로 일반 사용자에게도 실명을 준다(2026-11-30 사용자 결정). 프론트는 `실명 님`(직함 지정자는 `실명 직함님`) 드롭다운으로 표시.
 - `POST /` — 덕담 전송 `{toUserId,message(1~100자)}`. 수신자별 멱등.
 - `GET /mine` — 내가 보낸 덕담(`readAt` 포함).
 - `GET /received` — 내가 받은 덕담(언제든, 종료 후에도).
