@@ -84,10 +84,10 @@ public class TimeRoomWishService {
         TimeRoomEntry toEntry = entryRepository.findByEventIdAndUserId(eventId, toUserId)
                 .orElseThrow(() -> new IllegalArgumentException("To user has not entered event"));
 
-        // 4. 메시지 검증 (10-100자, 공백 trim 후)
+        // 4. 메시지 검증 (공백 제외 1-100자, 공백 trim 후)
         String trimmedMessage = message.trim();
-        if (trimmedMessage.length() < 10 || trimmedMessage.length() > 100) {
-            throw new IllegalArgumentException("Message must be 10-100 characters after trimming");
+        if (trimmedMessage.length() < 1 || trimmedMessage.length() > 100) {
+            throw new IllegalArgumentException("Message must be 1-100 characters after trimming");
         }
 
         // 5. 이미 보낸 덕담 확인 (중복 체크)
@@ -145,16 +145,13 @@ public class TimeRoomWishService {
 
     /**
      * 내가 받은 덕담 목록을 반환한다.
-     * 이벤트가 ENDED 또는 SCORED 상태일 때만 조회 가능.
+     * 이벤트 상태와 무관하게(진행 중에도) 조회 가능.
+     * createdAt 내림차순 정렬.
      */
     @Transactional(readOnly = true)
     public List<TimeRoomWish> getReceivedWishes(Long eventId, Long toUserId) {
         Event event = eventRepository.findById(eventId)
                 .orElseThrow(() -> new IllegalArgumentException("Event not found"));
-
-        if (event.getStatus() != EventStatus.ENDED && event.getStatus() != EventStatus.SCORED) {
-            throw new IllegalArgumentException("Cannot view received wishes until event is ENDED or SCORED");
-        }
 
         return wishRepository.findByEventIdAndToUserId(eventId, toUserId);
     }
@@ -173,6 +170,65 @@ public class TimeRoomWishService {
     @Transactional(readOnly = true)
     public long getWishCount(Long eventId, Long fromUserId) {
         return wishRepository.countByEventIdAndFromUserId(eventId, fromUserId);
+    }
+
+    /**
+     * 개별 덕담을 읽음 처리한다.
+     * 받는 사람 본인만 가능.
+     * 멱등: 이미 읽었으면 그대로.
+     */
+    @Transactional
+    public TimeRoomWish markAsRead(Long eventId, Long wishId, Long toUserId) {
+        TimeRoomWish wish = wishRepository.findById(wishId)
+                .orElseThrow(() -> new IllegalArgumentException("Wish not found"));
+
+        // 받는 사람 검증
+        if (!wish.getToUser().getId().equals(toUserId)) {
+            throw new IllegalArgumentException("Only recipient can mark as read");
+        }
+
+        // 이벤트 검증
+        if (!wish.getEventId().equals(eventId)) {
+            throw new IllegalArgumentException("Event mismatch");
+        }
+
+        // 이미 읽었으면 그대로 반환 (멱등)
+        if (wish.getReadAt() != null) {
+            return wish;
+        }
+
+        // 읽음 처리
+        LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
+        wish.setReadAt(now);
+        return wishRepository.save(wish);
+    }
+
+    /**
+     * 받은 덕담을 모두 읽음 처리한다.
+     * 반환: 업데이트된 개수.
+     */
+    @Transactional
+    public long markAllAsRead(Long eventId, Long toUserId) {
+        Event event = eventRepository.findById(eventId)
+                .orElseThrow(() -> new IllegalArgumentException("Event not found"));
+
+        List<TimeRoomWish> unreadWishes = wishRepository.findUnreadByEventIdAndToUserId(eventId, toUserId);
+
+        LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
+        for (TimeRoomWish wish : unreadWishes) {
+            wish.setReadAt(now);
+        }
+
+        wishRepository.saveAll(unreadWishes);
+        return unreadWishes.size();
+    }
+
+    /**
+     * 읽지 않은 덕담 개수를 반환한다.
+     */
+    @Transactional(readOnly = true)
+    public long getUnreadCount(Long eventId, Long toUserId) {
+        return wishRepository.countUnreadByEventIdAndToUserId(eventId, toUserId);
     }
 
     /**

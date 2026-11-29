@@ -223,7 +223,7 @@ export default function EventModeBanner() {
           <div className="relative z-10 text-center">
             {/* Headline */}
             <h2 className="text-3xl md:text-4xl font-black mb-2 drop-shadow-lg">
-              ⏳ 시간의 방 문이 열렸어요!
+              시간의 방 문이 열렸어요!
             </h2>
 
             {/* Sub-info */}

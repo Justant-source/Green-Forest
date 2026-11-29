@@ -23,4 +23,9 @@ public interface TimeRoomWishRepository extends JpaRepository<TimeRoomWish, Long
     @Query("SELECT COUNT(w) FROM TimeRoomWish w WHERE w.eventId = :eventId AND w.fromUser.id = :fromUserId")
     long countByEventIdAndFromUserId(Long eventId, Long fromUserId);
 
+    @Query("SELECT COUNT(w) FROM TimeRoomWish w WHERE w.eventId = :eventId AND w.toUser.id = :toUserId AND w.readAt IS NULL")
+    long countUnreadByEventIdAndToUserId(Long eventId, Long toUserId);
+
+    @Query("SELECT w FROM TimeRoomWish w WHERE w.eventId = :eventId AND w.toUser.id = :toUserId AND w.readAt IS NULL ORDER BY w.createdAt DESC")
+    List<TimeRoomWish> findUnreadByEventIdAndToUserId(Long eventId, Long toUserId);
 }

@@ -158,7 +158,9 @@ export default function TimeRoomRankingPanel({
 
   const tabs = [
     { id: "OVERALL", label: "종합" },
-    ...state.quests.map((q) => ({ id: q.key, label: q.title })),
+    ...state.quests
+      .filter((q) => q.key !== "GOOD_WORDS")
+      .map((q) => ({ id: q.key, label: q.title })),
   ];
 
   const getTabDisplayLabel = (tabId: string) => {

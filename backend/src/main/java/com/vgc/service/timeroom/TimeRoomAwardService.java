@@ -127,6 +127,7 @@ public class TimeRoomAwardService {
         Set<Long> secondPlaceUsers = new HashSet<>();
         for (TimeRoomQuestHandler handler : questRegistry.all()) {
             String questKey = handler.key();
+            if ("GOOD_WORDS".equals(questKey)) continue; // 덕담은 랭킹을 매기지 않으므로 퀘스트 1위 상이 없다
             List<TimeRoomBest> ranking = bestRepository.findQuestRanking(eventId, questKey);
 
             // 1위 찾기 (FIRST 및 이미 SECOND 수상자 제외)

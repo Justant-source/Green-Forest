@@ -116,7 +116,8 @@ public class TimeRoomWishController {
                         w.getToUser().getId(),
                         w.getToUser().getNickname(),
                         w.getMessage(),
-                        w.getCreatedAt()
+                        w.getCreatedAt(),
+                        w.getReadAt()
                 ))
                 .collect(Collectors.toList());
 
@@ -126,7 +127,7 @@ public class TimeRoomWishController {
     /**
      * 내가 받은 덕담 조회
      * GET /api/time-room/{eventId}/wishes/received
-     * 이벤트가 ENDED 또는 SCORED 상태일 때만 조회 가능
+     * 이벤트 상태와 무관하게(진행 중에도) 조회 가능
      */
     @GetMapping("/received")
     public ResponseEntity<List<WishResponse>> getReceivedWishes(
@@ -135,28 +136,92 @@ public class TimeRoomWishController {
         User currentUser = userRepository.findByEmail(principal.getName())
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
 
+        List<TimeRoomWish> wishes = wishService.getReceivedWishes(eventId, currentUser.getId());
+
+        List<WishResponse> responses = wishes.stream()
+                .map(w -> new WishResponse(
+                        w.getId(),
+                        w.getFromUser().getId(),
+                        w.getFromUser().getNickname(),
+                        w.getToUser().getId(),
+                        w.getToUser().getNickname(),
+                        w.getMessage(),
+                        w.getCreatedAt(),
+                        w.getReadAt()
+                ))
+                .collect(Collectors.toList());
+
+        return ResponseEntity.ok(responses);
+    }
+
+    /**
+     * 개별 덕담 읽음 처리
+     * POST /api/time-room/{eventId}/wishes/{wishId}/read
+     * 받는 사람 본인만 가능. 멱등.
+     */
+    @PostMapping("/{wishId}/read")
+    public ResponseEntity<WishResponse> markAsRead(
+            @PathVariable Long eventId,
+            @PathVariable Long wishId,
+            Principal principal) {
+        User currentUser = userRepository.findByEmail(principal.getName())
+                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+
         try {
-            List<TimeRoomWish> wishes = wishService.getReceivedWishes(eventId, currentUser.getId());
+            TimeRoomWish wish = wishService.markAsRead(eventId, wishId, currentUser.getId());
 
-            List<WishResponse> responses = wishes.stream()
-                    .map(w -> new WishResponse(
-                            w.getId(),
-                            w.getFromUser().getId(),
-                            w.getFromUser().getNickname(),
-                            w.getToUser().getId(),
-                            w.getToUser().getNickname(),
-                            w.getMessage(),
-                            w.getCreatedAt()
-                    ))
-                    .collect(Collectors.toList());
+            WishResponse response = new WishResponse(
+                    wish.getId(),
+                    wish.getFromUser().getId(),
+                    wish.getFromUser().getNickname(),
+                    wish.getToUser().getId(),
+                    wish.getToUser().getNickname(),
+                    wish.getMessage(),
+                    wish.getCreatedAt(),
+                    wish.getReadAt()
+            );
 
-            return ResponseEntity.ok(responses);
+            return ResponseEntity.ok(response);
         } catch (IllegalArgumentException e) {
-            if (e.getMessage().contains("cannot view") || e.getMessage().contains("ENDED or SCORED")) {
+            if (e.getMessage().contains("Only recipient")) {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
             }
             throw e;
         }
+    }
+
+    /**
+     * 받은 덕담 모두 읽음 처리
+     * POST /api/time-room/{eventId}/wishes/read-all
+     * 반환: {updated: N}
+     */
+    @PostMapping("/read-all")
+    public ResponseEntity<java.util.Map<String, Object>> markAllAsRead(
+            @PathVariable Long eventId,
+            Principal principal) {
+        User currentUser = userRepository.findByEmail(principal.getName())
+                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+
+        long updated = wishService.markAllAsRead(eventId, currentUser.getId());
+
+        return ResponseEntity.ok(java.util.Map.of("updated", updated));
+    }
+
+    /**
+     * 읽지 않은 덕담 개수 조회
+     * GET /api/time-room/{eventId}/wishes/unread-count
+     * 반환: {count: N}
+     */
+    @GetMapping("/unread-count")
+    public ResponseEntity<java.util.Map<String, Object>> getUnreadCount(
+            @PathVariable Long eventId,
+            Principal principal) {
+        User currentUser = userRepository.findByEmail(principal.getName())
+                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+
+        long count = wishService.getUnreadCount(eventId, currentUser.getId());
+
+        return ResponseEntity.ok(java.util.Map.of("count", count));
     }
 
     /** 서비스의 검증 실패(IllegalArgumentException)를 500 대신 400 + 한글 메시지로 돌려준다. */
@@ -165,7 +230,7 @@ public class TimeRoomWishController {
         String m = e.getMessage() == null ? "" : e.getMessage();
         String msg;
         if (m.startsWith("Cannot send wishes to more than")) msg = "덕담은 최대 5명에게만 보낼 수 있어요.";
-        else if (m.contains("Message must be")) msg = "덕담은 10자 이상 100자 이하로 써 주세요.";
+        else if (m.contains("Message must be")) msg = "덕담은 1~100자로 써 주세요.";
         else if (m.contains("to self")) msg = "나 자신에게는 보낼 수 없어요.";
         else if (m.contains("has not entered")) msg = "시간의 방에 입장한 동료에게만 보낼 수 있어요.";
         else if (m.contains("not ACTIVE")) msg = "지금은 덕담을 보낼 수 없어요.";

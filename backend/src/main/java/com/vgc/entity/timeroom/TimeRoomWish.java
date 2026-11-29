@@ -33,6 +33,9 @@ public class TimeRoomWish {
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
+    @Column(name = "read_at")
+    private LocalDateTime readAt;
+
     public TimeRoomWish() {}
 
     public TimeRoomWish(Long eventId, User fromUser, User toUser, String message, LocalDateTime createdAt) {
@@ -41,6 +44,7 @@ public class TimeRoomWish {
         this.toUser = toUser;
         this.message = message;
         this.createdAt = createdAt;
+        this.readAt = null;
     }
 
     public Long getId() { return id; }
@@ -55,4 +59,6 @@ public class TimeRoomWish {
     public void setMessage(String message) { this.message = message; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+    public LocalDateTime getReadAt() { return readAt; }
+    public void setReadAt(LocalDateTime readAt) { this.readAt = readAt; }
 }

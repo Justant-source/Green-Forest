@@ -13,6 +13,7 @@ public class WishResponse {
     private String toUserNickname;
     private String message;
     private LocalDateTime createdAt;
+    private LocalDateTime readAt;
 
     public WishResponse() {}
 
@@ -26,6 +27,20 @@ public class WishResponse {
         this.toUserNickname = toUserNickname;
         this.message = message;
         this.createdAt = createdAt;
+        this.readAt = null;
+    }
+
+    public WishResponse(Long id, Long fromUserId, String fromUserNickname,
+                        Long toUserId, String toUserNickname,
+                        String message, LocalDateTime createdAt, LocalDateTime readAt) {
+        this.id = id;
+        this.fromUserId = fromUserId;
+        this.fromUserNickname = fromUserNickname;
+        this.toUserId = toUserId;
+        this.toUserNickname = toUserNickname;
+        this.message = message;
+        this.createdAt = createdAt;
+        this.readAt = readAt;
     }
 
     public Long getId() { return id; }
@@ -42,4 +57,6 @@ public class WishResponse {
     public void setMessage(String message) { this.message = message; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+    public LocalDateTime getReadAt() { return readAt; }
+    public void setReadAt(LocalDateTime readAt) { this.readAt = readAt; }
 }

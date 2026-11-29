@@ -120,6 +120,7 @@ CREATE TABLE time_room_wishes (
   to_user_id BIGINT NOT NULL,
   message VARCHAR(100) NOT NULL,
   created_at DATETIME(6) NOT NULL,
+  read_at DATETIME(6) NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uk_time_room_wishes_event_from_to (event_id, from_user_id, to_user_id),
   KEY idx_time_room_wishes_event_from (event_id, from_user_id),

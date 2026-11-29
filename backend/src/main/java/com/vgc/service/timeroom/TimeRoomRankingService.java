@@ -21,9 +21,15 @@ public class TimeRoomRankingService {
 
     /**
      * 특정 퀘스트의 랭킹 (점수 내림차순, 동점 시 achievedAt 오름차순).
+     * GOOD_WORDS 퀘스트는 랭킹이 없으므로 빈 목록을 반환한다.
      */
     @Transactional(readOnly = true)
     public List<RankRow> questRanking(Long eventId, String questKey) {
+        // GOOD_WORDS 퀘스트는 퀘스트별 랭킹을 제공하지 않음
+        if ("GOOD_WORDS".equals(questKey)) {
+            return java.util.Collections.emptyList();
+        }
+
         return bestRepository.findQuestRanking(eventId, questKey).stream()
             .map(b -> new RankRow(b.getUser().getId(), b.getBestScore(), b.getAchievedAt()))
             .toList();
