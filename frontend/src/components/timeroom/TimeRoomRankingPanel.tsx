@@ -186,7 +186,7 @@ export default function TimeRoomRankingPanel({
     if (!tab) return "";
     const quest = state.quests.find((q) => q.key === tabId);
     const isLocked = quest?.locked ?? false;
-    return isLocked ? "???" : tab.label;
+    return isLocked ? "?" : tab.label;
   };
 
   // 1~3위 메달 색 (금·은·동)
@@ -212,25 +212,26 @@ export default function TimeRoomRankingPanel({
         </div>
       )}
 
-      {/* 탭 */}
-      <div ref={tabBarRef} className="scrollbar-hide -mx-1 flex gap-2 overflow-x-auto px-1 pb-3 mb-3">
+      {/* 탭: 가로 스크롤 영역은 세로도 잘리므로, 선택 탭의 테두리(ring)가 보이도록 위아래 여백을 둔다 */}
+      <div ref={tabBarRef} className="scrollbar-hide -mx-1 flex items-center gap-2 overflow-x-auto px-1 pt-1.5 pb-3 mb-2">
         {tabs.map((tab) => {
           const quest = state.quests.find((q) => q.key === tab.id);
           const isLocked = quest?.locked ?? false;
-          const displayLabel = isLocked ? "???" : tab.label;
 
           return (
             <button
               key={tab.id}
               data-tab={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`rounded-full px-4 py-2 text-sm font-bold whitespace-nowrap transition ${
+              aria-label={isLocked ? "잠긴 퀘스트" : undefined}
+              className={`h-9 shrink-0 rounded-full text-sm font-bold whitespace-nowrap transition ${isLocked ? "w-11" : "px-4"} ${
                 activeTab === tab.id
                   ? "bg-red-600 text-white shadow-lg ring-2 ring-yellow-300"
                   : "bg-white/15 text-white ring-1 ring-white/30 hover:bg-white/25"
               }`}
             >
-              {displayLabel}
+              {/* 아직 열리지 않은 퀘스트는 이름 대신 큰 물음표 하나 */}
+              {isLocked ? <span className="text-lg font-black leading-none">?</span> : tab.label}
             </button>
           );
         })}
