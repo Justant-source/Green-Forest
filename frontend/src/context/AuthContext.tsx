@@ -46,6 +46,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setNickname(nick);
     setName(userName);
     setRole(userRole);
+
+    // Also reload user object if token exists
+    if (token) {
+      getMe()
+        .then((u) => {
+          setUser(u);
+        })
+        .catch(() => {
+          setUser(null);
+        });
+    } else {
+      setUser(null);
+    }
   };
 
   const handleLogout = () => {

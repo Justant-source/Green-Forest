@@ -17,6 +17,8 @@ export interface QuestRunnerProps {
   onClose: () => void;
   /** 재도전(물방울 차감) 후 새 시도를 발급받는다. 지원하는 퀘스트만 사용. */
   onRestart?: () => Promise<void>;
+  /** 랭킹 화면으로 이동. */
+  onRanking?: () => void;
   retryCost?: number;
   myDrops?: number;
 }

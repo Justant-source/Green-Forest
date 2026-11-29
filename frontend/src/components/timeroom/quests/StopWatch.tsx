@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
+import { QuestHeader, QuestStatBar, QuestGuide, QuestResultCard, QuestActions, QuestSubmitError, formatElapsed } from "./common";
 
 const TARGET_MS = 10000;
 
@@ -27,6 +28,7 @@ export default function StopWatch({
   onSubmit,
   onClose,
   onRestart,
+  onRanking,
   retryCost = 10,
   myDrops = 0,
 }: QuestRunnerProps) {
@@ -34,9 +36,6 @@ export default function StopWatch({
   const [phase, setPhase] = useState<"ready" | "playing" | "submitting" | "done" | "error">("ready");
   const [result, setResult] = useState<{ score: number; best: number; improved: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [restarting, setRestarting] = useState(false);
-  const [restartError, setRestartError] = useState<string | null>(null);
 
   const startRef = useRef(0);
   const rafRef = useRef<number | null>(null);
@@ -82,27 +81,52 @@ export default function StopWatch({
     void submit(ms);
   };
 
-  const confirmRestart = async () => {
-    if (!onRestart) return;
-    setRestarting(true);
-    setRestartError(null);
-    try {
-      await onRestart(); // 새 시도 발급(물방울 차감) → 부모가 key 로 이 컴포넌트를 초기화
-    } catch (e) {
-      setRestartError(e instanceof Error ? e.message : "재도전을 시작하지 못했어요.");
-      setRestarting(false);
-    }
-  };
-
   const errMs = Math.abs(finalMsRef.current - TARGET_MS);
   const signed = finalMsRef.current - TARGET_MS;
   const showTimer = phase === "done" || phase === "submitting" || phase === "error" ? finalMsRef.current : elapsed;
-  const lackDrops = myDrops < retryCost;
+
+  const guide = (
+    <QuestGuide
+      lines={[
+        "‘시작’을 누르면 시계가 올라가요. 정확히 10.000초에 ‘멈추기’를 누르세요.",
+        "멈추는 즉시 점수가 자동 제출돼요.",
+        "10초에 가까울수록 높은 점수예요. 0.5초 차이 = 850점, 1초 차이 = 700점, 3초 차이 = 500점, 5초 차이 = 300점이에요.",
+        "10초보다 일찍 멈추든 늦게 멈추든 같은 오차면 같은 점수예요.",
+      ]}
+    />
+  );
+
+  if (phase === "done" && result) {
+    return (
+      <div className="flex flex-col items-center py-4">
+        <QuestHeader title="초침 멈추기" goal="⏱ 기록 완료!" />
+        <QuestResultCard
+          score={result.score}
+          best={result.best}
+          improved={result.improved}
+          detail={
+            <>
+              {formatTime(finalMsRef.current)}초 · 오차 {signed > 0 ? "+" : signed < 0 ? "-" : ""}
+              {errMs}ms
+            </>
+          }
+        />
+        <QuestActions onRestart={onRestart} retryCost={retryCost} myDrops={myDrops} onClose={onClose} onRanking={onRanking} />
+        {guide}
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col items-center py-4">
-      <h2 className="text-2xl font-bold text-forest-700 mb-1">초침 멈추기</h2>
-      <p className="text-sm text-gray-600 mb-6">정확히 10.000초에 멈추세요!</p>
+      <QuestHeader title="초침 멈추기" goal="정확히 10.000초에 멈추세요!" />
+
+      <QuestStatBar
+        items={[
+          { label: "시간", value: formatElapsed(showTimer) },
+          { label: "예상 점수", value: phase === "ready" ? "-" : estimateScore(showTimer), tone: "accent", testId: "stopwatch-estimate" },
+        ]}
+      />
 
       <div
         className={`font-mono text-6xl font-bold mb-2 px-6 py-5 rounded-2xl tabular-nums ${
@@ -112,14 +136,7 @@ export default function StopWatch({
       >
         {formatTime(showTimer)}
       </div>
-      <div className="text-sm text-gray-500 mb-2">목표: 10.000초</div>
-      <div className="mb-6 text-center" data-testid="stopwatch-estimate">
-        <span className="text-xs text-gray-500">예상 점수 </span>
-        <span className="text-2xl font-extrabold text-indigo-600 tabular-nums">
-          {phase === "ready" ? "-" : estimateScore(showTimer)}
-        </span>
-        {phase === "playing" && <span className="block text-[11px] text-gray-400">지금 멈추면 받는 점수예요</span>}
-      </div>
+      <div className="text-sm text-gray-500 mb-6">목표: 10.000초</div>
 
       {phase === "ready" && (
         <button onClick={start} className="w-full max-w-sm px-6 py-4 bg-forest-500 text-white rounded-lg font-semibold hover:bg-forest-600 active:scale-95 transition" data-testid="stopwatch-start-button">
@@ -135,65 +152,9 @@ export default function StopWatch({
 
       {phase === "submitting" && <p className="text-sm text-gray-600">점수 계산 중...</p>}
 
-      {phase === "error" && (
-        <div className="w-full max-w-sm text-center space-y-3">
-          <p className="text-sm text-red-600">{error}</p>
-          <button onClick={() => void submit(finalMsRef.current)} className="w-full px-6 py-3 bg-forest-500 text-white rounded-lg font-semibold">
-            다시 제출
-          </button>
-        </div>
-      )}
+      {phase === "error" && <QuestSubmitError message={error} onRetry={() => void submit(finalMsRef.current)} />}
 
-      {phase === "done" && result && (
-        <div className="w-full max-w-sm space-y-4">
-          <div className="bg-white rounded-xl shadow p-5 text-center space-y-3">
-            <div className="text-sm text-gray-500">
-              오차 {signed > 0 ? "+" : signed < 0 ? "-" : ""}
-              {errMs}ms
-            </div>
-            <div>
-              <div className="text-xs text-gray-500">이번 점수</div>
-              <div className="text-5xl font-bold text-forest-500">{result.score}</div>
-              {result.improved && <div className="text-xs text-green-600 mt-1">✨ 최고 기록 갱신! 자동 반영됐어요</div>}
-            </div>
-            <div className="pt-3 border-t border-gray-100">
-              <div className="text-xs text-gray-500">내 최고 점수 (자동 반영)</div>
-              <div className="text-2xl font-bold text-indigo-600">{result.best}</div>
-            </div>
-          </div>
-
-          {onRestart && (
-            <button onClick={() => setConfirmOpen(true)} className="w-full px-6 py-3 bg-amber-500 text-white rounded-lg font-semibold hover:bg-amber-600 active:scale-95 transition" data-testid="stopwatch-reset-button">
-              재시작 (💧{retryCost})
-            </button>
-          )}
-          <button onClick={onClose} className="w-full px-6 py-3 bg-forest-500 text-white rounded-lg font-semibold hover:bg-forest-600 transition" data-testid="stopwatch-complete-close-button">
-            돌아가기
-          </button>
-        </div>
-      )}
-
-      {confirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="bg-white rounded-lg shadow-xl max-w-sm mx-4 p-6 space-y-4">
-            <h3 className="text-lg font-bold text-gray-900">재시작 확인</h3>
-            <p className="text-sm text-gray-700">
-              다시 도전하면 <span className="font-bold text-orange-600">💧{retryCost}</span>이 차감돼요. 계속할까요?
-            </p>
-            <p className="text-xs text-gray-500">현재 물방울: {myDrops}💧 · 지금까지 가장 높은 점수가 자동으로 반영돼요.</p>
-            {lackDrops && <p className="text-xs text-red-600">물방울이 부족해요. {retryCost - myDrops}💧 더 필요해요.</p>}
-            {restartError && <p className="text-xs text-red-600">{restartError}</p>}
-            <div className="flex gap-3">
-              <button onClick={() => setConfirmOpen(false)} disabled={restarting} className="flex-1 py-2 border border-gray-300 rounded-lg text-gray-700 font-semibold text-sm">
-                취소
-              </button>
-              <button onClick={confirmRestart} disabled={restarting || lackDrops} className="flex-1 py-2 bg-amber-500 hover:bg-amber-600 disabled:bg-gray-300 text-white rounded-lg font-semibold text-sm">
-                {restarting ? "진행 중..." : `💧${retryCost} 쓰고 재시작`}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {guide}
     </div>
   );
 }

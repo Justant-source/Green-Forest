@@ -61,8 +61,18 @@ export default function TimeRoomHub({
     setAttempt(att);
   };
 
+  // 시간의 방(허브)으로 돌아간다. 히스토리를 뒤로 가지 않고 허브 주소로 교체해 항상 허브가 보이게 한다.
   const handleCloseQuest = () => {
-    router.back();
+    setAttempt(null);
+    setActiveQuestKey(null);
+    router.replace(`/time-room/${eventId}`);
+  };
+
+  // 퀘스트 화면에서 랭킹으로: 퀘스트 주소를 랭킹 주소로 교체해 랭킹에서 뒤로가기하면 허브로 돌아온다.
+  const handleQuestRanking = () => {
+    setAttempt(null);
+    setActiveQuestKey(null);
+    router.replace(`/time-room/${eventId}?view=ranking`);
   };
 
   const isEnded = state.status === "ENDED" || state.status === "SCORED";
@@ -113,6 +123,7 @@ export default function TimeRoomHub({
           state={state}
           onStateChange={handleStateChange}
           onClose={handleCloseQuest}
+          onRanking={handleQuestRanking}
         />
       </div>
     );

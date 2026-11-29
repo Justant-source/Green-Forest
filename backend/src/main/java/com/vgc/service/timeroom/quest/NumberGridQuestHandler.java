@@ -20,7 +20,7 @@ import java.util.Random;
  *
  * SCORING FORMULA:
  * - 점수 = 1000 * (1 - ((경과초 - 15) / 105)^2) - 10 * 잘못 누른 횟수, 0..1000 (음수 없음)
- * - 15초까지는 시간 감점 없음. 15초부터 점점 가속하며 떨어져 120초(2분)에 0점(초 단위가 아닌 밀리초 연속).
+ * - 15초까지는 시간 감점 없음. 15~30초는 0.5초당 1점, 30초 이후는 0.25초당 1점 감점(밀리초 연속, 0 미만은 0).
  * - 클라이언트는 모든 터치(틀린 것 포함)를 순서대로 보내고, 서버가 재생해 잘못 누른 횟수를 센다.
  * - 25까지 완주하지 못했거나 5초 미만(매크로 의심): 0점
  */
@@ -30,7 +30,7 @@ public class NumberGridQuestHandler implements TimeRoomQuestHandler {
     private static final int GRID_SIZE = 25; // 5x5
     private static final long MIN_MILLISECONDS = 5000; // 5초 미만은 의심 (매크로)
     private static final long FREE_TIME_MS = 15000;  // 15초까지 시간 감점 없음
-    private static final long ZERO_TIME_MS = 120000; // 120초(2분)에 시간 점수 0
+    private static final long FAST_DECAY_MS = 30000; // 30초부터 감점 속도 2배
     private static final int WRONG_TAP_PENALTY = 10;
     private static final int MAX_TAP_LOG = 500;
 
@@ -124,13 +124,13 @@ public class NumberGridQuestHandler implements TimeRoomQuestHandler {
     }
 
     /**
-     * 점수 = 1000 * (1 - x^2) - 10 * 오답, x = (경과 - 15초) / 105초 (0..1).
-     * 15초까지 1000, 이후 가속하며 하락: 30초 980, 45초 918, 60초 816, 90초 490, 120초 0. 항상 0..1000.
+     * 점수 = 1000 - (15~30초 구간 0.5초당 1점) - (30초 이후 0.25초당 1점) - 10 * 오답. 0 미만은 0.
+     * 15초까지 1000, 30초 970, 60초 850, 90초 730, 120초 610, 약 272초에 0. 항상 0..1000.
      */
     public static int calculateScore(long elapsedMs, int wrongTaps) {
-        double x = (double) (elapsedMs - FREE_TIME_MS) / (ZERO_TIME_MS - FREE_TIME_MS);
-        x = Math.max(0.0, Math.min(1.0, x));
-        double timeScore = 1000.0 * (1.0 - x * x);
+        double slowSec = Math.max(0, Math.min(elapsedMs, FAST_DECAY_MS) - FREE_TIME_MS) / 1000.0;
+        double fastSec = Math.max(0, elapsedMs - FAST_DECAY_MS) / 1000.0;
+        double timeScore = 1000.0 - 2.0 * slowSec - 4.0 * fastSec;
         double score = timeScore - WRONG_TAP_PENALTY * Math.max(0, wrongTaps);
         return (int) Math.max(0, Math.min(1000, Math.round(score)));
     }

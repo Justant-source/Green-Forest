@@ -2,22 +2,24 @@
 
 import { useState, useEffect, useRef } from "react";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
+import { QuestHeader, QuestStatBar, QuestGuide, QuestResultCard, QuestActions, QuestSubmitError, formatElapsed } from "./common";
 
 const FREE_SEC = 15;
-const ZERO_SEC = 120;
+const FAST_SEC = 30;
 const WRONG_PENALTY = 10;
 
-/** 시간 점수: 15초까지 1000, 이후 가속하며 하락해 120초에 0 */
+/** 시간 점수: 15초까지 1000, 15~30초 0.5초당 -1, 30초 이후 0.25초당 -1 */
 const timeScoreOf = (ms: number) => {
-  const x = Math.max(0, Math.min(1, (ms / 1000 - FREE_SEC) / (ZERO_SEC - FREE_SEC)));
-  return 1000 * (1 - x * x);
+  const sec = ms / 1000;
+  const slow = Math.max(0, Math.min(sec, FAST_SEC) - FREE_SEC);
+  const fast = Math.max(0, sec - FAST_SEC);
+  return Math.max(0, 1000 - 2 * slow - 4 * fast);
 };
 
-/** 서버 공식과 동일 (음수 없음) */
 const estimate = (ms: number, wrong: number) =>
   Math.max(0, Math.min(1000, Math.round(timeScoreOf(ms) - WRONG_PENALTY * wrong)));
 
-export default function NumberGrid({ attempt, onSubmit, onClose }: QuestRunnerProps) {
+export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRanking, retryCost = 10, myDrops = 0 }: QuestRunnerProps) {
   const layout = ((attempt.payload as { layout?: number[] } | null)?.layout ?? []) as number[];
   const [phase, setPhase] = useState<"ready" | "playing" | "submitting" | "done" | "error">("ready");
   const [nextNum, setNextNum] = useState(1);
@@ -96,44 +98,45 @@ export default function NumberGrid({ attempt, onSubmit, onClose }: QuestRunnerPr
 
   const shownMs = phase === "playing" ? elapsedMs : finalMsRef.current || elapsedMs;
 
+  const guide = (
+    <QuestGuide
+      lines={[
+        "1부터 25까지 순서대로 최대한 빠르게 터치하세요.",
+        `${FREE_SEC}초까지는 감점이 없고, 15~30초는 0.5초당 -1점, 30초부터는 0.25초당 -1점이에요.`,
+        `잘못 누르면 1회당 -${WRONG_PENALTY}점이에요(게임은 계속돼요).`,
+        "25를 누르는 즉시 시간이 멈추고 점수가 자동 제출돼요.",
+      ]}
+    />
+  );
+
   if (phase === "done" && result) {
     return (
       <div className="flex flex-col items-center py-4">
-        <h2 className="text-2xl font-bold text-gray-800 mb-4">게임 완료!</h2>
-        <div className="bg-white rounded-xl shadow p-6 max-w-sm w-full text-center space-y-3 mb-4">
-          <div className="text-sm text-gray-600">
-            {(finalMsRef.current / 1000).toFixed(1)}초
-            {finalMsRef.current / 1000 > FREE_SEC && ` (-${Math.round(1000 - timeScoreOf(finalMsRef.current))}점)`} · 오답 {wrong}회
-            {wrong > 0 && ` (-${wrong * WRONG_PENALTY}점)`}
-          </div>
-          <div>
-            <div className="text-5xl font-bold text-blue-600">{result.score}</div>
-            <div className="text-xs text-gray-500">이번 점수</div>
-            {result.improved && <div className="text-xs text-green-600 mt-1">✨ 최고 기록 갱신!</div>}
-          </div>
-          <div className="pt-3 border-t border-gray-100">
-            <div className="text-xs text-gray-500">내 최고 점수</div>
-            <div className="text-2xl font-bold text-gray-800">{result.best}</div>
-          </div>
-        </div>
-        <button onClick={onClose} className="max-w-sm w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-lg transition">
-          돌아가기
-        </button>
+        <QuestHeader title="시간의 숫자판" goal="🎉 완료!" />
+        <QuestResultCard
+          score={result.score}
+          best={result.best}
+          improved={result.improved}
+          detail={
+            <>
+              {formatElapsed(finalMsRef.current)}
+              {finalMsRef.current / 1000 > FREE_SEC && ` (-${Math.round(1000 - timeScoreOf(finalMsRef.current))}점)`} · 오답 {wrong}회
+              {wrong > 0 && ` (-${wrong * WRONG_PENALTY}점)`}
+            </>
+          }
+        />
+        <QuestActions onRestart={onRestart} retryCost={retryCost} myDrops={myDrops} onClose={onClose} onRanking={onRanking} />
+        {guide}
       </div>
     );
   }
 
-  if (phase === "error") {
+  if (phase === "error" && tapsRef.current.length < 25) {
     return (
-      <div className="flex flex-col items-center py-8 text-center space-y-4">
-        <div className="text-red-600 font-bold">제출에 실패했어요</div>
-        <div className="text-sm text-gray-700">{error}</div>
-        {tapsRef.current.length >= 25 ? (
-          <button onClick={() => void submit(finalMsRef.current)} className="px-6 py-3 bg-blue-600 text-white rounded-lg font-bold">
-            다시 제출
-          </button>
-        ) : null}
-        <button onClick={onClose} className="px-6 py-2 text-gray-600 underline">돌아가기</button>
+      <div className="flex flex-col items-center py-4">
+        <QuestHeader title="시간의 숫자판" />
+        <p className="text-sm text-red-600 mb-4">{error}</p>
+        <QuestActions onClose={onClose} onRanking={onRanking} />
       </div>
     );
   }
@@ -141,30 +144,27 @@ export default function NumberGrid({ attempt, onSubmit, onClose }: QuestRunnerPr
   if (phase === "ready") {
     return (
       <div className="flex flex-col items-center py-4">
-        <div className="max-w-sm w-full bg-white rounded-xl shadow p-6 text-center">
-          <h1 className="text-2xl font-bold mb-3 text-gray-800">시간의 숫자판</h1>
-          <p className="text-gray-600 mb-4">1부터 25까지 순서대로 최대한 빠르게 터치하세요!</p>
-          <div className="mb-5 p-4 bg-indigo-50 rounded text-sm text-left text-gray-700 space-y-1">
-            <p>• {FREE_SEC}초까지는 감점 없음, 이후 점점 빠르게 감점돼 2분이 지나면 0점</p>
-            <p>• 잘못 누르면 -{WRONG_PENALTY}점 (게임은 계속돼요)</p>
-          </div>
-          <button onClick={start} className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-lg transition">
-            게임 시작
-          </button>
-        </div>
+        <QuestHeader title="시간의 숫자판" goal="1부터 25까지 순서대로 최대한 빠르게 터치하세요!" />
+        <button onClick={start} className="w-full max-w-sm bg-forest-500 hover:bg-forest-600 text-white font-bold py-3 rounded-lg transition active:scale-95">
+          게임 시작
+        </button>
+        {guide}
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col items-center py-2">
+    <div className="flex flex-col items-center py-4">
+      <QuestHeader title="시간의 숫자판" goal="1부터 25까지 순서대로 터치하세요" />
       <div className="w-full max-w-sm">
-        <div className="mb-3 flex justify-around text-center text-sm text-gray-600">
-          <div>다음<div className="text-2xl font-bold text-indigo-600">{nextNum > 25 ? "-" : nextNum}</div></div>
-          <div>경과<div className="text-2xl font-bold tabular-nums">{(shownMs / 1000).toFixed(1)}초</div></div>
-          <div>오답<div className={`text-2xl font-bold ${wrong > 0 ? "text-rose-500" : ""}`}>{wrong}</div></div>
-          <div>예상 점수<div className="text-2xl font-bold text-blue-600 tabular-nums">{estimate(shownMs, wrong)}</div></div>
-        </div>
+        <QuestStatBar
+          items={[
+            { label: "시간", value: formatElapsed(shownMs) },
+            { label: "예상 점수", value: estimate(shownMs, wrong), tone: "accent" },
+            { label: "다음", value: nextNum > 25 ? "-" : nextNum },
+            { label: "오답", value: wrong, tone: wrong > 0 ? "warn" : "default" },
+          ]}
+        />
 
         <div className="bg-white rounded-lg shadow-lg p-2">
           <div className="grid grid-cols-5 gap-1 md:gap-2">
@@ -193,7 +193,9 @@ export default function NumberGrid({ attempt, onSubmit, onClose }: QuestRunnerPr
 
         <div className="mt-3 text-center text-sm text-gray-600">{Math.min(nextNum - 1, 25)}개 / 25개 완료</div>
         {phase === "submitting" && <div className="mt-2 text-center text-sm text-gray-600">점수 계산 중...</div>}
+        {phase === "error" && <QuestSubmitError message={error} onRetry={() => void submit(finalMsRef.current)} />}
       </div>
+      {guide}
     </div>
   );
 }

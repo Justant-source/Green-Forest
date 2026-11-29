@@ -1,11 +1,12 @@
 "use client";
 
 import { useState, useRef } from "react";
-import { useRouter } from "next/navigation";
 import { QUEST_COMPONENTS } from "./quests";
 import { timeRoomSubmit, timeRoomState, timeRoomStartAttempt, TimeRoomError } from "@/lib/timeroom/api";
 import type { TimeRoomState, QuestAttempt } from "@/lib/timeroom/api";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
+
+const SELF_RESULT_QUESTS = new Set(["MEMORY_CARDS", "STOP_WATCH", "NUMBER_GRID", "TERRITORY"]);
 
 interface TimeRoomQuestRunnerProps {
   eventId: number;
@@ -14,6 +15,7 @@ interface TimeRoomQuestRunnerProps {
   state: TimeRoomState;
   onStateChange: (state: TimeRoomState) => void;
   onClose: () => void;
+  onRanking: () => void;
 }
 
 export default function TimeRoomQuestRunner({
@@ -23,18 +25,16 @@ export default function TimeRoomQuestRunner({
   state,
   onStateChange,
   onClose,
+  onRanking,
 }: TimeRoomQuestRunnerProps) {
   const [attempt, setAttempt] = useState(initialAttempt);
-  const router = useRouter();
   const [result, setResult] = useState<{ score: number; best: number; improved: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const submitInFlightRef = useRef(false);
 
-  const handleClose = () => {
-    onClose();
-    router.back();
-  };
+  // 허브 복귀는 부모(Hub)가 처리한다. 여기서 router.back() 을 또 부르면 두 번 뒤로 가므로 호출하지 않는다.
+  const handleClose = onClose;
 
   const QuestComponent = QUEST_COMPONENTS[questKey];
 
@@ -69,8 +69,8 @@ export default function TimeRoomQuestRunner({
         submission
       );
 
-      // 초침 멈추기는 컴포넌트가 결과 화면을 직접 보여준다
-      if (questKey !== "STOP_WATCH") setResult(response);
+      // 4개 미니게임은 컴포넌트가 결과 화면(재시작/돌아가기/랭킹보기)을 직접 보여준다
+      if (!SELF_RESULT_QUESTS.has(questKey)) setResult(response);
 
       // state 갱신 (제출 후 최신 상태 조회)
       try {
@@ -137,8 +137,6 @@ export default function TimeRoomQuestRunner({
 
   return (
     <div className="space-y-5">
-      <div className="text-xl font-bold text-gray-900">{questKey}</div>
-
       {error && (
         <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-red-700 text-sm">
           <p>{error}</p>
@@ -157,6 +155,7 @@ export default function TimeRoomQuestRunner({
           attempt={attempt}
           onSubmit={handleSubmit}
           onClose={handleClose}
+          onRanking={onRanking}
           onRestart={handleRestart}
           retryCost={state.policy.retryCost}
           myDrops={state.myDrops}

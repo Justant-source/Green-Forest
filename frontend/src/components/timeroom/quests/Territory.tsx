@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState, useRef, useCallback } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
 import { useAuth } from "@/context/AuthContext";
 import { StompClient } from "@/lib/websocket";
 import { getToken } from "@/lib/auth";
 import type { TerritoryState, TerritoryRankingEntry } from "@/lib/timeroom/api";
+import { QuestHeader, QuestStatBar, QuestGuide, QuestResultCard, QuestActions } from "./common";
 
 interface TerritoryCell {
   idx: number;
@@ -60,9 +61,8 @@ function formatMs(ms: number): string {
   return `${seconds}.${tenths}초`;
 }
 
-export default function Territory({ onClose }: QuestRunnerProps) {
+export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
   const params = useParams();
-  const router = useRouter();
   const eventId = params.id as string;
   const { user } = useAuth();
   const userId = user?.id;
@@ -271,57 +271,29 @@ export default function Territory({ onClose }: QuestRunnerProps) {
     : 0;
 
   return (
-    <div className="p-4 max-w-full mx-auto">
-      {/* Header */}
-      <div className="mb-4 flex items-center justify-between">
-        <div className="flex-1">
-          <h2 className="text-lg font-bold text-gray-900">시간 조각 점령전</h2>
-          <div className="text-sm text-gray-600 mt-1">
-            {!eventEnded ? (
-              `남은 시간: ${timeLeftMinutes}:${String(timeLeftSeconds).padStart(2, "0")}`
-            ) : (
-              <span className="text-red-600 font-semibold">종료됨</span>
-            )}
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <div
-            className={`w-2 h-2 rounded-full ${live ? "bg-green-500" : "bg-orange-500"}`}
-            title={live ? "실시간 갱신 중" : "연결 확인 중..."}
-          />
-          <span className="text-xs text-gray-500">{live ? "실시간" : "연결 확인 중"}</span>
-        </div>
+    <div className="flex flex-col items-center py-4">
+      <QuestHeader title="시간 조각 점령전" goal="칸을 오래 차지할수록 점수가 올라가요" />
+
+      <QuestStatBar
+        items={[
+          { label: eventEnded ? "상태" : "남은 시간", value: eventEnded ? "종료" : `${timeLeftMinutes}:${String(timeLeftSeconds).padStart(2, "0")}`, tone: eventEnded ? "warn" : "default" },
+          { label: "예상 점수", value: state.myScore ?? 0, tone: "accent", testId: "territory-my-score" },
+          { label: "나의 칸", value: `${myCells}/${state.maxCells}` },
+          { label: "누적 시간", value: formatMs(myHoldNow), testId: "territory-my-hold" },
+        ]}
+      />
+
+      <div className="w-full max-w-sm mb-2 flex items-center justify-end gap-2">
+        <div className={`w-2 h-2 rounded-full ${live ? "bg-green-500" : "bg-orange-500"}`} title={live ? "실시간 갱신 중" : "연결 확인 중..."} />
+        <span className="text-xs text-gray-500">{live ? "실시간" : "연결 확인 중"}</span>
       </div>
 
-      {/* Error message */}
       {error && (
-        <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-600 text-sm rounded">
-          {error}
-        </div>
+        <div className="w-full max-w-sm mb-3 p-3 bg-red-50 border border-red-200 text-red-600 text-sm rounded">{error}</div>
       )}
 
-      {/* Stats */}
-      <div className="mb-4 grid grid-cols-2 gap-3">
-        <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-center">
-          <div className="text-xs text-gray-600">나의 칸</div>
-          <div className="text-xl font-bold text-blue-600">
-            {myCells}/{state.maxCells}
-          </div>
-        </div>
-        <div className="bg-purple-50 border border-purple-200 rounded-lg p-3 text-center">
-          <div className="text-xs text-gray-600">누적 시간</div>
-          <div
-            className="text-xl font-bold text-purple-600"
-            style={{ fontVariantNumeric: "tabular-nums", minWidth: "5rem" }}
-            data-testid="territory-my-hold"
-          >
-            {formatMs(myHoldNow)}
-          </div>
-        </div>
-      </div>
-
       {/* 쿨다운 막대 */}
-      <div className="mb-3 h-1.5 rounded bg-gray-200 overflow-hidden" aria-hidden>
+      <div className="w-full max-w-sm mb-3 h-1.5 rounded bg-gray-200 overflow-hidden" aria-hidden>
         <div
           className="h-full bg-blue-500"
           style={{
@@ -333,10 +305,8 @@ export default function Territory({ onClose }: QuestRunnerProps) {
         />
       </div>
 
-      {/* Main content: Grid + Info Panel (responsive layout) */}
-      <div className="mb-4 flex flex-col sm:flex-row gap-4">
-        {/* 5x5 Grid */}
-        <div className="flex-1 min-w-0 w-full sm:max-w-[520px]">
+      {/* 5x5 Grid */}
+      <div className="w-full max-w-sm mb-5">
           <div
             className="w-full aspect-square bg-gray-100 rounded-lg p-2 gap-2 grid grid-cols-5 grid-rows-5"
             style={{
@@ -408,97 +378,29 @@ export default function Territory({ onClose }: QuestRunnerProps) {
               );
             })}
           </div>
-        </div>
-
-        {/* Info Panel (responsive) */}
-        <div
-          className="w-full sm:w-64 flex-shrink-0 max-h-96 sm:max-h-none overflow-y-auto"
-        >
-          <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 space-y-3">
-            <h3 className="text-sm font-semibold text-gray-800">📍 내 정보</h3>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-gray-600">내 점령 칸 수</span>
-                <span className="text-sm font-bold text-blue-600">{myCells}/{state.maxCells}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-gray-600">내 누적 시간</span>
-                <span
-                  className="text-sm font-bold text-blue-600"
-                  style={{ fontVariantNumeric: "tabular-nums" }}
-                  data-testid="territory-my-hold"
-                >
-                  {formatMs(myHoldNow)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-gray-600">예상 점수</span>
-                <span
-                  className="text-lg font-extrabold text-indigo-600"
-                  style={{ fontVariantNumeric: "tabular-nums" }}
-                  data-testid="territory-my-score"
-                >
-                  {state.myScore ?? 0}
-                </span>
-              </div>
-              <p className="text-[11px] text-gray-500 leading-snug">
-                {state.scoreFinal
-                  ? "순위가 확정됐어요."
-                  : "실시간 점수예요. 현재 1위는 999점이고, 이벤트가 끝나 순위가 확정되면 1위가 1000점이 돼요."}
-              </p>
-            </div>
-
-            <hr className="border-blue-200" />
-
-            <div className="text-xs text-gray-700 leading-relaxed">
-              <p className="font-semibold mb-2">⭐ 랭킹을 확인해보세요</p>
-              <p className="text-gray-600 mb-3">
-                종합 랭킹 화면에서 모든 순위를 볼 수 있고 1~3위 점수는 물방울로 확인할 수 있어요
-              </p>
-            </div>
-
-            <button
-              onClick={() => {
-                router.push(`/time-room/${eventId}?view=ranking`);
-              }}
-              className="w-full bg-blue-500 hover:bg-blue-600 text-white text-sm font-semibold py-2 px-3 rounded-lg transition"
-            >
-              랭킹 보러 가기 →
-            </button>
-          </div>
-        </div>
       </div>
 
-      {/* Rules box */}
-      <div className="mb-4 bg-gray-50 border border-gray-200 rounded-lg p-3 space-y-2">
-        <div className="text-xs font-semibold text-gray-700">📋 규칙</div>
-        <ul className="text-xs text-gray-600 space-y-1 list-disc list-inside">
-          <li>칸을 차지하면 {state.lockSeconds}초간 잠금</li>
-          <li>다음 칸까지 {state.cooldownSeconds}초 쿨다운</li>
-          <li>최대 {state.maxCells}칸 차지 가능</li>
-          <li>오래 차지할수록 점수가 올라가요</li>
-        </ul>
-      </div>
+      {eventEnded && (
+        <QuestResultCard
+          score={state.myScore ?? 0}
+          scoreLabel={state.scoreFinal ? "최종 점수" : "현재 점수"}
+          detail={<>내 누적 시간 {formatMs(myHoldNow)} · 점령 {myCells}칸</>}
+        />
+      )}
 
-      {/* Info notice */}
-      <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
-        <p className="text-xs text-blue-700 leading-relaxed">
-          칸을 오래 차지할수록 점수가 올라가요. 점수는 이벤트 종료 시각까지 누적되고, 순위는 실시간으로 변합니다.
-        </p>
-      </div>
+      <QuestActions onClose={onClose} onRanking={onRanking} />
 
-      {/* Close button */}
-      <button
-        onClick={onClose}
-        className={`w-full py-2 px-4 rounded-lg font-semibold transition ${
-          eventEnded
-            ? "bg-gray-500 hover:bg-gray-600 text-white"
-            : "bg-gray-200 hover:bg-gray-300 text-gray-700"
-        }`}
-      >
-        {eventEnded ? "나가기" : "허브로 돌아가기"}
-      </button>
+      <QuestGuide
+        lines={[
+          `칸을 차지하면 ${state.lockSeconds}초간 잠기고, 다음 칸까지 ${state.cooldownSeconds}초 쿨다운이 있어요.`,
+          `최대 ${state.maxCells}칸까지 차지할 수 있어요.`,
+          "오래 차지할수록 점수가 올라가요. 점수는 이벤트 종료 시각까지 누적되고 순위는 실시간으로 변해요.",
+          state.scoreFinal
+            ? "순위가 확정됐어요."
+            : "예상 점수는 실시간이에요. 현재 1위는 999점이고, 이벤트가 끝나 순위가 확정되면 1위가 1000점이 돼요.",
+          "종합 랭킹에서 모든 순위를 볼 수 있고, 1~3위 점수는 물방울로 확인할 수 있어요.",
+        ]}
+      />
     </div>
   );
 }

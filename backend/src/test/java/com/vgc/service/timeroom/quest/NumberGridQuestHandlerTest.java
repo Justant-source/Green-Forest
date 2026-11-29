@@ -88,19 +88,21 @@ class NumberGridQuestHandlerTest {
 
     @Test
     void testAcceleratingDropAfter15() {
-        assertEquals(991, scoreOf(25_000, cleanTaps()));
-        assertEquals(943, scoreOf(40_000, cleanTaps()));
-        assertEquals(816, scoreOf(60_000, cleanTaps()));
-        assertEquals(490, scoreOf(90_000, cleanTaps()));
-        assertEquals(0, scoreOf(120_000, cleanTaps()));
-        assertEquals(0, scoreOf(200_000, cleanTaps()));
+        assertEquals(980, scoreOf(25_000, cleanTaps()));
+        assertEquals(930, scoreOf(40_000, cleanTaps()));
+        assertEquals(850, scoreOf(60_000, cleanTaps()));
+        assertEquals(730, scoreOf(90_000, cleanTaps()));
+        assertEquals(610, scoreOf(120_000, cleanTaps()));
+        assertEquals(0, scoreOf(280_000, cleanTaps()));
+        assertEquals(290, scoreOf(200_000, cleanTaps()));
     }
 
     @Test
-    void testDropAcceleratesNotLinear() {
-        int d1 = scoreOf(30_000, cleanTaps()) - scoreOf(45_000, cleanTaps());   // 15초 구간 하락폭
-        int d2 = scoreOf(75_000, cleanTaps()) - scoreOf(90_000, cleanTaps());   // 같은 15초 구간, 뒤쪽이 더 큼
-        assertTrue(d2 > d1 * 2, d1 + " vs " + d2);
+    void testDropDoublesAfter30Seconds() {
+        int d1 = scoreOf(15_000, cleanTaps()) - scoreOf(30_000, cleanTaps());   // 15~30초 15초 구간: 30점
+        int d2 = scoreOf(30_000, cleanTaps()) - scoreOf(45_000, cleanTaps());   // 30~45초 15초 구간: 60점
+        assertEquals(30, d1);
+        assertEquals(60, d2);
     }
 
     @Test
@@ -108,14 +110,14 @@ class NumberGridQuestHandlerTest {
         assertEquals(990, scoreOf(10_000, tapsWithWrong(1)));
         assertEquals(970, scoreOf(10_000, tapsWithWrong(3)));
         // 오답 3회 + 30초 = 980 - 30
-        assertEquals(950, scoreOf(30_000, tapsWithWrong(3)));
+        assertEquals(940, scoreOf(30_000, tapsWithWrong(3)));
     }
 
     @Test
     void testNeverNegative() {
-        assertEquals(0, scoreOf(120_000, tapsWithWrong(5)));
+        assertEquals(560, scoreOf(120_000, tapsWithWrong(5)));
         assertEquals(0, NumberGridQuestHandler.calculateScore(900_000, 50));
-        assertEquals(0, NumberGridQuestHandler.calculateScore(100_000, 40));
+        assertEquals(0, NumberGridQuestHandler.calculateScore(100_000, 100));
         assertEquals(1000, NumberGridQuestHandler.calculateScore(0, 0));
     }
 
