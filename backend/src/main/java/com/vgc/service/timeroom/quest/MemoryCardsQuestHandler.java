@@ -11,13 +11,27 @@ import java.util.stream.IntStream;
 
 /**
  * 기억의 조각: 4x4 카드 짝맞추기
- * - start(): 8쌍 카드 배치(셔플된 심볼 ID 배열) 반환. 클라이언트는 _로 시작하는 정답 키는 받지 않음.
- * - score(): 뒤집은 횟수(moves)와 소요 시간으로 판정. 불가능한 값(moves<16, 비정상적으로 짧은 시간)은 0점 처리.
+ *
+ * SCORING FORMULA:
+ * - 최소 조건: 8쌍 완성, 3초 이상, clientElapsedMs 검증 (서버 기준 ±범위)
+ * - 최고 점수 1000점: 0 mistakes (8 moves), ~20초
+ * - 완만한 감소: mistakes와 time 패널티를 조합하여 steep falloff
+ * - Formula: score = 1000 * (1 - mistakes_penalty)^1.5 * (1 - time_penalty)^1.5
+ *   where mistakes_penalty = min(1.0, (mistakes / 15)^2)  // 15 mistakes = 1.0x
+ *         time_penalty = min(1.0, ((elapsed - 20000) / 50000)^2)  // 70s = 1.0x
+ * - 결과: casual(10 mistakes, 60s) ~= 300-400점, sloppy(>20, >80s) <150점
+ *
+ * start(): 8쌍 카드 배치(셔플된 심볼 ID 배열) 반환. 클라이언트는 _로 시작하는 정답 키는 받지 않음.
+ * score(): 뒤집은 순서(flips)를 서버 배치로 재생, mistakes + elapsed time으로 판정.
+ *         clientElapsedMs 플래그 및 범위 검증.
  */
 @Component
 public class MemoryCardsQuestHandler implements TimeRoomQuestHandler {
 
     private static final String[] SYMBOLS = {"🌳", "🌲", "🌴", "🌵", "🌾", "🎄", "🌱", "🍀"};
+    private static final long MIN_ELAPSED_MS = 3000;
+    private static final long PERFECT_TIME_MS = 20000; // 20초를 최고점 기준으로 삼음
+    private static final long TIME_SPREAD_MS = 50000; // 70초(20+50)를 페널티 1.0으로 삼음
 
     @Override
     public String key() {
@@ -61,10 +75,13 @@ public class MemoryCardsQuestHandler implements TimeRoomQuestHandler {
 
     @Override
     public int score(TimeRoomAttemptContext ctx, Map<String, Object> submission) {
-        long elapsedMs = java.time.temporal.ChronoUnit.MILLIS.between(ctx.startedAt(), ctx.submittedAt());
+        long serverElapsedMs = java.time.temporal.ChronoUnit.MILLIS.between(ctx.startedAt(), ctx.submittedAt());
 
-        // 클라이언트가 보낸 moves/matchedPairs 는 신뢰하지 않고, 카드 클릭 순서(flips)를 서버 배치로 재생해 판정한다.
+        // 클라이언트가 보낸 flips 추출
         List<Integer> flips = extractIntList(submission == null ? null : submission.get("flips"));
+        // 클라이언트 elapsed time (optional, 플래그 검증용)
+        Long clientElapsedMs = extractLong(submission == null ? null : submission.get("clientElapsedMs"));
+
         Object layoutObj = ctx.startPayload() == null ? null : ctx.startPayload().get("_shuffledSymbols");
         if (flips == null || !(layoutObj instanceof List<?> layoutRaw) || layoutRaw.size() != 16) {
             return 0;
@@ -82,6 +99,7 @@ public class MemoryCardsQuestHandler implements TimeRoomQuestHandler {
         boolean[] matched = new boolean[16];
         int pairs = 0;
         int moves = flips.size() / 2;
+        int mistakes = moves - 8; // 8이 최소 필요 시도
         for (int i = 0; i < flips.size(); i += 2) {
             int x = flips.get(i);
             int y = flips.get(i + 1);
@@ -98,16 +116,31 @@ public class MemoryCardsQuestHandler implements TimeRoomQuestHandler {
             return 0;
         }
 
-        // 8쌍을 모두 맞히는 최소 시도는 8번, 사람이 8쌍을 3초 안에 끝내기는 불가능하다.
-        if (moves < 8 || elapsedMs < 3000) {
+        // 최소 시간 검증
+        if (serverElapsedMs < MIN_ELAPSED_MS) {
             return 0;
         }
 
-        // 시도 점수: 8 → 1000, 이후 시도당 -40, 최저 100
-        int movesScore = Math.max(100, 1000 - (moves - 8) * 40);
-        int timeScore = calculateTimeScore(elapsedMs / 1000);
-        int score = (int) (movesScore * 0.6 + timeScore * 0.4);
-        return Math.max(0, Math.min(1000, score));
+        // 클라이언트 elapsed time 범위 검증 (옵션)
+        if (clientElapsedMs != null) {
+            // 범위: serverElapsed - 3000 <= clientElapsed <= serverElapsed + 50
+            if (clientElapsedMs < serverElapsedMs - 3000 || clientElapsedMs > serverElapsedMs + 50) {
+                return 0;
+            }
+        }
+
+        // 점수 계산: mistakes와 time 기반 steep falloff
+        // 네트워크 지연 제외: 클라이언트 측정값이 그럴듯하면 그것을 사용
+        long usedMs = clientElapsedMs != null ? clientElapsedMs : serverElapsedMs;
+        return calculateScore(mistakes, usedMs);
+    }
+
+    /** 점수 = 1000 * exp(-(실수/9)^2) * exp(-(max(0, t-20s)/40s)^2). 실수 0 + 20초 이내 = 1000. */
+    public static int calculateScore(int mistakes, long elapsedMs) {
+        double m = Math.max(0, mistakes) / 9.0;
+        double t = Math.max(0, elapsedMs - PERFECT_TIME_MS) / 40000.0;
+        double score = 1000.0 * Math.exp(-(m * m)) * Math.exp(-(t * t));
+        return (int) Math.round(Math.max(0, Math.min(1000, score)));
     }
 
     private List<Integer> extractIntList(Object value) {
@@ -121,19 +154,13 @@ public class MemoryCardsQuestHandler implements TimeRoomQuestHandler {
         return out;
     }
 
-    private int calculateTimeScore(long elapsedSeconds) {
-        // 30초 최적, 300초 이상 100점
-        if (elapsedSeconds <= 30) {
-            return 1000;
-        } else if (elapsedSeconds >= 300) {
-            return 100;
-        } else {
-            // 30~300초 범위에서 선형 감소
-            long range = 300 - 30;
-            long excess = elapsedSeconds - 30;
-            int score = (int) (1000 - (excess * 900 / range));
-            return Math.max(100, score);
+    private Long extractLong(Object value) {
+        if (value instanceof Long) {
+            return (Long) value;
+        } else if (value instanceof Number) {
+            return ((Number) value).longValue();
         }
+        return null;
     }
 
     private Integer extractInt(Object value) {

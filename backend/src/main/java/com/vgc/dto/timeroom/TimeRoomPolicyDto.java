@@ -2,12 +2,10 @@ package com.vgc.dto.timeroom;
 
 public class TimeRoomPolicyDto {
     public int retryCost;
-    public int secondViewCost;
-    public int selfViewCost;
+    public int firstViewCost;
 
-    public TimeRoomPolicyDto(int retryCost, int secondViewCost, int selfViewCost) {
+    public TimeRoomPolicyDto(int retryCost, int firstViewCost) {
         this.retryCost = retryCost;
-        this.secondViewCost = secondViewCost;
-        this.selfViewCost = selfViewCost;
+        this.firstViewCost = firstViewCost;
     }
 }

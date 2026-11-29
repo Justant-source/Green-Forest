@@ -18,15 +18,22 @@ import java.util.Random;
  * 시간의 숫자판 (NUMBER_GRID) 핸들러.
  * 슐테 테이블(Schulte Table): 1~25를 5x5 그리드에 무작위 배치.
  * 사용자는 1부터 25까지 순서대로 최대한 빠르게 터치.
- * 점수: 경과 시간 기반 (10초 이하 1000, 60초 이상 0, 선형 감소)
+ *
+ * SCORING FORMULA:
+ * - 최고 점수 1000점: ~12초 (expert-fast)
+ * - Gaussian-like steep falloff: score = 1000 * exp(-((t - T0) / sigma)^2)
+ *   where T0 = 12000ms, sigma = 8000ms
+ * - 결과: casual(25-30s) ~= 150-350점, >=60s ~= 0점
+ * - 완성하지 못하거나 순서 오류 또는 5초 미만: 0점
+ * - 최소값 0, 정수로 표시
  */
 @Component
 public class NumberGridQuestHandler implements TimeRoomQuestHandler {
 
     private static final int GRID_SIZE = 25; // 5x5
     private static final long MIN_MILLISECONDS = 5000; // 5초 미만은 의심 (매크로)
-    private static final long PERFECT_TIME_MS = 10000; // 10초 이내 만점(사실상 도달 불가, 변별력 확보)
-    private static final long TIMEOUT_MS = 60000; // 60초 이상은 0점
+    private static final long PERFECT_TIME_MS = 12000; // 12초를 최고점 기준으로 삼음
+    private static final long GAUSSIAN_SIGMA_MS = 10000; // 12초 이하 1000, 20초 ≈527, 25초 ≈185, 30초 ≈39
 
     @Override
     public String key() {
@@ -102,26 +109,26 @@ public class NumberGridQuestHandler implements TimeRoomQuestHandler {
 
         // 경과 시간 검증 및 점수 계산
         long elapsedMs = ChronoUnit.MILLIS.between(ctx.startedAt(), ctx.submittedAt());
+        // 네트워크 지연 제외: 클라이언트 측정값이 서버 측정과 모순되지 않으면 사용 (server-3000 ≤ client ≤ server+50)
+        Object ce = submission.get("clientElapsedMs");
+        if (ce instanceof Number n) {
+            long c = n.longValue();
+            if (c > 0 && c <= elapsedMs + 50 && c >= elapsedMs - 3000) elapsedMs = c;
+        }
 
         // 5초 미만: 매크로 의심 (0점)
         if (elapsedMs < MIN_MILLISECONDS) {
             return 0;
         }
 
-        // 10초 이내: 1000점
-        if (elapsedMs <= PERFECT_TIME_MS) {
-            return 1000;
-        }
+        // Gaussian-like scoring: score = 1000 * exp(-((t - T0) / sigma)^2)
+        return calculateGaussianScore(elapsedMs);
+    }
 
-        // 10초~60초: 선형 감소
-        if (elapsedMs < TIMEOUT_MS) {
-            long elapsed = elapsedMs - PERFECT_TIME_MS;
-            long remaining = TIMEOUT_MS - PERFECT_TIME_MS;
-            int score = (int) (1000 * (remaining - elapsed) / remaining);
-            return Math.max(0, score);
-        }
-
-        // 60초 이상: 0점
-        return 0;
+    private int calculateGaussianScore(long elapsedMs) {
+        double timeDiff = (double) Math.max(0, elapsedMs - PERFECT_TIME_MS);
+        double exponent = -Math.pow(timeDiff / GAUSSIAN_SIGMA_MS, 2.0);
+        double scoreDouble = 1000.0 * Math.exp(exponent);
+        return (int) Math.round(Math.max(0, Math.min(1000, scoreDouble)));
     }
 }

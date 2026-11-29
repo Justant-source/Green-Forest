@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { QUEST_COMPONENTS } from "./quests";
 import { timeRoomSubmit, timeRoomState, TimeRoomError } from "@/lib/timeroom/api";
 import type { TimeRoomState, QuestAttempt } from "@/lib/timeroom/api";
@@ -23,10 +24,16 @@ export default function TimeRoomQuestRunner({
   onStateChange,
   onClose,
 }: TimeRoomQuestRunnerProps) {
+  const router = useRouter();
   const [result, setResult] = useState<{ score: number; best: number; improved: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const submitInFlightRef = useRef(false);
+
+  const handleClose = () => {
+    onClose();
+    router.back();
+  };
 
   const QuestComponent = QUEST_COMPONENTS[questKey];
 
@@ -35,7 +42,7 @@ export default function TimeRoomQuestRunner({
       <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700 text-center">
         <p>지원하지 않는 퀘스트입니다.</p>
         <button
-          onClick={onClose}
+          onClick={handleClose}
           className="mt-3 px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700"
         >
           돌아가기
@@ -111,10 +118,10 @@ export default function TimeRoomQuestRunner({
         </div>
 
         <button
-          onClick={onClose}
+          onClick={handleClose}
           className="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg transition"
         >
-          허브로 돌아가기
+          시간의 방으로 돌아가기
         </button>
       </div>
     );
@@ -140,7 +147,7 @@ export default function TimeRoomQuestRunner({
         <QuestComponent
           attempt={attempt}
           onSubmit={handleSubmit}
-          onClose={onClose}
+          onClose={handleClose}
         />
       </div>
 

@@ -1,9 +1,5 @@
 "use client";
 
-import type { RankingSecondResponse, RankingMeResponse } from "@/lib/timeroom/api";
-
-type RankingResult = RankingSecondResponse | RankingMeResponse;
-
 function formatTimeAgo(dateString: string): string {
   const date = new Date(dateString);
   const now = new Date();
@@ -22,7 +18,7 @@ function formatTimeAgo(dateString: string): string {
 interface TimeRoomRankingViewModalProps {
   title: string;
   type: "second" | "me";
-  result: RankingResult;
+  result: Record<string, unknown>;
   onClose: () => void;
 }
 
@@ -33,6 +29,7 @@ export default function TimeRoomRankingViewModal({
   onClose,
 }: TimeRoomRankingViewModalProps) {
   const isMeResult = type === "me";
+  const viewedAt = (result as unknown as { viewedAt?: string })?.viewedAt;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-40">
@@ -48,41 +45,15 @@ export default function TimeRoomRankingViewModal({
         </div>
 
         <div className="space-y-3">
-          {isMeResult ? (
-            <div className="bg-indigo-50 border border-indigo-200 rounded p-4 space-y-2">
-              <div className="flex justify-between items-center">
-                <span className="text-sm text-gray-700">순위</span>
-                <span className="text-lg font-bold text-indigo-600">
-                  {(result as RankingMeResponse).rank}등
-                </span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-sm text-gray-700">내 점수</span>
-                <span className="text-lg font-bold text-indigo-600">
-                  {(result as RankingMeResponse).score}
-                </span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-sm text-gray-700">전체 참가자</span>
-                <span className="text-lg font-bold text-indigo-600">
-                  {(result as RankingMeResponse).total}명
-                </span>
-              </div>
-            </div>
-          ) : (
-            <div className="bg-indigo-50 border border-indigo-200 rounded p-4 space-y-2">
-              <div className="flex justify-between items-center">
-                <span className="text-sm text-gray-700">2등 점수</span>
-                <span className="text-lg font-bold text-indigo-600">
-                  {(result as RankingSecondResponse).score ?? "없음"}
-                </span>
-              </div>
+          <div className="bg-indigo-50 border border-indigo-200 rounded p-4 space-y-2">
+            <div className="text-sm text-gray-600">결과 정보</div>
+          </div>
+
+          {viewedAt && (
+            <div className="text-xs text-gray-500 text-center">
+              조회 시각: {formatTimeAgo(viewedAt)}
             </div>
           )}
-
-          <div className="text-xs text-gray-500 text-center">
-            조회 시각: {formatTimeAgo(result.viewedAt)}
-          </div>
         </div>
 
         <button

@@ -1,18 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState, Suspense } from "react";
 import TimeRoomHub from "@/components/timeroom/TimeRoomHub";
 import { timeRoomState, timeRoomEnter, TimeRoomError } from "@/lib/timeroom/api";
 import type { TimeRoomState } from "@/lib/timeroom/api";
 import { useAuth } from "@/context/AuthContext";
 
-export default function TimeRoomPage() {
+function TimeRoomPageContent() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { isLoggedIn, authLoaded } = useAuth();
   const eventId = Number(params?.id);
+
+  const view = searchParams.get("view");
+  const questKey = searchParams.get("quest");
 
   const [state, setState] = useState<TimeRoomState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -42,12 +46,10 @@ export default function TimeRoomPage() {
       }
     };
 
-    // 첫 로드: state를 먼저 조회
     loadState().then(() => {
       if (!mounted) return;
       setLoading(false);
 
-      // enter는 멱등이므로 state 조회 후 호출. 실패해도 무시 (다음 진입에 재시도)
       if (!enterAttemptedRef.current && Number.isFinite(eventId)) {
         enterAttemptedRef.current = true;
         timeRoomEnter(eventId).catch(() => {
@@ -105,13 +107,26 @@ export default function TimeRoomPage() {
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center gap-2 text-sm">
-        <Link href="/" className="text-gray-500 hover:text-gray-700">
-          ← 뒤로
-        </Link>
-      </div>
-      <TimeRoomHub eventId={eventId} initialState={state} onStateChange={setState} />
-    </div>
+    <TimeRoomHub
+      eventId={eventId}
+      initialState={state}
+      onStateChange={setState}
+      view={view as "ranking" | null}
+      questKey={questKey}
+    />
+  );
+}
+
+export default function TimeRoomPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex justify-center py-20">
+          <div className="w-10 h-10 border-4 border-gray-300 border-t-forest-500 rounded-full animate-spin" />
+        </div>
+      }
+    >
+      <TimeRoomPageContent />
+    </Suspense>
   );
 }

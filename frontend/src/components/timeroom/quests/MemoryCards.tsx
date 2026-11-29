@@ -25,10 +25,14 @@ export default function MemoryCards({
   const [bestScore, setBestScore] = useState<number | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [elapsedMs, setElapsedMs] = useState(0);
+
+  const startTimeRef = useRef<number | null>(null);
+  const timerRef = useRef<NodeJS.Timeout | null>(null);
 
   const SYMBOLS = ["🌳", "🌲", "🌴", "🌵", "🌾", "🎄", "🌱", "🍀"];
 
-  // 초기화: 카드 배치
+  // 초기화: 카드 배치 및 타이머 시작
   useEffect(() => {
     const layout = (attempt.payload.cardLayout as number[]) || [];
     const initialCards = layout.map((symbolId, idx) => ({
@@ -38,6 +42,19 @@ export default function MemoryCards({
       isMatched: false,
     }));
     setCards(initialCards);
+
+    // 타이머 시작
+    startTimeRef.current = Date.now();
+    if (timerRef.current) clearInterval(timerRef.current);
+    timerRef.current = setInterval(() => {
+      if (startTimeRef.current !== null) {
+        setElapsedMs(Date.now() - startTimeRef.current);
+      }
+    }, 100);
+
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
   }, [attempt.payload]);
 
   // 카드 클릭 핸들러
@@ -89,9 +106,11 @@ export default function MemoryCards({
   // 제출 핸들러
   const handleSubmit = async () => {
     setIsSubmitting(true);
+    if (timerRef.current) clearInterval(timerRef.current);
     try {
       const result = await onSubmit({
         flips: flipsRef.current,
+        clientElapsedMs: elapsedMs,
       });
       setFinalScore(result.score);
       setBestScore(result.best);
@@ -165,7 +184,7 @@ export default function MemoryCards({
     <div className="flex flex-col items-center justify-center min-h-screen bg-gradient-to-b from-forest-50 to-white p-4">
       <div className="mb-6 text-center">
         <h2 className="text-2xl font-bold text-forest-700 mb-2">기억의 조각</h2>
-        <div className="flex gap-8 justify-center text-sm">
+        <div className="flex gap-8 justify-center text-sm mb-2">
           <div>
             <div className="text-gray-600">시도</div>
             <div className="text-xl font-bold text-forest-500">{moves}</div>
@@ -174,6 +193,12 @@ export default function MemoryCards({
             <div className="text-gray-600">매칭</div>
             <div className="text-xl font-bold text-forest-500">
               {matchedPairs} / 8
+            </div>
+          </div>
+          <div>
+            <div className="text-gray-600">시간</div>
+            <div className="text-xl font-bold text-forest-500">
+              {(elapsedMs / 1000).toFixed(3)}초
             </div>
           </div>
         </div>

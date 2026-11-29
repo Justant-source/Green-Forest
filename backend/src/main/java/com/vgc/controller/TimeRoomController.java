@@ -83,34 +83,31 @@ public class TimeRoomController {
     }
 
     /**
-     * POST /api/time-room/{eventId}/ranking/second
-     * 헤더 Idempotency-Key (선택) 지원.
+     * GET /api/time-room/{eventId}/ranking?questKey=...
+     * 무료 순위 목록 조회 (1등 점수는 숨김).
      */
-    @PostMapping("/{eventId}/ranking/second")
-    public ResponseEntity<?> viewSecondRank(@PathVariable Long eventId,
-                                           @RequestBody Map<String, String> body,
-                                           Authentication auth,
-                                           @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
+    @GetMapping("/{eventId}/ranking")
+    public ResponseEntity<?> getRanking(@PathVariable Long eventId,
+                                        @RequestParam(defaultValue = "OVERALL") String questKey,
+                                        Authentication auth) {
         User user = getCurrentUser(auth);
-        String questKey = body.getOrDefault("questKey", "OVERALL");
-
-        TimeRoomSecondRankDto dto = timeRoomService.viewSecondRank(eventId, user, questKey, idempotencyKey);
+        TimeRoomRankingDto dto = timeRoomService.getRanking(eventId, user, questKey);
         return ResponseEntity.ok(dto);
     }
 
     /**
-     * POST /api/time-room/{eventId}/ranking/me
-     * 헤더 Idempotency-Key (선택) 지원.
+     * POST /api/time-room/{eventId}/ranking/first
+     * 1등 점수 조회 (유료, 10 drops, Idempotency-Key 지원).
      */
-    @PostMapping("/{eventId}/ranking/me")
-    public ResponseEntity<?> viewMyRank(@PathVariable Long eventId,
-                                       @RequestBody Map<String, String> body,
-                                       Authentication auth,
-                                       @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
+    @PostMapping("/{eventId}/ranking/first")
+    public ResponseEntity<?> viewFirstRank(@PathVariable Long eventId,
+                                          @RequestBody Map<String, String> body,
+                                          Authentication auth,
+                                          @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
         User user = getCurrentUser(auth);
         String questKey = body.getOrDefault("questKey", "OVERALL");
 
-        TimeRoomMyRankDto dto = timeRoomService.viewMyRank(eventId, user, questKey, idempotencyKey);
+        TimeRoomFirstRankDto dto = timeRoomService.viewFirstRank(eventId, user, questKey, idempotencyKey);
         return ResponseEntity.ok(dto);
     }
 }

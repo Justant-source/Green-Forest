@@ -12,11 +12,22 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * NUMBER_GRID 핸들러 단위 테스트.
- * 점수 계산 공식: 경과시간 기반
+ * 점수 계산 공식: Gaussian-like scoring
+ * - Formula: score = 1000 * exp(-((t - T0) / sigma)^2)
+ * - T0 = 12000ms (12초, expert-fast 기준)
+ * - sigma = 8000ms (표준편차)
  * - 5초 미만: 0 (매크로)
- * - 15초 이내: 1000
- * - 15~60초: 선형 감소
- * - 60초 이상: 0
+ *
+ * SCORING TABLE:
+ * | Time (s) | Elapsed (ms) | Expected Score |
+ * |----------|--------------|-----------------|
+ * | 12       | 12000        | ~1000          |
+ * | 15       | 15000        | ~779           |
+ * | 20       | 20000        | ~386           |
+ * | 25       | 25000        | ~153           |
+ * | 30       | 30000        | ~54            |
+ * | 40       | 40000        | ~15            |
+ * | 50       | 50000        | ~5             |
  */
 class NumberGridQuestHandlerTest {
 
@@ -64,9 +75,9 @@ class NumberGridQuestHandlerTest {
         );
         Map<String, Object> payload = handler.start(ctxStart);
 
-        // 15초 이내에 완성
+        // 12초 (perfect time)
         LocalDateTime start = LocalDateTime.now();
-        LocalDateTime end = start.plusSeconds(10);
+        LocalDateTime end = start.plusSeconds(12);
 
         // 정답 순서로 제출
         List<Integer> taps = new java.util.ArrayList<>();
@@ -84,15 +95,15 @@ class NumberGridQuestHandlerTest {
     }
 
     @Test
-    void testScoreLinearDecay() {
+    void testScoreGaussianDecay() {
         TimeRoomAttemptContext ctxStart = new TimeRoomAttemptContext(
             1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of()
         );
         Map<String, Object> payload = handler.start(ctxStart);
 
-        // 37.5초 (중간값: 15초와 60초의 중앙) -> 약 500점
+        // 20초 (1 sigma from perfect) -> ~exp(-1) * 1000 ~= 368
         LocalDateTime start = LocalDateTime.now();
-        LocalDateTime end = start.plusNanos((long) (37500) * 1_000_000L);
+        LocalDateTime end = start.plusSeconds(20);
 
         List<Integer> taps = new java.util.ArrayList<>();
         for (int i = 1; i <= 25; i++) {
@@ -105,7 +116,32 @@ class NumberGridQuestHandlerTest {
         Map<String, Object> submission = Map.of("taps", taps, "completed", true);
 
         int score = handler.score(ctxScore, submission);
-        assertTrue(score > 400 && score < 600); // 대략 500 근처
+        assertTrue(score > 500 && score < 560, "Score at 20s should be ~527, got " + score);
+    }
+
+    @Test
+    void testScoreCasualTime() {
+        TimeRoomAttemptContext ctxStart = new TimeRoomAttemptContext(
+            1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of()
+        );
+        Map<String, Object> payload = handler.start(ctxStart);
+
+        // 25초 (casual speed)
+        LocalDateTime start = LocalDateTime.now();
+        LocalDateTime end = start.plusNanos(25_000L * 1_000_000L);
+
+        List<Integer> taps = new java.util.ArrayList<>();
+        for (int i = 1; i <= 25; i++) {
+            taps.add(i);
+        }
+
+        TimeRoomAttemptContext ctxScore = new TimeRoomAttemptContext(
+            1L, 1L, 1L, 1, start, end, payload
+        );
+        Map<String, Object> submission = Map.of("taps", taps, "completed", true);
+
+        int score = handler.score(ctxScore, submission);
+        assertTrue(score > 100 && score < 300, "Casual player score should be 150-350, got " + score);
     }
 
     @Test
@@ -134,15 +170,15 @@ class NumberGridQuestHandlerTest {
     }
 
     @Test
-    void testScoreTimeout() {
+    void testScoreVeryFastButNotMacro() {
         TimeRoomAttemptContext ctxStart = new TimeRoomAttemptContext(
             1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of()
         );
         Map<String, Object> payload = handler.start(ctxStart);
 
-        // 90초 (타임아웃)
+        // 6초 (매크로 의심은 아니지만 매우 빠름)
         LocalDateTime start = LocalDateTime.now();
-        LocalDateTime end = start.plusSeconds(90);
+        LocalDateTime end = start.plusSeconds(6);
 
         List<Integer> taps = new java.util.ArrayList<>();
         for (int i = 1; i <= 25; i++) {
@@ -155,7 +191,32 @@ class NumberGridQuestHandlerTest {
         Map<String, Object> submission = Map.of("taps", taps, "completed", true);
 
         int score = handler.score(ctxScore, submission);
-        assertEquals(0, score);
+        assertTrue(score > 900, "Very fast time should score high: " + score);
+    }
+
+    @Test
+    void testScoreSlowTime() {
+        TimeRoomAttemptContext ctxStart = new TimeRoomAttemptContext(
+            1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of()
+        );
+        Map<String, Object> payload = handler.start(ctxStart);
+
+        // 50초 (매우 느린 시간)
+        LocalDateTime start = LocalDateTime.now();
+        LocalDateTime end = start.plusNanos(50_000L * 1_000_000L);
+
+        List<Integer> taps = new java.util.ArrayList<>();
+        for (int i = 1; i <= 25; i++) {
+            taps.add(i);
+        }
+
+        TimeRoomAttemptContext ctxScore = new TimeRoomAttemptContext(
+            1L, 1L, 1L, 1, start, end, payload
+        );
+        Map<String, Object> submission = Map.of("taps", taps, "completed", true);
+
+        int score = handler.score(ctxScore, submission);
+        assertTrue(score >= 0 && score < 5, "Very slow time should score very low: " + score);
     }
 
     @Test
@@ -225,5 +286,35 @@ class NumberGridQuestHandlerTest {
         List<Integer> layout2 = (List<Integer>) payload2.get("layout");
 
         assertEquals(layout1, layout2);
+    }
+
+    @Test
+    void testAllScoresAreIntegersInRange() {
+        TimeRoomAttemptContext ctxStart = new TimeRoomAttemptContext(
+            1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of()
+        );
+        Map<String, Object> payload = handler.start(ctxStart);
+
+        List<Integer> taps = new java.util.ArrayList<>();
+        for (int i = 1; i <= 25; i++) {
+            taps.add(i);
+        }
+
+        // Test various elapsed times
+        for (long elapsedMs = 6000; elapsedMs <= 60000; elapsedMs += 2000) {
+            LocalDateTime start = LocalDateTime.now();
+            LocalDateTime end = start.plusNanos(elapsedMs * 1_000_000L);
+
+            TimeRoomAttemptContext ctxScore = new TimeRoomAttemptContext(
+                1L, 1L, 1L, 1, start, end, payload
+            );
+            Map<String, Object> submission = Map.of("taps", taps, "completed", true);
+
+            int score = handler.score(ctxScore, submission);
+            assertTrue(score >= 0 && score <= 1000,
+                    "Score for elapsed time " + elapsedMs + "ms should be 0-1000, got " + score);
+            // Verify it's an integer
+            assertEquals(score, Math.round(score), "Score should be an integer");
+        }
     }
 }

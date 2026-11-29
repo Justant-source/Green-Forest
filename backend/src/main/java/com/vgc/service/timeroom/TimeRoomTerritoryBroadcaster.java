@@ -73,13 +73,12 @@ public class TimeRoomTerritoryBroadcaster {
                 LocalDateTime now = LocalDateTime.now(KST);
                 List<TimeRoomTerritoryService.TimeRoomTerritoryBoardDto.CellInfo> cells =
                     territoryService.loadCells(eventId, now);
-                var rk = territoryService.rankingSnapshot(event);
                 messaging.convertAndSend("/topic/time-room/" + eventId + "/territory", Map.of(
                     "serverNowMs", now.atZone(KST).toInstant().toEpochMilli(),
                     "endAtMs", event.getEndAt().atZone(KST).toInstant().toEpochMilli(),
                     "cells", cells,
-                    "rankingAsOfMs", rk.asOfMs,
-                    "ranking", rk.entries));
+                    "myHoldMs", 0L,
+                    "myCellCount", 0));
             });
         } catch (Exception e) {
             log.warn("점령전 push 실패 eventId={}: {}", eventId, e.toString());

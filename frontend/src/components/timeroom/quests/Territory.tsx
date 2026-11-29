@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef, useCallback } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
 import { useAuth } from "@/context/AuthContext";
 import { StompClient } from "@/lib/websocket";
@@ -62,6 +62,7 @@ function formatMs(ms: number): string {
 
 export default function Territory({ onClose }: QuestRunnerProps) {
   const params = useParams();
+  const router = useRouter();
   const eventId = params.id as string;
   const { user } = useAuth();
   const userId = user?.id;
@@ -130,6 +131,12 @@ export default function Territory({ onClose }: QuestRunnerProps) {
           headers: authHeaders(),
           body: JSON.stringify({ cell: cellIdx }),
         });
+        if (res.status === 403) {
+          const body = await res.json().catch(() => ({}));
+          const msg = body?.message || "15:00까지 점령이 불가능합니다.";
+          setError(msg);
+          return;
+        }
         const data = await handle<TerritoryState>(res);
         setClockOffset(data.serverNowMs - Date.now());
         setState(data);
@@ -156,8 +163,8 @@ export default function Territory({ onClose }: QuestRunnerProps) {
           serverNowMs: number;
           endAtMs: number;
           cells: TerritoryCell[];
-          rankingAsOfMs: number;
-          ranking: TerritoryRankingEntry[];
+          rankingAsOfMs?: number;
+          ranking?: TerritoryRankingEntry[];
         };
         setClockOffset(wsData.serverNowMs - Date.now());
         setWsConnected(true);
@@ -260,18 +267,6 @@ export default function Territory({ onClose }: QuestRunnerProps) {
   const myHoldNow = userId
     ? smooth(userId, state.myHoldMs + myCells * Math.max(0, accrualNow - state.serverNowMs))
     : 0;
-  const rankingNow: TerritoryRankingEntry[] = state.ranking
-    .map((e) => {
-      const isMe = e.userId === userId;
-      const base = isMe ? myHoldNow : e.holdMs + e.cells * Math.max(0, accrualNow - state.rankingAsOfMs);
-      return { ...e, holdMs: isMe ? myHoldNow : smooth(e.userId, base), cells: isMe ? myCells : e.cells };
-    })
-    .sort((a, b) => b.holdMs - a.holdMs)
-    .map((e, i) => ({ ...e, rank: i + 1 }));
-  // 아직 랭킹에 없는 내 항목(첫 점령 직후 등)도 보이게 한다
-  if (userId && !rankingNow.some((e) => e.userId === userId) && (myCells > 0 || myHoldNow > 0)) {
-    rankingNow.push({ rank: rankingNow.length + 1, userId, nickname: user?.nickname ?? "", holdMs: myHoldNow, cells: myCells });
-  }
 
   return (
     <div className="p-4 max-w-full mx-auto">
@@ -336,7 +331,7 @@ export default function Territory({ onClose }: QuestRunnerProps) {
         />
       </div>
 
-      {/* Main content: Grid + Ranking (responsive layout) */}
+      {/* Main content: Grid + Info Panel (responsive layout) */}
       <div className="mb-4 flex flex-col sm:flex-row gap-4">
         {/* 5x5 Grid */}
         <div className="flex-1 min-w-0 w-full sm:max-w-[520px]">
@@ -352,7 +347,7 @@ export default function Territory({ onClose }: QuestRunnerProps) {
               const isMine = cell.ownerId === userId;
               const isLocked = cell.lockedUntilMs !== null && cell.lockedUntilMs > now;
               const lockTimeLeft = isLocked ? Math.max(0, cell.lockedUntilMs! - now) : 0;
-                            const isClaimingThis = claimingCell === cell.idx;
+              const isClaimingThis = claimingCell === cell.idx;
               const userOnCooldown =
                 state.myCooldownUntilMs !== null && state.myCooldownUntilMs > now;
 
@@ -413,50 +408,47 @@ export default function Territory({ onClose }: QuestRunnerProps) {
           </div>
         </div>
 
-        {/* Ranking Panel (responsive) */}
+        {/* Info Panel (responsive) */}
         <div
           className="w-full sm:w-64 flex-shrink-0 max-h-96 sm:max-h-none overflow-y-auto"
-          data-testid="territory-ranking"
         >
-          <div className="bg-gray-50 border border-gray-200 rounded-lg p-3">
-            <h3 className="text-xs font-semibold text-gray-700 mb-3">📊 순위</h3>
-            <div className="space-y-2">
-              {rankingNow.map((entry) => {
-                const isMe = entry.userId === userId;
-                const medals = ["🥇", "🥈", "🥉"];
-                const medal = entry.rank <= 3 ? medals[entry.rank - 1] : "";
+          <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 space-y-3">
+            <h3 className="text-sm font-semibold text-gray-800">📍 내 정보</h3>
 
-                return (
-                  <div
-                    key={entry.userId}
-                    className={`flex items-center gap-2 px-2 py-1.5 rounded text-xs transition-transform ${
-                      isMe ? "bg-blue-100 border border-blue-300" : "bg-white border border-gray-200"
-                    }`}
-                    style={{ transform: "none" }}
-                  >
-                    <div className="w-5 text-center font-semibold text-gray-600">
-                      {medal || entry.rank}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="font-semibold text-gray-900 truncate">
-                        {entry.nickname}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1 flex-shrink-0">
-                      <div
-                        className="text-right font-semibold text-gray-700"
-                        style={{ fontVariantNumeric: "tabular-nums", minWidth: "3rem" }}
-                      >
-                        {formatMs(entry.holdMs)}
-                      </div>
-                      <div className="text-xs font-semibold text-gray-600 bg-gray-200 px-1.5 py-0.5 rounded">
-                        {entry.cells}칸
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-gray-600">내 점령 칸 수</span>
+                <span className="text-sm font-bold text-blue-600">{myCells}/{state.maxCells}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-gray-600">내 누적 시간</span>
+                <span
+                  className="text-sm font-bold text-blue-600"
+                  style={{ fontVariantNumeric: "tabular-nums" }}
+                  data-testid="territory-my-hold"
+                >
+                  {formatMs(myHoldNow)}
+                </span>
+              </div>
             </div>
+
+            <hr className="border-blue-200" />
+
+            <div className="text-xs text-gray-700 leading-relaxed">
+              <p className="font-semibold mb-2">⭐ 랭킹을 확인해보세요</p>
+              <p className="text-gray-600 mb-3">
+                종합 랭킹 화면에서 모든 순위와 1위 점수를 볼 수 있어요
+              </p>
+            </div>
+
+            <button
+              onClick={() => {
+                router.push(`/time-room/${eventId}?view=ranking`);
+              }}
+              className="w-full bg-blue-500 hover:bg-blue-600 text-white text-sm font-semibold py-2 px-3 rounded-lg transition"
+            >
+              랭킹 보러 가기 →
+            </button>
           </div>
         </div>
       </div>

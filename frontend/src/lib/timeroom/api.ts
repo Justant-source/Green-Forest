@@ -3,8 +3,7 @@ import { BASE_URL, authHeaders } from "@/lib/events/api";
 
 export interface TimeRoomPolicy {
   retryCost: number;
-  secondViewCost: number;
-  selfViewCost: number;
+  firstViewCost: number;
 }
 
 export interface TimeRoomQuest {
@@ -16,6 +15,8 @@ export interface TimeRoomQuest {
   myBest: number | null;
   attempts: number;
   nextAttemptCost: number;
+  locked?: boolean;
+  openAtMs?: number;
 }
 
 export interface TimeRoomState {
@@ -47,19 +48,24 @@ export interface QuestSubmitResponse {
   improved: boolean;
 }
 
-export interface RankingSecondResponse {
-  questKey: string;
+export interface TimeRoomRankingEntry {
+  rank: number;
+  userId: number;
+  nickname: string;
   score: number | null;
-  cost: number;
-  myDrops: number;
-  viewedAt: string;
+  me: boolean;
 }
 
-export interface RankingMeResponse {
+export interface TimeRoomRankingList {
   questKey: string;
-  rank: number;
-  total: number;
-  score: number;
+  locked: boolean;
+  participants: number;
+  entries: TimeRoomRankingEntry[];
+}
+
+export interface RankingFirstResponse {
+  questKey: string;
+  score: number | null;
   cost: number;
   myDrops: number;
   viewedAt: string;
@@ -204,37 +210,31 @@ export async function timeRoomSubmit(
   );
 }
 
-/** rankingSecond는 비용이 차감될 수 있음 (차감 안 됨: 2등 없음). */
-export async function timeRoomRankingSecond(
+export async function timeRoomRanking(
   eventId: number,
   questKey: string
-): Promise<RankingSecondResponse> {
-  return fetchWithRetry<RankingSecondResponse>(
-    `${BASE_URL}/time-room/${eventId}/ranking/second`,
+): Promise<TimeRoomRankingList> {
+  return fetchWithRetry<TimeRoomRankingList>(
+    `${BASE_URL}/time-room/${eventId}/ranking?questKey=${questKey}`,
+    {
+      headers: authHeaders(),
+    },
+    { maxRetries: 1 }
+  );
+}
+
+export async function timeRoomRankingFirst(
+  eventId: number,
+  questKey: string
+): Promise<RankingFirstResponse> {
+  return fetchWithRetry<RankingFirstResponse>(
+    `${BASE_URL}/time-room/${eventId}/ranking/first`,
     {
       method: "POST",
       headers: authHeaders(),
       body: JSON.stringify({ questKey }),
     },
     { maxRetries: 2 }
-  );
-}
-
-/** rankingMe는 Idempotency-Key 필수 (차감은 response myDrops로만 갱신). */
-export async function timeRoomRankingMe(
-  eventId: number,
-  questKey: string,
-  idempotencyKey?: string
-): Promise<RankingMeResponse> {
-  const key = idempotencyKey || crypto.randomUUID?.() || Math.random().toString();
-  return fetchWithRetry<RankingMeResponse>(
-    `${BASE_URL}/time-room/${eventId}/ranking/me`,
-    {
-      method: "POST",
-      headers: authHeaders(),
-      body: JSON.stringify({ questKey }),
-    },
-    { maxRetries: 2, idempotencyKey: key }
   );
 }
 

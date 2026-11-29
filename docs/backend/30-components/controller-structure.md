@@ -129,11 +129,11 @@ flowchart TB
 
 `TimeRoomController` `/api/time-room` (인증 필수): 회원 참여 엔드포인트 6개.
 - `POST /{eventId}/enter` — 참가 등록 (사용자-이벤트 UNIQUE).
-- `GET /{eventId}/state` — 현재 상태 조회.
-- `POST /{eventId}/quests/{key}/attempts` — 퀘스트 시작. Idempotency-Key 헤더 선택 사항. 비용 차감 (`UserRepository.deductDrops`, 원자적). 사용자 행 `SELECT ... FOR UPDATE` 직렬화.
+- `GET /{eventId}/state` — 현재 상태 조회. 퀘스트별 `locked`·`openAtMs`(오픈 시각: 이벤트 종료일 09/11/13/15/17시 KST, `TimeRoomPolicy.QUEST_OPEN_HOURS`). 잠긴 퀘스트는 title `???`로 마스킹. 관리자(ADMIN)는 잠금 면제. 재도전 비용은 전 퀘스트 10💧.
+- `POST /{eventId}/quests/{key}/attempts` — 퀘스트 시작. Idempotency-Key 헤더 선택 사항. 비용 차감 (`UserRepository.deductDrops`, 원자적). 오픈 전 퀘스트(시작·제출·덕담·점령)는 403 "아직 열리지 않은 퀘스트예요. HH시에 열려요.". 사용자 행 `SELECT ... FOR UPDATE` 직렬화.
 - `POST /{eventId}/quests/{key}/attempts/{attemptId}/submit` — 퀘스트 제출·채점.
-- `POST /{eventId}/ranking/second` — 2위 순위 조회 (비용 차감, Idempotency-Key 선택).
-- `POST /{eventId}/ranking/me` — 내 순위 조회 (비용 차감, Idempotency-Key 선택).
+- `GET /{eventId}/ranking?questKey=OVERALL|<KEY>` — 탭별 전 참가자 순위 목록(`rank,userId,nickname,score,me`). 1위 `score`는 항상 null. 잠긴 퀘스트는 `locked=true`·빈 목록. 점령전/종합은 점수 동기화 후 계산.
+- `POST /{eventId}/ranking/first` — 1위 점수 조회 (10💧 차감, Idempotency-Key 선택). 참가자가 없으면 score=null·무과금. 이전 `/ranking/second`·`/ranking/me`는 삭제.
 
 `TimeRoomWishController` `/api/time-room/{eventId}/wishes` (인증 필수): 덕담 엔드포인트 4개.
 - `GET /targets` — 덕담 대상 목록.
@@ -142,7 +142,7 @@ flowchart TB
 - `GET /received` — 내가 받은 덕담 (이벤트 ENDED/SCORED만).
 
 `TimeRoomTerritoryController` `/api/time-room/{eventId}/territory` (인증 필수): 시간 조각 점령전(`TERRITORY`) 엔드포인트 2개. 응답의 시각은 모두 epoch ms.
-- `GET /` — 5x5 보드(칸 소유자 id·닉네임·잠금 만료) + 내 보유 칸 수·누적 보유 시간(`myHoldMs`)·쿨다운 + 누적 보유 시간 순위 `ranking[{rank,userId,nickname,holdMs,cells}]`(`rankingAsOfMs` 기준, 클라이언트가 `cells` 배수로 보간, 이벤트별 1초 캐시). 이 퀘스트의 순위는 물방울 없이 공개한다.
+- `GET /` — 5x5 보드(칸 소유자 id·닉네임·잠금 만료) + 내 보유 칸 수·누적 보유 시간(`myHoldMs`)·쿨다운 (클라이언트가 `myHoldMs` 기준으로 보간). 순위는 응답·push에 포함하지 않으며, 다른 퀘스트와 같이 랭킹 목록(`GET /ranking`)으로 조회하며 1위 점수만 `/ranking/first`(10💧)로 확인한다.
 - `POST /claim` — 칸 점령 `{cell:0..24}`. 사용자 행 FOR UPDATE → 칸 행 FOR UPDATE 순으로 직렬화(READ_COMMITTED). 잠금 10초·쿨다운 3초·최대 4칸. 400(내 칸/종료)·403(미입장)·409(잠금/쿨다운/최대/DB 잠금 경합). 커밋 후 `/topic/time-room/{eventId}/territory` 로 공개 보드를 push(150ms 합치기). 운영 환경은 `NEXT_PUBLIC_WS_URL` 미설정이라 클라이언트 2초 폴링이 주 채널.
 
 `TimeRoomAdminController` `/api/admin/time-room/{eventId}` (관리자): 시상 관리 엔드포인트 7개.

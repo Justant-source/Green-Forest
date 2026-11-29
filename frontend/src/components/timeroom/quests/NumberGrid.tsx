@@ -17,6 +17,7 @@ export default function NumberGrid({ attempt, onSubmit, onClose }: QuestRunnerPr
 
   const startTimeRef = useRef<number>(0);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const elapsedMsRef = useRef<number>(0);
 
   const payload = attempt.payload as { layout?: number[] } | null;
 
@@ -34,11 +35,13 @@ export default function NumberGrid({ attempt, onSubmit, onClose }: QuestRunnerPr
     setError(null);
     setGameState("playing");
     startTimeRef.current = Date.now();
+    elapsedMsRef.current = 0;
 
     // 경과시간 타이머
     if (timerRef.current) clearInterval(timerRef.current);
     timerRef.current = setInterval(() => {
-      setElapsedSeconds(Math.floor((Date.now() - startTimeRef.current) / 1000));
+      elapsedMsRef.current = Date.now() - startTimeRef.current;
+      setElapsedSeconds(Math.floor(elapsedMsRef.current / 1000));
     }, 100);
   };
 
@@ -80,6 +83,7 @@ export default function NumberGrid({ attempt, onSubmit, onClose }: QuestRunnerPr
       const res = await onSubmit({
         taps: finalTaps,
         completed: true,
+        clientElapsedMs: elapsedMsRef.current,
       });
       setResult({ score: res.score, best: res.best });
     } catch (err) {
@@ -181,7 +185,7 @@ export default function NumberGrid({ attempt, onSubmit, onClose }: QuestRunnerPr
         {/* 헤더 */}
         <div className="mb-4 text-center">
           <div className="text-sm text-gray-600">다음: <span className="text-2xl font-bold text-indigo-600">{currentStep}</span></div>
-          <div className="text-sm text-gray-600">경과: <span className="font-bold">{elapsedSeconds}초</span></div>
+          <div className="text-sm text-gray-600">경과: <span className="font-bold">{(elapsedMsRef.current / 1000).toFixed(3)}초</span></div>
         </div>
 
         {/* 5x5 그리드 */}

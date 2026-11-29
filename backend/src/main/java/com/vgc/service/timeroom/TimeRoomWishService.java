@@ -64,9 +64,12 @@ public class TimeRoomWishService {
             throw new IllegalArgumentException("Event is not ACTIVE");
         }
 
-        // 2. from_user 로드 (락은 0단계에서 확보)
+        // 1.5. from_user 로드 (락은 0단계에서 확보)
         User fromUser = userRepository.findById(fromUserId)
                 .orElseThrow(() -> new IllegalArgumentException("From user not found"));
+
+        // 1.6. GOOD_WORDS 퀘스트 오픈 검증 (어드민은 제외)
+        checkGoodWordsOpen(event, fromUser);
 
         // 3. 기본 사용자 정보 조회
         User toUser = userRepository.findById(toUserId)
@@ -170,5 +173,23 @@ public class TimeRoomWishService {
     @Transactional(readOnly = true)
     public long getWishCount(Long eventId, Long fromUserId) {
         return wishRepository.countByEventIdAndFromUserId(eventId, fromUserId);
+    }
+
+    /**
+     * GOOD_WORDS 퀘스트가 열려있는지 확인. 어드민은 항상 통과.
+     */
+    private void checkGoodWordsOpen(Event event, User user) {
+        if ("ADMIN".equals(user.getRole())) {
+            return;
+        }
+        Integer openHour = TimeRoomPolicy.QUEST_OPEN_HOURS.get("GOOD_WORDS");
+        if (openHour == null) {
+            return; // 오픈 시간이 없으면 항상 열림
+        }
+        LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
+        LocalDateTime openAt = event.getEndAt().withHour(openHour).withMinute(0).withSecond(0);
+        if (now.isBefore(openAt)) {
+            throw new IllegalArgumentException(String.format("아직 열리지 않은 퀘스트예요. %02d시에 열려요.", openHour));
+        }
     }
 }

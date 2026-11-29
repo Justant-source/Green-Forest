@@ -8,16 +8,22 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 초침 멈추기: 정확히 10.00초에 멈추기
+ * 초침 멈추기: 정확히 10.000초에 멈추기
  * - start(): 최소한의 payload 반환 (클라이언트는 UI 표시용만 필요)
- * - score(): 서버의 startedAt ~ submittedAt 차이로 판정. 오차가 작을수록 높은 점수.
- *   오차 0ms → 1000점, 2000ms 이상 → 0점. 선형 감소.
+ * - score(): 클라이언트 측정 elapsed를 받으면 우선 사용(네트워크 지연 보정).
+ *   서버의 startedAt ~ submittedAt 차이로 fallback.
+ *   오차 ≤100ms: 1000 - 100*(e/100)^2
+ *   오차 >100ms: 900*exp(-(e-100)/80)
+ *   반올림 후 0..1000 범위 고정.
+ *
+ * 클라이언트 elapsed 검증 (plausibility):
+ *   0 < clientElapsedMs ≤ serverElapsedMs + 50 (최대 50ms 클라이언트가 더 빠름 허용)
+ *   clientElapsedMs ≥ serverElapsedMs - 3000 (최대 3초 차이, 네트워크 지연 대비)
  */
 @Component
 public class StopWatchQuestHandler implements TimeRoomQuestHandler {
 
-    private static final long TARGET_MS = 10000; // 10.00초 (밀리초)
-    private static final long MAX_ERROR_MS = 2000; // 2초 오차로 0점
+    private static final long TARGET_MS = 10000; // 10.000초 (밀리초)
 
     @Override
     public String key() {
@@ -49,20 +55,53 @@ public class StopWatchQuestHandler implements TimeRoomQuestHandler {
 
     @Override
     public int score(TimeRoomAttemptContext ctx, Map<String, Object> submission) {
-        // 경과 시간 계산 (서버 기준, 네트워크 지연 보정 없이 단순)
-        long elapsedMs = java.time.temporal.ChronoUnit.MILLIS.between(ctx.startedAt(), ctx.submittedAt());
+        // 서버 경과 시간 계산
+        long serverElapsedMs = java.time.temporal.ChronoUnit.MILLIS.between(ctx.startedAt(), ctx.submittedAt());
 
-        // 목표(10초)와의 오차 계산 (절댓값)
-        long errorMs = Math.abs(elapsedMs - TARGET_MS);
-
-        // 오차 범위 검증
-        if (errorMs >= MAX_ERROR_MS) {
-            return 0; // 오차가 2초 이상이면 0점
+        // 클라이언트 경과 시간 추출 (plausibility check)
+        long elapsedMs = serverElapsedMs;
+        if (submission != null && submission.containsKey("clientElapsedMs")) {
+            Object clientElapsedObj = submission.get("clientElapsedMs");
+            if (clientElapsedObj instanceof Number) {
+                long clientElapsedMs = ((Number) clientElapsedObj).longValue();
+                // Plausibility check:
+                // - 0 < clientElapsedMs ≤ serverElapsedMs + 50 (최대 50ms 클라이언트가 더 빠름)
+                // - clientElapsedMs ≥ serverElapsedMs - 3000 (네트워크 지연 대비)
+                if (clientElapsedMs > 0
+                        && clientElapsedMs <= serverElapsedMs + 50
+                        && clientElapsedMs >= serverElapsedMs - 3000) {
+                    elapsedMs = clientElapsedMs;
+                }
+                // 범위 밖이면 serverElapsedMs 사용 (silent fallback)
+            }
         }
 
-        // 점수 계산: 오차 0 → 1000, 2000 → 0 (선형)
-        int score = (int) (1000 - (errorMs * 1000.0 / MAX_ERROR_MS));
+        // 목표(10초)와의 오차 계산 (절댓값, ms 단위)
+        double errorMs = Math.abs(elapsedMs - TARGET_MS);
 
-        return Math.max(0, Math.min(1000, score));
+        // 점수 계산 (pure static formula)
+        return calculateScore(errorMs);
+    }
+
+    /**
+     * 점수 계산 순수 함수 (단위 테스트용).
+     * e = |elapsedMs - 10000|
+     * if e ≤ 100: score = 1000 - 100*(e/100)^2
+     * else: score = 900*exp(-(e-100)/80)
+     * 반올림 후 0..1000 범위 고정.
+     */
+    public static int calculateScore(double errorMs) {
+        double score;
+        if (errorMs <= 100) {
+            // e ≤ 100: 1000 - 100*(e/100)^2
+            double ratio = errorMs / 100.0;
+            score = 1000 - 100 * ratio * ratio;
+        } else {
+            // e > 100: 900*exp(-(e-100)/80)
+            score = 900 * Math.exp(-(errorMs - 100) / 80.0);
+        }
+        // 반올림 후 범위 고정
+        int rounded = Math.round((float) score);
+        return Math.max(0, Math.min(1000, rounded));
     }
 }

@@ -81,7 +81,7 @@ public class TimeRoomTerritoryService {
         return buildBoard(event, user.getId(), now());
     }
 
-    /** 칸 점령. 에러: 400 잘못된 칸/내 칸/종료, 403 미입장, 409 잠금/쿨다운/최대 보유. */
+    /** 칸 점령. 에러: 400 잘못된 칸/내 칸/종료, 403 미입장/잠김, 409 잠금/쿨다운/최대 보유. */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public TimeRoomTerritoryBoardDto claimCell(Long eventId, User authUser, int cellIndex) {
         Long uid = authUser.getId();
@@ -93,6 +93,7 @@ public class TimeRoomTerritoryService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "이벤트가 진행 중이 아닙니다.");
         }
         requireEntered(eventId, uid);
+        checkTerritoryOpen(event, authUser);
         if (cellIndex < 0 || cellIndex >= BOARD_SIZE) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "유효하지 않은 칸입니다.");
         }
@@ -169,9 +170,8 @@ public class TimeRoomTerritoryService {
         long myMillis = holdRepository.sumMillisForUser(eventId, userId, cap).longValue();
         int myCells = holdRepository.countOpenHolds(eventId, userId);
         LocalDateTime cd = cooldownUntil(eventId, userId, now);
-        RankingSnapshot rk = rankingSnapshot(event);
         return new TimeRoomTerritoryBoardDto(toMs(now), toMs(event.getEndAt()), LOCK_SECONDS, COOLDOWN_SECONDS,
-            MAX_CELLS_PER_USER, cells, myCells, myMillis, cd == null ? null : toMs(cd), rk.asOfMs, rk.entries);
+            MAX_CELLS_PER_USER, cells, myCells, myMillis, cd == null ? null : toMs(cd));
     }
 
     /** 순위 스냅샷(이벤트별 1초 캐시: 26명이 2초마다 폴링해도 집계 쿼리는 초당 1회 이하). */
@@ -268,6 +268,22 @@ public class TimeRoomTerritoryService {
         }
     }
 
+    private void checkTerritoryOpen(Event event, User user) {
+        if ("ADMIN".equals(user.getRole())) {
+            return;
+        }
+        Integer openHour = TimeRoomPolicy.QUEST_OPEN_HOURS.get(QUEST_KEY);
+        if (openHour == null) {
+            return; // 오픈 시간이 없으면 항상 열림
+        }
+        LocalDateTime now = now();
+        LocalDateTime openAt = event.getEndAt().withHour(openHour).withMinute(0).withSecond(0);
+        if (now.isBefore(openAt)) {
+            String message = String.format("아직 열리지 않은 퀘스트예요. %02d시에 열려요.", openHour);
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, message);
+        }
+    }
+
     private void lockUser(Long userId) {
         userRepository.lockRowById(userId)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "사용자를 찾을 수 없습니다."));
@@ -302,14 +318,10 @@ public class TimeRoomTerritoryService {
         public final long myHoldSeconds;
         public final long myHoldMs;
         public final Long myCooldownUntilMs;
-        /** 누적 보유 시간 순위. holdMs 는 rankingAsOfMs 시점 값이고, 클라이언트가 cells(초당 증가 배수)로 보간한다. */
-        public final long rankingAsOfMs;
-        public final List<RankEntry> ranking;
 
         public TimeRoomTerritoryBoardDto(long serverNowMs, long endAtMs, long lockSeconds, long cooldownSeconds,
                                          int maxCells, List<CellInfo> cells, int myCellCount,
-                                         long myHoldMs, Long myCooldownUntilMs,
-                                         long rankingAsOfMs, List<RankEntry> ranking) {
+                                         long myHoldMs, Long myCooldownUntilMs) {
             this.serverNowMs = serverNowMs;
             this.endAtMs = endAtMs;
             this.lockSeconds = lockSeconds;
@@ -320,8 +332,6 @@ public class TimeRoomTerritoryService {
             this.myHoldSeconds = myHoldMs / 1000;
             this.myHoldMs = myHoldMs;
             this.myCooldownUntilMs = myCooldownUntilMs;
-            this.rankingAsOfMs = rankingAsOfMs;
-            this.ranking = ranking;
         }
 
         public static class RankEntry {
