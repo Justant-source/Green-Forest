@@ -18,6 +18,7 @@ function TimeRoomPageContent() {
 
   const view = searchParams.get("view");
   const questKey = searchParams.get("quest");
+  const rankingTab = searchParams.get("tab");
 
   const [state, setState] = useState<TimeRoomState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -123,6 +124,7 @@ function TimeRoomPageContent() {
         onStateChange={setState}
         view={view as "ranking" | null}
         questKey={questKey}
+        rankingTab={rankingTab}
       />
     </ChristmasBackdrop>
   );

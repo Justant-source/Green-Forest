@@ -25,6 +25,8 @@ interface TimeRoomRankingPanelProps {
   onStateChange: (state: TimeRoomState) => void;
   /** 이벤트 종료 후: 점수가 항상 공개되므로 잠금/물방울 UI와 자동 새로고침을 끈다 */
   ended?: boolean;
+  /** 처음 열 탭 (퀘스트 결과 화면에서 "랭킹 보기"로 들어온 경우 그 퀘스트 탭) */
+  initialTab?: string | null;
 }
 
 export default function TimeRoomRankingPanel({
@@ -32,8 +34,14 @@ export default function TimeRoomRankingPanel({
   state,
   onStateChange,
   ended = false,
+  initialTab = null,
 }: TimeRoomRankingPanelProps) {
-  const [activeTab, setActiveTab] = useState<"OVERALL" | string>("OVERALL");
+  // 랭킹 탭이 있는 퀘스트(덕담 제외)일 때만 그 탭으로 시작하고, 아니면 종합 탭
+  const [activeTab, setActiveTab] = useState<"OVERALL" | string>(() =>
+    initialTab && initialTab !== "GOOD_WORDS" && state.quests.some((q) => q.key === initialTab)
+      ? initialTab
+      : "OVERALL",
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rankingList, setRankingList] = useState<TimeRoomRankingList | null>(null);
@@ -42,6 +50,18 @@ export default function TimeRoomRankingPanel({
   const [confirmation, setConfirmation] = useState<ConfirmationState>({ type: null, questKey: "", cost: 0, rank: 1 });
   const inFlightRef = useRef(false);
   const refreshIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // 선택된 탭이 가로 스크롤 밖에 있으면 보이도록 옮긴다 (퀘스트 결과에서 뒤쪽 탭으로 들어온 경우)
+  const tabBarRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bar = tabBarRef.current;
+    const el = bar?.querySelector<HTMLElement>(`[data-tab="${activeTab}"]`);
+    if (!bar || !el) return;
+    const left = el.offsetLeft - bar.offsetLeft;
+    if (left < bar.scrollLeft || left + el.offsetWidth > bar.scrollLeft + bar.clientWidth) {
+      bar.scrollTo({ left: left - (bar.clientWidth - el.offsetWidth) / 2, behavior: "smooth" });
+    }
+  }, [activeTab]);
 
   // Fetch ranking list for current tab
   const fetchSeqRef = useRef(0);
@@ -193,7 +213,7 @@ export default function TimeRoomRankingPanel({
       )}
 
       {/* 탭 */}
-      <div className="scrollbar-hide -mx-1 flex gap-2 overflow-x-auto px-1 pb-3 mb-3">
+      <div ref={tabBarRef} className="scrollbar-hide -mx-1 flex gap-2 overflow-x-auto px-1 pb-3 mb-3">
         {tabs.map((tab) => {
           const quest = state.quests.find((q) => q.key === tab.id);
           const isLocked = quest?.locked ?? false;
@@ -202,6 +222,7 @@ export default function TimeRoomRankingPanel({
           return (
             <button
               key={tab.id}
+              data-tab={tab.id}
               onClick={() => setActiveTab(tab.id)}
               className={`rounded-full px-4 py-2 text-sm font-bold whitespace-nowrap transition ${
                 activeTab === tab.id

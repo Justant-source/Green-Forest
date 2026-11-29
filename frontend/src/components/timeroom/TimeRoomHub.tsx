@@ -25,6 +25,8 @@ interface TimeRoomHubProps {
   onStateChange: (state: TimeRoomState) => void;
   view?: "ranking" | null;
   questKey?: string | null;
+  /** 랭킹 화면에서 처음 열 탭 (퀘스트 key) */
+  rankingTab?: string | null;
 }
 
 /** 이벤트 종료까지 남은 시간 (서버 시각 기준 오프셋 보정) */
@@ -101,6 +103,7 @@ export default function TimeRoomHub({
   onStateChange,
   view: initialView,
   questKey: initialQuestKey,
+  rankingTab,
 }: TimeRoomHubProps) {
   const router = useRouter();
   const [state, setState] = useState<TimeRoomState>(initialState);
@@ -152,10 +155,12 @@ export default function TimeRoomHub({
   };
 
   // 퀘스트 화면에서 랭킹으로: 퀘스트 주소를 랭킹 주소로 교체해 랭킹에서 뒤로가기하면 허브로 돌아온다.
+  // 방금 플레이한 퀘스트의 탭이 열리도록 tab 파라미터를 붙인다.
   const handleQuestRanking = () => {
+    const tab = activeQuestKey ? `&tab=${encodeURIComponent(activeQuestKey)}` : "";
     setAttempt(null);
     setActiveQuestKey(null);
-    router.replace(`/time-room/${eventId}?view=ranking`);
+    router.replace(`/time-room/${eventId}?view=ranking${tab}`);
   };
 
   const isEnded = state.status === "ENDED" || state.status === "SCORED";
@@ -214,9 +219,11 @@ export default function TimeRoomHub({
           <ChristmasTree className="h-16 w-12" />
         </div>
         <TimeRoomRankingPanel
+          key={rankingTab ?? "OVERALL"}
           eventId={eventId}
           state={state}
           onStateChange={handleStateChange}
+          initialTab={rankingTab}
         />
       </div>
     );
