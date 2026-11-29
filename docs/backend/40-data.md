@@ -1,6 +1,6 @@
 ---
 title: L4 Data — MySQL 스키마 · 마이그레이션
-last_updated: 2026-11-29
+last_updated: 2026-11-30
 ---
 
 # backend/40-data — MySQL 스키마 · 마이그레이션
@@ -147,7 +147,7 @@ erDiagram
 prod 반영은 운영자가 이 SQL(또는 `SHOW CREATE TABLE` 복사본)을 **직접** 실행한다.
 
 **마이그레이션 갱신 (2026-11-29):**
-- `prod_2026_11_29_time_room.sql`: 신규 테이블 8개 (`time_room_entries`, `time_room_attempts`, `time_room_bests`, `time_room_rank_views`, `time_room_wishes`, `time_room_awards`, `time_room_cells`, `time_room_cell_holds`) + ENUM 2개 ALTER (`drop_transactions.reason_type` TIME_ROOM_SPEND 추가, `events.type` TIME_ROOM 추가).
+- `prod_2026_11_29_time_room.sql`: 신규 테이블 8개 (`time_room_entries`, `time_room_attempts`, `time_room_bests`, `time_room_rank_views`, `time_room_wishes`, `time_room_awards`, `time_room_cells`, `time_room_cell_holds`) + ENUM 2개 ALTER (`drop_transactions.reason_type` TIME_ROOM_SPEND 추가, `events.type` TIME_ROOM 추가). 재실행 가능(`CREATE TABLE IF NOT EXISTS`, `result_*`·`read_at` 은 information_schema 가드 후 ADD). 실행 전 파일 상단 PREFLIGHT 로 prod ENUM 값 목록 확인, 실행 후 POSTCHECK. 2026-11-30 dev 스키마 기반 리허설 2회 + `ddl-auto=validate` 기동 확인.
 - **2026-11-29 갱신 (덕담 읽음 확인):** `time_room_wishes.read_at DATETIME(6) NULL` 컬럼 추가 (받은 덕담 읽음 상태 추적).
 
 ---
