@@ -503,7 +503,7 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
           {/* 메시지 입력 */}
           <div>
             <label className="block text-sm font-bold text-green-800 mb-2">
-              감사 작성 ({countNonWhitespace(message)}/{MAX_MESSAGE_LENGTH}자, 공백 제외)
+              감사 작성 ({message.length}/{MAX_MESSAGE_LENGTH}자, 공백 포함)
             </label>
             <textarea
               value={message}
@@ -513,7 +513,7 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
               rows={4}
               className="w-full px-3 py-2 border border-red-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-400 disabled:bg-gray-100 disabled:cursor-not-allowed resize-none"
             />
-            <div className="text-xs text-gray-500 mt-1">공백 제외 최소 1자 이상, 최대 {MAX_MESSAGE_LENGTH}자까지 입력 가능합니다.</div>
+            <div className="text-xs text-gray-500 mt-1">공백 제외 최소 1자 이상, 공백 포함 최대 {MAX_MESSAGE_LENGTH}자까지 입력 가능합니다.</div>
           </div>
 
           {/* 보내기 버튼 */}

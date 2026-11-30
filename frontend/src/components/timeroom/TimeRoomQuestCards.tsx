@@ -288,8 +288,9 @@ export default function TimeRoomQuestCards({
               />;
           }
 
-          // 서버는 미참여 퀘스트도 myBest 0 을 줄 수 있으므로 시도 횟수로 참여 여부를 판단한다
-          const played = quest.attempts > 0;
+          // 서버는 미참여 퀘스트도 myBest 0 을 줄 수 있으므로 시도 횟수로 참여 여부를 판단한다.
+          // 단, 감사(GOOD_WORDS)는 시도 기록 없이 점수만 쌓이므로(보낸 감사·받은 감사 가산) 점수가 있으면 참여로 본다.
+          const played = quest.attempts > 0 || (quest.myBest ?? 0) > 0;
           return (
             <div
               key={quest.key}
@@ -305,7 +306,7 @@ export default function TimeRoomQuestCards({
                 <div className="relative min-w-0 flex-1">
                   <h3 className="truncate text-base font-black">{quest.title}</h3>
                   <p className="text-[11px] font-semibold text-white/80">
-                    {quest.retryable ? `도전 ${quest.attempts}회` : quest.attempts > 0 ? "참여 완료" : "자유 참여"}
+                    {quest.retryable ? `도전 ${quest.attempts}회` : played ? "참여 완료" : "자유 참여"}
                   </p>
                 </div>
                 <div className="relative shrink-0 rounded-xl bg-white/95 px-2.5 py-1 text-right shadow">
