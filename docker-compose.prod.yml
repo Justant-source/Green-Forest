@@ -34,12 +34,17 @@ services:
       CORS_ORIGINS: https://green-office.uk,https://www.green-office.uk
       UPLOAD_PATH: /app/uploads
       NOTIFY_API_TOKEN: ${NOTIFY_API_TOKEN}
+      WISH_AI_ENABLED: ${WISH_AI_ENABLED:-true}
+      LLM_GATEWAY_URL: ${LLM_GATEWAY_URL:-http://againspring-llm:8090}
     volumes:
       - uploads_prod:/app/uploads
       - logs_prod:/app/logs
     depends_on:
       mysql:
         condition: service_healthy
+    networks:
+      - default
+      - againspring
     restart: unless-stopped
 
   frontend:
@@ -65,6 +70,12 @@ services:
       - backend
       - frontend
     restart: unless-stopped
+
+networks:
+  default: {}
+  againspring:
+    external: true
+    name: againspring  # 공용 LLM 게이트웨이(againspring-llm) 네트워크. 다른 프로젝트 소유, 생성/삭제 금지
 
 volumes:
   # name을 고정하여 compose project name이 바뀌어도 동일 볼륨을 재사용한다.

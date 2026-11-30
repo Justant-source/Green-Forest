@@ -2,11 +2,15 @@ package com.vgc.repository.timeroom;
 
 import com.vgc.entity.timeroom.TimeRoomWish;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -28,4 +32,67 @@ public interface TimeRoomWishRepository extends JpaRepository<TimeRoomWish, Long
 
     @Query("SELECT w FROM TimeRoomWish w WHERE w.eventId = :eventId AND w.toUser.id = :toUserId AND w.readAt IS NULL ORDER BY w.createdAt DESC")
     List<TimeRoomWish> findUnreadByEventIdAndToUserId(Long eventId, Long toUserId);
+
+    // ===== AI 채점 =====
+
+    /** 이벤트 전체 덕담 (보낸 사람/받는 사람 fetch join, 작성순) */
+    @Query("SELECT w FROM TimeRoomWish w JOIN FETCH w.fromUser JOIN FETCH w.toUser " +
+           "WHERE w.eventId = :eventId ORDER BY w.createdAt ASC")
+    List<TimeRoomWish> findAllByEventIdWithUsers(@Param("eventId") Long eventId);
+
+    /** 보낸 사람 한 명의 덕담 (보낸 사람/받는 사람 fetch join, 작성순) */
+    @Query("SELECT w FROM TimeRoomWish w JOIN FETCH w.fromUser JOIN FETCH w.toUser " +
+           "WHERE w.eventId = :eventId AND w.fromUser.id = :fromUserId ORDER BY w.createdAt ASC")
+    List<TimeRoomWish> findByEventIdAndFromUserIdOrderByCreatedAtAsc(@Param("eventId") Long eventId,
+                                                                     @Param("fromUserId") Long fromUserId);
+
+    /** 이 시간 넘게 GRADING 에 머문 행은 작업이 유실된 것으로 보고 다시 선점할 수 있다. */
+    int STUCK_GRADING_MINUTES = 10;
+
+    /**
+     * 채점 선점: 상태가 NULL/PENDING/FAILED 인 행, 또는 {@link #STUCK_GRADING_MINUTES}분 넘게 멈춘 GRADING 행을
+     * GRADING 으로 바꾸고 시도 횟수를 올린다. 반환값 1 이면 선점 성공.
+     */
+    default int claimForGrading(Long id, LocalDateTime now) {
+        return claimForGrading(id, now, now.minusMinutes(STUCK_GRADING_MINUTES));
+    }
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE TimeRoomWish w SET w.aiStatus = com.vgc.entity.timeroom.WishAiStatus.GRADING, " +
+           "w.aiAttempts = COALESCE(w.aiAttempts, 0) + 1, w.aiClaimedAt = :now " +
+           "WHERE w.id = :id AND (w.aiStatus IS NULL " +
+           "OR w.aiStatus = com.vgc.entity.timeroom.WishAiStatus.PENDING " +
+           "OR w.aiStatus = com.vgc.entity.timeroom.WishAiStatus.FAILED " +
+           "OR (w.aiStatus = com.vgc.entity.timeroom.WishAiStatus.GRADING AND w.aiClaimedAt < :stuckBefore))")
+    int claimForGrading(@Param("id") Long id, @Param("now") LocalDateTime now,
+                        @Param("stuckBefore") LocalDateTime stuckBefore);
+
+    /**
+     * 채점 대상 덕담 id (작성순).
+     * - 대기(NULL/PENDING) 이고 pendingBefore 이전에 작성된 행
+     * - 실패(FAILED) 이고 시도 횟수가 maxAttempts 미만인 행
+     * - 채점 중(GRADING) 이고 선점 시각이 stuckBefore 이전인 행 (유실 회수)
+     */
+    @Query("SELECT w.id FROM TimeRoomWish w WHERE " +
+           "((w.aiStatus IS NULL OR w.aiStatus = com.vgc.entity.timeroom.WishAiStatus.PENDING) AND w.createdAt < :pendingBefore) " +
+           "OR (w.aiStatus = com.vgc.entity.timeroom.WishAiStatus.FAILED AND COALESCE(w.aiAttempts, 0) < :maxAttempts) " +
+           "OR (w.aiStatus = com.vgc.entity.timeroom.WishAiStatus.GRADING AND w.aiClaimedAt < :stuckBefore) " +
+           "ORDER BY w.createdAt ASC")
+    List<Long> findIdsToGrade(@Param("pendingBefore") LocalDateTime pendingBefore,
+                              @Param("stuckBefore") LocalDateTime stuckBefore,
+                              @Param("maxAttempts") int maxAttempts,
+                              Pageable page);
+
+    /** 이벤트 내 미완료 덕담 id (NULL/PENDING/FAILED, 작성순) */
+    @Query("SELECT w.id FROM TimeRoomWish w WHERE w.eventId = :eventId AND " +
+           "(w.aiStatus IS NULL OR w.aiStatus = com.vgc.entity.timeroom.WishAiStatus.PENDING " +
+           "OR w.aiStatus = com.vgc.entity.timeroom.WishAiStatus.FAILED) ORDER BY w.createdAt ASC")
+    List<Long> findOutstandingIdsByEventId(@Param("eventId") Long eventId);
+
+    /** 재채점 대기 전환: GRADING 이 아닌 행만 PENDING, 시도 횟수/선점 시각 초기화 */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE TimeRoomWish w SET w.aiStatus = com.vgc.entity.timeroom.WishAiStatus.PENDING, " +
+           "w.aiAttempts = 0, w.aiClaimedAt = NULL " +
+           "WHERE w.id = :id AND (w.aiStatus IS NULL OR w.aiStatus <> com.vgc.entity.timeroom.WishAiStatus.GRADING)")
+    int resetToPending(@Param("id") Long id);
 }

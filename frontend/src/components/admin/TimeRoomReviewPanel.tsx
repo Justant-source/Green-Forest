@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { nickWithName } from "@/lib/displayName";
 import { BASE_URL, authHeaders } from "@/lib/events/api";
 import { timeRoomAdminApi, AttemptAuditDetail } from "@/lib/timeroom/adminApi";
+import TimeRoomWishGradesPanel from "@/components/admin/TimeRoomWishGradesPanel";
 
 /* ───────── 타입 (백엔드 계약: /review, /suspicion, /exclusions, /quests/{q}/confirm) ───────── */
 
@@ -844,6 +845,11 @@ export default function TimeRoomReviewPanel({
             <div className="text-sm text-gray-500 p-3">종합 데이터가 없습니다.</div>
           )}
         </div>
+      </section>
+
+      {/* 6. 덕담 AI 채점 (헤더는 패널 내부) */}
+      <section>
+        <TimeRoomWishGradesPanel eventId={eventId} />
       </section>
     </div>
   );

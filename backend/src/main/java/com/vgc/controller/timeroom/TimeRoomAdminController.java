@@ -6,8 +6,13 @@ import com.vgc.entity.timeroom.TimeRoomEntry;
 import com.vgc.repository.UserRepository;
 import com.vgc.repository.timeroom.TimeRoomEntryRepository;
 import com.vgc.service.timeroom.TimeRoomAwardService;
+import com.vgc.dto.timeroom.WishGradeItem;
+import com.vgc.dto.timeroom.WishGradesResponse;
 import com.vgc.service.timeroom.TimeRoomReviewService;
+import com.vgc.service.timeroom.wishai.WishAiAdminService;
+import com.vgc.service.timeroom.wishai.WishAiGradingService;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -26,15 +31,21 @@ public class TimeRoomAdminController {
     private final TimeRoomEntryRepository entryRepository;
     private final UserRepository userRepository;
     private final TimeRoomReviewService reviewService;
+    private final WishAiGradingService wishGradingService;
+    private final WishAiAdminService wishAiAdminService;
 
     public TimeRoomAdminController(TimeRoomAwardService awardService,
                                    TimeRoomEntryRepository entryRepository,
                                    UserRepository userRepository,
-                                   TimeRoomReviewService reviewService) {
+                                   TimeRoomReviewService reviewService,
+                                   WishAiGradingService wishGradingService,
+                                   WishAiAdminService wishAiAdminService) {
         this.awardService = awardService;
         this.entryRepository = entryRepository;
         this.userRepository = userRepository;
         this.reviewService = reviewService;
+        this.wishGradingService = wishGradingService;
+        this.wishAiAdminService = wishAiAdminService;
     }
 
     private User requireAdmin(Authentication auth) {
@@ -282,7 +293,67 @@ public class TimeRoomAdminController {
         return Map.of("questKey", questKey.trim(), "confirmed", false);
     }
 
+    /**
+     * 덕담 AI 채점 현황 + 목록 (관리자 검토용).
+     */
+    @GetMapping("/wishes/grades")
+    public WishGradesResponse getWishGrades(@PathVariable Long eventId, Authentication auth) {
+        requireAdmin(auth);
+        return wishAiAdminService.listGrades(eventId, wishGradingService.isEnabled());
+    }
+
+    /**
+     * 덕담 한 건 재채점 (FAILED/완료 건 모두 PENDING 으로 되돌려 다시 채점). 204.
+     */
+    @PostMapping("/wishes/{wishId}/regrade")
+    public ResponseEntity<Void> regradeWish(@PathVariable Long eventId,
+                                            @PathVariable Long wishId,
+                                            Authentication auth) {
+        requireAdmin(auth);
+        requireWishInEvent(eventId, wishId);
+        wishGradingService.regrade(wishId);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * 미완료(PENDING/FAILED/NULL) 덕담 일괄 재채점 큐 등록. 반환: {queued: n}
+     */
+    @PostMapping("/wishes/regrade-outstanding")
+    public Map<String, Object> regradeOutstandingWishes(@PathVariable Long eventId, Authentication auth) {
+        requireAdmin(auth);
+        int queued = wishGradingService.regradeOutstanding(eventId);
+        return Map.of("queued", queued);
+    }
+
+    /**
+     * 덕담 가산점 수동 조정 (bonus null 이면 조정 해제, 0~50). 200 + 채점 항목.
+     */
+    @PutMapping("/wishes/{wishId}/override")
+    public WishGradeItem overrideWishBonus(@PathVariable Long eventId,
+                                           @PathVariable Long wishId,
+                                           @RequestBody WishOverrideRequest request,
+                                           Authentication auth) {
+        requireAdmin(auth);
+        requireWishInEvent(eventId, wishId);
+        try {
+            wishGradingService.setOverride(wishId, request.bonus());
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
+        return wishAiAdminService.findItem(eventId, wishId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "덕담을 찾을 수 없습니다."));
+    }
+
+    /** 다른 이벤트의 덕담을 이 경로로 건드리지 못하게 막는다. */
+    private void requireWishInEvent(Long eventId, Long wishId) {
+        if (wishAiAdminService.findItem(eventId, wishId).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "덕담을 찾을 수 없습니다.");
+        }
+    }
+
     // ===== DTO =====
+
+    record WishOverrideRequest(Integer bonus) {}
 
     record TimeRoomResultsResponse(Map<String, Object> data) {}
 

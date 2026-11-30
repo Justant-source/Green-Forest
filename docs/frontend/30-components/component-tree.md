@@ -62,8 +62,8 @@ last_updated: 2026-11-30
 | 게시·설문 | `PostContent.tsx`, `PostDetail.tsx`, `CommentSection.tsx`, `SurveyView.tsx`, `SurveyCreateForm.tsx` |
 | 기능 | `GachaDrawModal.tsx`, `ChatRoom.tsx`, `AttendanceBoard.tsx`, `PlantGrowthBadge.tsx` |
 | 이벤트 | `frontend/src/components/events/` (photobingo, photoexhibition, timeroom, `EventModeBanner.tsx`) |
-| 시간의 방 | `frontend/src/components/timeroom/` — 크리스마스 테마. `christmas/ChristmasDecor.tsx`(인라인 SVG 산타·루돌프·트리·썰매, 눈 내림, 전구 줄, `ChristmasBackdrop`·`SnowCard`·`RibbonTitle`·`XmasLoading`), `christmas/XmasIcons.tsx`(아이콘은 이모지 대신 SVG로 통일), `christmas/theme.ts`(버튼·알림·모달 공통 스타일 토큰 — 화면별로 따로 정의하지 않는다), 애니메이션은 `globals.css`의 `xmas-*` 클래스(`prefers-reduced-motion` 시 정지) |
-| 관리 | `frontend/src/components/admin/DropHistoryPanel.tsx`, `RequestAdminPanel.tsx`, `TimeRoomAdminPanel.tsx` (시간의 방: 시상 확정·재계산(force), 시도 감사 탭, 봇 검토·1위 확정 탭) |
+| 시간의 방 | `frontend/src/components/timeroom/` — 덕담 `quests/GoodWords.tsx`: 점수 = 보낸 덕담 `points` 합, 카드별 AI 채점 상태(채점 중·N점, DONE 이면 4기준 체크 + 한 줄 평), PENDING/GRADING 이 있으면 5초 폴링(최대 5분). 크리스마스 테마. `christmas/ChristmasDecor.tsx`(인라인 SVG 산타·루돌프·트리·썰매, 눈 내림, 전구 줄, `ChristmasBackdrop`·`SnowCard`·`RibbonTitle`·`XmasLoading`), `christmas/XmasIcons.tsx`(아이콘은 이모지 대신 SVG로 통일), `christmas/theme.ts`(버튼·알림·모달 공통 스타일 토큰 — 화면별로 따로 정의하지 않는다), 애니메이션은 `globals.css`의 `xmas-*` 클래스(`prefers-reduced-motion` 시 정지) |
+| 관리 | `frontend/src/components/admin/DropHistoryPanel.tsx`, `RequestAdminPanel.tsx`, `TimeRoomAdminPanel.tsx` (시간의 방: 시상 확정·재계산(force), 시도 감사 탭, 봇 검토·1위 확정 탭), `TimeRoomWishGradesPanel.tsx` (덕담 AI 채점 현황·재채점·미완료 일괄 재채점·수동 가산, `TimeRoomReviewPanel.tsx` 에 마운트) |
 | 요청 | `frontend/src/components/requests/SnackCard.tsx`, `MyRequestList.tsx`, `SnackCategoryTabs.tsx` |
 
 요청 셸 탭: 간식 / 사무용품 / **내 요청**(`/requests/mine`). 내 요청은 간식·사무용품 이력을 **조회만** 한다(취소 없음). 관리자가 구매·거절·사유를 바꾸면 이 목록이 다시 불러와 상태가 맞춰진다. 요청 알림(`NotificationType.REQUEST`)은 `/requests/mine`으로 간다.

@@ -66,6 +66,7 @@ last_updated: 2026-11-29
 | `CellScoreStatus` | `backend/src/main/java/com/vgc/entity/event/photobingo/CellScoreStatus.java` |
 | `PhotoExhibitionPhase` | `backend/src/main/java/com/vgc/service/event/photoexhibition/PhotoExhibitionPhase.java` |
 | `TimeRoomAwardTier` | `backend/src/main/java/com/vgc/entity/timeroom/TimeRoomAwardTier.java` (FIRST, SECOND, PARTICIPANT) |
+| `WishAiStatus` | `backend/src/main/java/com/vgc/entity/timeroom/WishAiStatus.java` (PENDING, GRADING, DONE, FAILED — `TimeRoomWish.aiStatus`, NULL=레거시) |
 | `RequestStatus` | PENDING, PURCHASED, REJECTED |
 | `RequestRejectReason` | OUT_OF_STOCK, POLICY, DUPLICATE, OTHER |
 | `CatalogSyncStatus` | RUNNING, SUCCESS, FAIL |

@@ -10,6 +10,10 @@ import com.vgc.repository.UserRepository;
 import com.vgc.repository.event.EventRepository;
 import com.vgc.repository.timeroom.TimeRoomEntryRepository;
 import com.vgc.repository.timeroom.TimeRoomWishRepository;
+import com.vgc.entity.timeroom.WishAiStatus;
+import com.vgc.service.timeroom.wishai.WishAiScoring;
+import com.vgc.service.timeroom.wishai.WishCreatedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,26 +24,27 @@ import java.util.Optional;
 @Service
 public class TimeRoomWishService {
     private static final int MAX_TARGETS = 5;
-    private static final int POINTS_PER_WISH = 200;
-    private static final int MAX_POINTS = 1000;
 
     private final TimeRoomWishRepository wishRepository;
     private final TimeRoomEntryRepository entryRepository;
     private final EventRepository eventRepository;
     private final UserRepository userRepository;
     private final TimeRoomScoreService scoreService;
+    private final ApplicationEventPublisher eventPublisher;
 
     public TimeRoomWishService(
             TimeRoomWishRepository wishRepository,
             TimeRoomEntryRepository entryRepository,
             EventRepository eventRepository,
             UserRepository userRepository,
-            TimeRoomScoreService scoreService) {
+            TimeRoomScoreService scoreService,
+            ApplicationEventPublisher eventPublisher) {
         this.wishRepository = wishRepository;
         this.entryRepository = entryRepository;
         this.eventRepository = eventRepository;
         this.userRepository = userRepository;
         this.scoreService = scoreService;
+        this.eventPublisher = eventPublisher;
     }
 
     /**
@@ -107,16 +112,18 @@ public class TimeRoomWishService {
         // 7. 덕담 저장 및 점수 반영 (from_user 락 내에서 보호)
         LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
         TimeRoomWish wish = new TimeRoomWish(eventId, fromUser, toUser, trimmedMessage, now);
+        wish.setAiStatus(WishAiStatus.PENDING);
 
         try {
             wish = wishRepository.save(wish);
 
-            // 점수 계산 및 반영: 보낸 덕담 수 × 200 (최대 1000)
-            long wishCount = wishRepository.countByEventIdAndFromUserId(eventId, fromUserId);
-            int score = (int) Math.min(wishCount * POINTS_PER_WISH, MAX_POINTS);
+            // 점수 재계산: 보낸 덕담 전체의 points 합 (AI 가산은 채점 전이라 기본 150씩, 최대 1000). 덮어쓰기.
+            List<TimeRoomWish> mine = wishRepository.findByEventIdAndFromUserIdOrderByCreatedAtAsc(eventId, fromUserId);
+            int score = WishAiScoring.questScore(mine);
+            scoreService.setScore(eventId, fromUser, "GOOD_WORDS", score, now);
 
-            // TimeRoomScoreService.recordScore로 점수 반영
-            scoreService.recordScore(eventId, fromUser, "GOOD_WORDS", score, now);
+            // 커밋 후 AI 채점 큐 등록 (WishAiGradingService 리스너)
+            eventPublisher.publishEvent(new WishCreatedEvent(wish.getId()));
 
             return wish;
         } catch (DataIntegrityViolationException e) {

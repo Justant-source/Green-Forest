@@ -14,6 +14,14 @@ public class WishResponse {
     private String message;
     private LocalDateTime createdAt;
     private LocalDateTime readAt;
+    /** AI 채점 상태 (PENDING/GRADING/DONE/FAILED). 받은 덕담 응답에서는 null */
+    private String aiStatus;
+    /** 덕담 점수 (150 + 가산). 받은 덕담 응답에서는 null */
+    private Integer points;
+    /** AI 채점 기준 통과 여부. DONE 이거나 관리자 조정이 있을 때만 채움 */
+    private AiCriteria aiCriteria;
+    /** AI 한 줄 평. DONE 이거나 관리자 조정이 있을 때만 채움 */
+    private String aiComment;
 
     public WishResponse() {}
 
@@ -59,4 +67,16 @@ public class WishResponse {
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
     public LocalDateTime getReadAt() { return readAt; }
     public void setReadAt(LocalDateTime readAt) { this.readAt = readAt; }
+
+    public String getAiStatus() { return aiStatus; }
+    public void setAiStatus(String aiStatus) { this.aiStatus = aiStatus; }
+    public Integer getPoints() { return points; }
+    public void setPoints(Integer points) { this.points = points; }
+    public AiCriteria getAiCriteria() { return aiCriteria; }
+    public void setAiCriteria(AiCriteria aiCriteria) { this.aiCriteria = aiCriteria; }
+    public String getAiComment() { return aiComment; }
+    public void setAiComment(String aiComment) { this.aiComment = aiComment; }
+
+    /** 4개 기준 통과 여부 (보낸 사람 본인에게만 노출) */
+    public record AiCriteria(boolean episode, boolean specific, boolean impact, boolean tailoredWish) {}
 }

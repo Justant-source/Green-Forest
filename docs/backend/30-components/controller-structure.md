@@ -5,7 +5,7 @@ last_updated: 2026-11-30
 
 # backend/30-components/controller-structure
 
-> `@RestController` / `@Controller` 개수와 HTTP 매핑 합계는 **코드가 정본**. 2026-11-30 `*Controller.java` 실측 36파일, HTTP 매핑 **229** (TimeRoom 4컨트롤러 25개).
+> `@RestController` / `@Controller` 개수와 HTTP 매핑 합계는 **코드가 정본**. 2026-11-30 `*Controller.java` 실측 36파일, HTTP 매핑 **233** (TimeRoom 4컨트롤러 29개, 2026-11-30 덕담 AI 채점 관리자 4개 추가 반영).
 > 계획서 스냅샷의 199는 코드와 불일치 — **코드가 정본**.
 
 ---
@@ -137,11 +137,11 @@ flowchart TB
 - `GET /{eventId}/ranking?questKey=OVERALL|<KEY>` — 탭별 전 참가자 순위 목록(`rank,userId,nickname,score,me`). 1~3위 `score`는 잠금 해제(아래) 전에는 null, 해제 중이면 공개(`unlockedUntilMs`·`serverNowMs`). 잠긴 퀘스트는 `locked=true`·빈 목록. 점령전/종합은 점수 동기화 후 계산. 이벤트가 ACTIVE 가 아니면 1~3위 점수도 모두 공개.
 - `POST /{eventId}/ranking/top` — body `{questKey, rank(1~3, 기본 1)}`. 해당 순위 1개의 점수만 잠금 해제 (10💧 차감, 그 탭의 그 순위만 1분간 공개, Idempotency-Key 선택). 같은 순위 해제 중 재요청·해당 순위 참가자 없음은 무과금. 이벤트 종료 후 409. 응답 `top[{rank,nickname,score}]`(요청한 순위 1건). `GET /ranking` 은 `unlockedUntilMsByRank`(해제된 순위→만료 epoch ms)를 함께 준다. 이전 `/ranking/first`·`/ranking/second`·`/ranking/me`는 삭제.
 
-`TimeRoomWishController` `/api/time-room/{eventId}/wishes` (인증 필수): 덕담 엔드포인트 7개. 랭킹 없음, 보낸 덕담 1개당 200점(최대 5명·1000점).
+`TimeRoomWishController` `/api/time-room/{eventId}/wishes` (인증 필수): 덕담 엔드포인트 7개. 랭킹 없음, 보낸 덕담 1개당 기본 150점 + AI 채점 가산 0~50점(최대 5명·1000점, `WishAiScoring.questScore`).
 - `GET /targets` — 덕담 대상 목록(`id,nickname,name,alreadySent`). 대상 선택은 실명(`name`)으로 하므로 일반 사용자에게도 실명을 준다(2026-11-30 사용자 결정). 프론트는 `실명 님`(직함 지정자는 `실명 직함님`) 드롭다운으로 표시.
-- `POST /` — 덕담 전송 `{toUserId,message(1~200자)}`. 수신자별 멱등.
-- `GET /mine` — 내가 보낸 덕담(`readAt` 포함).
-- `GET /received` — 내가 받은 덕담(언제든, 종료 후에도).
+- `POST /` — 덕담 전송 `{toUserId,message(1~200자)}`. 수신자별 멱등. 저장 후 `aiStatus=PENDING`·150점으로 응답하고, 커밋 후 AI 채점을 비동기로 요청한다.
+- `GET /mine` — 내가 보낸 덕담(`readAt` 포함). 추가 필드 `aiStatus`(null이면 `PENDING`)·`points`·`aiCriteria`(`episode`·`specific`·`impact`·`tailoredWish` boolean, DONE 또는 관리자 수동 가산이 있을 때만)·`aiComment`(한 줄 평). 게이트·중복 사유는 노출하지 않는다.
+- `GET /received` — 내가 받은 덕담(언제든, 종료 후에도). AI 필드 4개(`aiStatus`·`points`·`aiCriteria`·`aiComment`)는 모두 null (받는 사람에게 점수 비공개).
 - `POST /{wishId}/read` — 읽음 처리(수신자만).
 - `POST /read-all` — 모두 읽음.
 - `GET /unread-count` — 안 읽은 수.
@@ -150,7 +150,11 @@ flowchart TB
 - `GET /` — 5x5 보드(칸 소유자 id·닉네임·잠금 만료) + 내 보유 칸 수·누적 보유 시간(`myHoldMs`)·쿨다운·실시간 내 점수(`myScore`, 종료 전 1위 999·종료 후 `scoreFinal=true` 이면 1000) (클라이언트가 `myHoldMs` 기준으로 보간). 순위는 응답·push에 포함하지 않으며, 다른 퀘스트와 같이 랭킹 목록(`GET /ranking`)으로 조회하며 1~3위 점수만 `/ranking/top`(10💧, 1분간 공개)으로 확인한다.
 - `POST /claim` — 칸 점령 `{cell:0..24}`. 사용자 행 FOR UPDATE → 칸 행 FOR UPDATE 순으로 직렬화(READ_COMMITTED). 잠금 10초·쿨다운 3초·최대 4칸. 400(내 칸/종료)·403(미입장)·409(잠금/쿨다운/최대/DB 잠금 경합). 커밋 후 `/topic/time-room/{eventId}/territory` 로 공개 보드를 push(150ms 합치기). 운영 환경은 `NEXT_PUBLIC_WS_URL` 미설정이라 클라이언트 2초 폴링이 주 채널. 본문의 선택 필드 `trusted`(클릭 `isTrusted`)는 동작에 영향 없이 의심 리포트 메모리 카운터에만 쓰인다.
 
-`TimeRoomAdminController` `/api/admin/time-room/{eventId}` (관리자): 시상 관리 엔드포인트 9개 + 봇 검토 5개.
+`TimeRoomAdminController` `/api/admin/time-room/{eventId}` (관리자): 시상 관리 엔드포인트 9개 + 봇 검토 5개 + 덕담 AI 채점 4개(아래 `/wishes/...`).
+- `GET /wishes/grades` — 덕담 채점 현황. `{enabled, summary:{pending,grading,done,failed,total}, items:[wishId, fromUser·toUser 이름, message, aiStatus, aiAttempts, aiBonus, overrideBonus, effectiveBonus, points, gradedAt, detail(Verdict JSON)]}`. status NULL 은 pending 으로 집계.
+- `POST /wishes/{wishId}/regrade` — 재채점 큐 등록 (204).
+- `POST /wishes/regrade-outstanding` — 미완료(NULL·PENDING·FAILED) 덕담 일괄 재채점 큐 등록 → `{queued: n}`.
+- `PUT /wishes/{wishId}/override` — body `{bonus: number|null}` 관리자 수동 가산(0~50, null = 해제). 저장 후 보낸 사람 점수 재계산. 응답은 해당 item.
 - `GET /results` — 순위 미리보기.
 - `POST /awards/finalize[?force=true]` — 시상 확정 (비관적 락). 이벤트 종료 전 409. 순위 대상 4개 퀘스트(MEMORY_CARDS·STOP_WATCH·NUMBER_GRID·TERRITORY) 1위 확정이 모두 없으면 409, 확정 이후 보정 1위가 바뀐 퀘스트가 있으면 409. 시상은 제외를 반영한 보정 순위로 계산(제외 없으면 원본과 동일). `force=true` 는 삭제 후 재계산하되 지급 처리된 상이 있으면 409.
 - `GET /awards` — 확정된 시상 목록 (지급 체크).

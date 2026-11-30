@@ -58,6 +58,9 @@ backend/frontend는 **호스트에 포트를 열지 않는다.** 외부는 nginx
 | 공개 dev | `https://dev.green-office.uk` |
 | 공개 prod | `https://green-office.uk`, `https://www.green-office.uk` |
 | 로컬 nginx (dev) | `http://localhost:8080` |
+| 공용 LLM 네트워크 | backend 서비스만 external 네트워크 `againspring` 에 합류 (`networks: [default, againspring]`). 다른 서비스는 implicit default 만 사용. |
+
+`againspring` 네트워크와 `againspring-llm` 컨테이너(`:8090`, 시간 속 덕담 AI 채점 게이트웨이)는 **다른 프로젝트 소유 공용 자원**이다. 이 레포에서 만들거나 지우지 않으며, **재시작 금지** (read-only 사용). 네트워크가 없으면 backend 기동이 실패하므로 compose 실행 전 `againspring` 존재를 확인한다.
 
 Cloudflare Tunnel 설정 파일은 호스트 `/etc/cloudflared/` (레포 밖).
 
@@ -83,4 +86,4 @@ docker compose -p green-forest-dev -f docker-compose.dev.yml --env-file .env.dev
 docker compose -p green-forest-prod -f docker-compose.prod.yml --env-file .env.prod up -d
 ```
 
-compose가 넘기는 변수 예: `DB_PASSWORD`, `JWT_SECRET`, `ADMIN_PASSWORD`, `CORS_ORIGINS`, `NOTIFY_API_TOKEN`. dev 백엔드 전용 `TIME_ROOM_OPEN_ALL=true`(시간의 방 퀘스트 오픈 시각 제한 해제, 모든 퀘스트 즉시 오픈 — prod 미설정). 프론트는 `frontend/.env.dev` / prod build args `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_IMAGE_BASE_URL`.
+compose가 넘기는 변수 예: `DB_PASSWORD`, `JWT_SECRET`, `ADMIN_PASSWORD`, `CORS_ORIGINS`, `NOTIFY_API_TOKEN`. dev 백엔드 전용 `TIME_ROOM_OPEN_ALL=true`(시간의 방 퀘스트 오픈 시각 제한 해제, 모든 퀘스트 즉시 오픈 — prod 미설정). 덕담 AI 채점 (dev·prod 백엔드 공통): `WISH_AI_ENABLED`(기본 `true`, `false` 면 채점 큐·스케줄러 no-op, 덕담은 PENDING 150점 유지), `LLM_GATEWAY_URL`(기본 `http://againspring-llm:8090`, 게이트웨이 `/v1/invoke`). 프론트는 `frontend/.env.dev` / prod build args `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_IMAGE_BASE_URL`.

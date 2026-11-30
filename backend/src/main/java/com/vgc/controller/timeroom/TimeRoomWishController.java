@@ -6,9 +6,12 @@ import com.vgc.dto.timeroom.WishTargetResponse;
 import com.vgc.entity.User;
 import com.vgc.entity.timeroom.TimeRoomEntry;
 import com.vgc.entity.timeroom.TimeRoomWish;
+import com.vgc.entity.timeroom.WishAiStatus;
 import com.vgc.repository.UserRepository;
 import com.vgc.repository.timeroom.TimeRoomEntryRepository;
 import com.vgc.service.timeroom.TimeRoomWishService;
+import com.vgc.service.timeroom.wishai.WishAiScoring;
+import com.vgc.service.timeroom.wishai.WishAiVerdict;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -78,16 +81,7 @@ public class TimeRoomWishController {
 
             TimeRoomWish wish = wishService.sendWish(eventId, currentUser.getId(), request.getToUserId(), request.getMessage());
 
-            User toUser = wish.getToUser();
-            WishResponse response = new WishResponse(
-                    wish.getId(),
-                    wish.getFromUser().getId(),
-                    wish.getFromUser().getNickname(),
-                    toUser.getId(),
-                    toUser.getNickname(),
-                    wish.getMessage(),
-                    wish.getCreatedAt()
-            );
+            WishResponse response = toSenderResponse(wish);
 
             return ResponseEntity.status(HttpStatus.CREATED).body(response);
         } catch (IllegalArgumentException e) {
@@ -109,19 +103,54 @@ public class TimeRoomWishController {
         List<TimeRoomWish> wishes = wishService.getMyWishes(eventId, currentUser.getId());
 
         List<WishResponse> responses = wishes.stream()
-                .map(w -> new WishResponse(
-                        w.getId(),
-                        w.getFromUser().getId(),
-                        w.getFromUser().getNickname(),
-                        w.getToUser().getId(),
-                        w.getToUser().getNickname(),
-                        w.getMessage(),
-                        w.getCreatedAt(),
-                        w.getReadAt()
-                ))
+                .map(this::toSenderResponse)
                 .collect(Collectors.toList());
 
         return ResponseEntity.ok(responses);
+    }
+
+    /**
+     * 보낸 사람용 응답 매핑 (/mine, POST 공통).
+     * AI 상태·점수는 항상 채우고, 기준·한 줄 평은 DONE 이거나 관리자 조정이 있을 때만 채운다.
+     * 판정 근거(gate/duplicate 사유)는 보내지 않는다.
+     */
+    private WishResponse toSenderResponse(TimeRoomWish w) {
+        WishResponse r = new WishResponse(
+                w.getId(),
+                w.getFromUser().getId(),
+                w.getFromUser().getNickname(),
+                w.getToUser().getId(),
+                w.getToUser().getNickname(),
+                w.getMessage(),
+                w.getCreatedAt(),
+                w.getReadAt()
+        );
+        WishAiStatus status = w.getAiStatus();
+        r.setAiStatus(status == null ? WishAiStatus.PENDING.name() : status.name());
+        r.setPoints(WishAiScoring.pointsOf(w));
+
+        if (status == WishAiStatus.DONE || w.getAiOverrideBonus() != null) {
+            WishAiVerdict v = parseVerdict(w.getAiDetail());
+            if (v != null) {
+                r.setAiCriteria(new WishResponse.AiCriteria(
+                        v.episode().pass(),
+                        v.specific().pass(),
+                        v.impact().pass(),
+                        v.tailoredWish().pass()));
+                r.setAiComment(v.comment());
+            }
+        }
+        return r;
+    }
+
+    /** 저장된 판정 JSON 파싱. 깨졌으면 null (응답은 기준 없이 나간다). */
+    private WishAiVerdict parseVerdict(String detail) {
+        if (detail == null || detail.isBlank()) return null;
+        try {
+            return WishAiVerdict.fromJson(detail);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /**

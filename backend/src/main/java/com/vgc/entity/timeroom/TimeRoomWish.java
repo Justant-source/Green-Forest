@@ -36,6 +36,35 @@ public class TimeRoomWish {
     @Column(name = "read_at")
     private LocalDateTime readAt;
 
+    /** AI 채점 상태 (NULL = 레거시, PENDING 과 동일 취급) */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "ai_status", length = 20)
+    private WishAiStatus aiStatus;
+
+    /** LLM 판정 기반 가산점 (0~50) */
+    @Column(name = "ai_bonus")
+    private Integer aiBonus;
+
+    /** 관리자 수동 가산점 (0~50), 있으면 ai_bonus 보다 우선 */
+    @Column(name = "ai_override_bonus")
+    private Integer aiOverrideBonus;
+
+    /** LLM 판정 JSON (Verdict 형식) */
+    @Column(name = "ai_detail", columnDefinition = "TEXT")
+    private String aiDetail;
+
+    /** 채점 시도 횟수 */
+    @Column(name = "ai_attempts")
+    private Integer aiAttempts;
+
+    /** 채점 선점 시각 */
+    @Column(name = "ai_claimed_at")
+    private LocalDateTime aiClaimedAt;
+
+    /** 채점 완료 시각 */
+    @Column(name = "ai_graded_at")
+    private LocalDateTime aiGradedAt;
+
     public TimeRoomWish() {}
 
     public TimeRoomWish(Long eventId, User fromUser, User toUser, String message, LocalDateTime createdAt) {
@@ -61,4 +90,19 @@ public class TimeRoomWish {
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
     public LocalDateTime getReadAt() { return readAt; }
     public void setReadAt(LocalDateTime readAt) { this.readAt = readAt; }
+
+    public WishAiStatus getAiStatus() { return aiStatus; }
+    public void setAiStatus(WishAiStatus aiStatus) { this.aiStatus = aiStatus; }
+    public Integer getAiBonus() { return aiBonus; }
+    public void setAiBonus(Integer aiBonus) { this.aiBonus = aiBonus; }
+    public Integer getAiOverrideBonus() { return aiOverrideBonus; }
+    public void setAiOverrideBonus(Integer aiOverrideBonus) { this.aiOverrideBonus = aiOverrideBonus; }
+    public String getAiDetail() { return aiDetail; }
+    public void setAiDetail(String aiDetail) { this.aiDetail = aiDetail; }
+    public Integer getAiAttempts() { return aiAttempts; }
+    public void setAiAttempts(Integer aiAttempts) { this.aiAttempts = aiAttempts; }
+    public LocalDateTime getAiClaimedAt() { return aiClaimedAt; }
+    public void setAiClaimedAt(LocalDateTime aiClaimedAt) { this.aiClaimedAt = aiClaimedAt; }
+    public LocalDateTime getAiGradedAt() { return aiGradedAt; }
+    public void setAiGradedAt(LocalDateTime aiGradedAt) { this.aiGradedAt = aiGradedAt; }
 }

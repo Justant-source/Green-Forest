@@ -6,7 +6,7 @@ import { xmasBtn, xmasBtnSize, xmasNotice, xmasListItem, xmasBadge } from "../ch
 import { useParams } from "next/navigation";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
 import { getToken } from "@/lib/auth";
-import { QuestHeader, QuestStatBar, QuestActions } from "./common";
+import { QuestHeader, QuestStatBar, QuestGuide, QuestActions } from "./common";
 
 interface WishTarget {
   id: number;
@@ -24,6 +24,10 @@ interface WishResponse {
   message: string;
   createdAt: string;
   readAt: string | null;
+  aiStatus?: "PENDING" | "GRADING" | "DONE" | "FAILED" | null;
+  points?: number | null;
+  aiCriteria?: { episode: boolean; specific: boolean; impact: boolean; tailoredWish: boolean } | null;
+  aiComment?: string | null;
 }
 
 interface UnreadCountResponse {
@@ -70,6 +74,55 @@ function countNonWhitespace(str: string): number {
   return str.replace(/\s/g, "").length;
 }
 
+// 덕담 기본 점수 (AI 가산 전)와 채점 폴링 주기/유효 시간
+const BASE_WISH_POINTS = 150;
+const POLL_INTERVAL_MS = 5000;
+const POLL_WINDOW_MS = 5 * 60 * 1000;
+
+// AI 채점 기준 (가산점)
+const AI_CRITERIA: { key: "episode" | "specific" | "impact" | "tailoredWish"; label: string; points: number }[] = [
+  { key: "episode", label: "구체적인 일화", points: 20 },
+  { key: "specific", label: "그 사람만의 이야기", points: 15 },
+  { key: "impact", label: "나에게 준 영향", points: 10 },
+  { key: "tailoredWish", label: "맞춤 응원", points: 5 },
+];
+
+// 채점 대기 중(또는 상태 미정)인 덕담인지
+function isWishGradingPending(w: WishResponse): boolean {
+  return w.aiStatus == null || w.aiStatus === "PENDING" || w.aiStatus === "GRADING";
+}
+
+function WishScoreStatus({ wish }: { wish: WishResponse }) {
+  // FAILED 는 백엔드가 재시도하므로 채점 중으로 표시
+  if (wish.aiStatus !== "DONE" && wish.aiCriteria == null) {
+    return <div className="text-xs font-semibold text-gray-500 mb-2">{`채점 중 · ${BASE_WISH_POINTS}점`}</div>;
+  }
+  const criteria = wish.aiCriteria;
+  return (
+    <div className="mb-2 p-2 rounded-lg bg-white/70 ring-1 ring-green-100 space-y-1.5">
+      <div className="flex items-baseline justify-between">
+        <span className="text-xs font-semibold text-green-700">AI 채점</span>
+        <span className="text-base font-extrabold text-red-600">{`${wish.points ?? BASE_WISH_POINTS}점`}</span>
+      </div>
+      {criteria && (
+        <ul className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-xs">
+          {AI_CRITERIA.map(({ key, label, points }) => {
+            const passed = criteria[key] === true;
+            return (
+              <li key={key} className={passed ? "font-semibold text-green-800" : "text-gray-400"}>
+                {`${passed ? "✓" : "·"} ${label} (+${points})`}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {wish.aiComment && (
+        <p className="text-xs text-gray-600 whitespace-pre-wrap break-words">{wish.aiComment}</p>
+      )}
+    </div>
+  );
+}
+
 export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
   const params = useParams();
   const eventId = params.id as string;
@@ -94,9 +147,13 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
   const [markingRead, setMarkingRead] = useState(false);
   const refreshIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  // AI 채점 폴링: 마지막 전송(또는 진입 시 대기 덕담 발견)부터 5분간, 대기 덕담이 있을 때만
+  const pollDeadlineRef = useRef(0);
+  const [pollRound, setPollRound] = useState(0);
+
   const maxWishes = 5;
   const sentCount = sentWishes.length;
-  const currentScore = Math.min(sentCount * 200, 1000);
+  const currentScore = Math.min(1000, sentWishes.reduce((sum, w) => sum + (w.points ?? BASE_WISH_POINTS), 0));
 
   // 초기 데이터 로드
   useEffect(() => {
@@ -130,6 +187,9 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
         const unread = await handle<UnreadCountResponse>(unreadRes);
 
         setTargets(targets);
+        if (sent.some(isWishGradingPending)) {
+          pollDeadlineRef.current = Date.now() + POLL_WINDOW_MS;
+        }
         setSentWishes(sent);
         setReceivedWishes(received);
         setUnreadCount(unread.count);
@@ -190,6 +250,31 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
     };
   }, [activeTab, eventId]);
 
+  // AI 채점 대기 덕담 폴링 (5초 주기, 5분 유효, 대기 덕담이 없어지면 중단, 언마운트 시 정리)
+  const hasPendingWish = sentWishes.some(isWishGradingPending);
+  useEffect(() => {
+    if (!hasPendingWish || Date.now() >= pollDeadlineRef.current) return;
+
+    const timer = setInterval(async () => {
+      if (Date.now() >= pollDeadlineRef.current) {
+        clearInterval(timer);
+        return;
+      }
+      try {
+        const res = await fetch(`${BASE_URL}/time-room/${eventId}/wishes/mine`, {
+          cache: "no-store",
+          headers: authHeaders(),
+        });
+        const sent = await handle<WishResponse[]>(res);
+        setSentWishes(sent);
+      } catch {
+        // 폴링 오류는 무시하고 다음 주기에 재시도
+      }
+    }, POLL_INTERVAL_MS);
+
+    return () => clearInterval(timer);
+  }, [hasPendingWish, eventId, pollRound]);
+
   const handleSendWish = async () => {
     if (!selectedTargetId) {
       setError("대상을 선택하세요.");
@@ -241,7 +326,9 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
       const sent = await handle<WishResponse[]>(sentRes);
 
       setTargets(targets);
+      pollDeadlineRef.current = Date.now() + POLL_WINDOW_MS;
       setSentWishes(sent);
+      setPollRound((r) => r + 1);
 
       // UI 초기화
       setMessage("");
@@ -443,7 +530,8 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
                       <span className="font-bold text-green-800">To. {w.toUserNickname}</span>
                       {w.readAt && <span className="text-xs font-semibold text-green-700">✓ 읽음</span>}
                     </div>
-                    <div className="text-gray-700 mb-1 whitespace-pre-wrap break-words">{w.message}</div>
+                    <div className="text-gray-700 mb-2 whitespace-pre-wrap break-words">{w.message}</div>
+                    <WishScoreStatus wish={w} />
                     <div className="text-xs text-gray-500">
                       {new Date(w.createdAt).toLocaleString("ko-KR", {
                         month: "2-digit",
@@ -528,6 +616,17 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
           )}
         </div>
       )}
+
+      <QuestGuide
+        lines={[
+          "덕담 1개당 150~200점이에요. AI가 아래 기준으로 가산점(최대 +50)을 매겨요.",
+          "구체적인 일화 (+20점): 실제 있었던 장면이나 사건이 들어가요.",
+          "그 사람만의 이야기 (+15점): 이름만 바꿔도 통하는 말이 아니라 그 사람에게만 해당하는 내용이에요.",
+          "나에게 준 영향 (+10점): 그 행동이 나에게 준 영향이나 감정을 적어요.",
+          "맞춤 응원 (+5점): 그 사람 상황에 맞춘 바람이나 응원이 담겨 있어요.",
+          "이름만 바꿔 누구에게나 보낼 수 있는 인사말은 기본 150점이에요.",
+        ]}
+      />
 
       {/* 마지막 덕담 상자와 버튼이 붙지 않도록 간격 */}
       <div className="mt-6 w-full">

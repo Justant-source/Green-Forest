@@ -86,7 +86,7 @@ erDiagram
 | TimeRoomAttempt | `time_room_attempts` |
 | TimeRoomBest | `time_room_bests` (최고점. `achieved_at` = 그 점수를 마지막으로 낸 시각: 같은 점수 재달성 시 갱신. 퀘스트 순위 동점은 `achieved_at` 최근인 사람이 위) |
 | TimeRoomRankView | `time_room_rank_views` |
-| TimeRoomWish | `time_room_wishes` |
+| TimeRoomWish | `time_room_wishes` (AI 채점 컬럼 7개: `ai_status` ENUM(PENDING·GRADING·DONE·FAILED) NULL(NULL=레거시, PENDING과 동일), `ai_bonus`·`ai_override_bonus`·`ai_attempts` INT NULL, `ai_detail` TEXT NULL(Verdict JSON), `ai_claimed_at`·`ai_graded_at` DATETIME(6) NULL. 가산 0~50, 점수 = 150 + 가산. 관리자 수동 가산(`ai_override_bonus`)이 있으면 우선) |
 | TimeRoomAward | `time_room_awards` |
 | TimeRoomCell | `time_room_cells` (점령전 5x5 보드, UNIQUE(event_id, idx)) |
 | TimeRoomCellHold | `time_room_cell_holds` (점령전 소유 구간 원장, insert-only; 점수는 SUM) |
@@ -122,7 +122,7 @@ erDiagram
 
 ---
 
-## §4. 수작업 SQL 15개 — Flyway 미관리
+## §4. 수작업 SQL 16개 — Flyway 미관리
 
 경로: `backend/db-migrations/` (git 추적됨).
 
@@ -146,6 +146,7 @@ erDiagram
 | `backend/db-migrations/prod_2026_10_28_gacha_guaranteed.sql` |
 | `backend/db-migrations/prod_2026_11_29_time_room.sql` |
 | `backend/db-migrations/prod_2026_11_30_wish_message_200.sql` |
+| `backend/db-migrations/prod_2026_11_30_wish_ai_grading.sql` |
 | `backend/db-migrations/prod_2026_11_30_time_room_review.sql` |
 
 prod 반영은 운영자가 이 SQL(또는 `SHOW CREATE TABLE` 복사본)을 **직접** 실행한다.
@@ -154,6 +155,7 @@ prod 반영은 운영자가 이 SQL(또는 `SHOW CREATE TABLE` 복사본)을 **�
 - `prod_2026_11_29_time_room.sql`: 신규 테이블 8개 (`time_room_entries`, `time_room_attempts`, `time_room_bests`, `time_room_rank_views`, `time_room_wishes`, `time_room_awards`, `time_room_cells`, `time_room_cell_holds`) + ENUM 2개 ALTER (`drop_transactions.reason_type` TIME_ROOM_SPEND 추가, `events.type` TIME_ROOM 추가). 재실행 가능(`CREATE TABLE IF NOT EXISTS`, `result_*`·`read_at` 은 information_schema 가드 후 ADD). 실행 전 파일 상단 PREFLIGHT 로 prod ENUM 값 목록 확인, 실행 후 POSTCHECK. 2026-11-30 dev 스키마 기반 리허설 2회 + `ddl-auto=validate` 기동 확인.
 - **2026-11-30 갱신 (봇 검토·1위 확정):** `prod_2026_11_30_time_room_review.sql` — 신규 테이블 2개 `time_room_exclusions`, `time_room_quest_confirmations` (`CREATE TABLE IF NOT EXISTS`, 재실행 안전, 기존 테이블 변경 없음). prod 는 `ddl-auto=validate` 이므로 **백엔드 배포 전에** 실행.
 - **2026-11-30 갱신 (덕담 200자):** `prod_2026_11_30_wish_message_200.sql` — `time_room_wishes.message` VARCHAR(100) → VARCHAR(200) (넓히기만, 재실행 안전). `ddl-auto=update` 는 칼럼 길이를 늘리지 않으므로 dev 도 이 SQL 로 반영.
+- **2026-11-30 갱신 (덕담 AI 채점):** `prod_2026_11_30_wish_ai_grading.sql` — `time_room_wishes` 에 `ai_status`·`ai_bonus`·`ai_override_bonus`·`ai_detail`·`ai_attempts`·`ai_claimed_at`·`ai_graded_at` 7개 컬럼 추가 (전부 NULL 허용, information_schema 가드로 재실행 안전). prod 는 `ddl-auto=validate` 이므로 **백엔드 배포 전에** 실행. dev 는 `ddl-auto=update` 가 반영.
 - **2026-11-29 갱신 (덕담 읽음 확인):** `time_room_wishes.read_at DATETIME(6) NULL` 컬럼 추가 (받은 덕담 읽음 상태 추적).
 
 ---
