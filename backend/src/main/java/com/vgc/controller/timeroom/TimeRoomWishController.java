@@ -48,14 +48,22 @@ public class TimeRoomWishController {
         User currentUser = userRepository.findByEmail(principal.getName())
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
 
-        // 이벤트에 입장한 모든 사용자 조회 (fetch join으로 N+1 방지)
-        List<TimeRoomEntry> entries = entryRepository.findAllByEventId(eventId);
+        // 대상 = 가입자 전원(ADMIN 제외) + 입장한 ADMIN. 입장 여부와 무관하게 모든 가입자가 보여야 한다
+        // (2026-11-30 버그: 시간의 방에 안 들어온 가입자가 목록에서 빠짐).
+        java.util.Map<Long, User> candidates = new java.util.LinkedHashMap<>();
+        for (User u : userRepository.findAll()) {
+            if (!"ADMIN".equals(u.getRole())) {
+                candidates.put(u.getId(), u);
+            }
+        }
+        for (TimeRoomEntry e : entryRepository.findAllByEventId(eventId)) {
+            candidates.putIfAbsent(e.getUser().getId(), e.getUser());
+        }
 
         // 자기 자신을 제외한 나머지 사용자 목록
-        List<WishTargetResponse> targets = entries.stream()
-                .filter(e -> !e.getUser().getId().equals(currentUser.getId()))
-                .map(e -> {
-                    User user = e.getUser();
+        List<WishTargetResponse> targets = candidates.values().stream()
+                .filter(user -> !user.getId().equals(currentUser.getId()))
+                .map(user -> {
                     boolean alreadySent = wishService.hasAlreadySent(eventId, currentUser.getId(), user.getId());
                     // 덕담 대상은 실명으로 고른다 (사용자 요청, 2026-11-30)
                     return new WishTargetResponse(user.getId(), user.getNickname(), user.getName(), alreadySent);

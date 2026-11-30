@@ -89,8 +89,12 @@ public class TimeRoomWishService {
 
         TimeRoomEntry fromEntry = entryRepository.findByEventIdAndUserId(eventId, fromUserId)
                 .orElseThrow(() -> new IllegalArgumentException("From user has not entered event"));
-        TimeRoomEntry toEntry = entryRepository.findByEventIdAndUserId(eventId, toUserId)
-                .orElseThrow(() -> new IllegalArgumentException("To user has not entered event"));
+        // 받는 사람은 가입자 전원(ADMIN 제외). 시간의 방에 아직 안 들어온 사람도 받을 수 있다 (2026-11-30 사용자 요청).
+        // ADMIN 은 입장한 경우에만 받는다 (기존 동작 유지).
+        if ("ADMIN".equals(toUser.getRole())
+                && entryRepository.findByEventIdAndUserId(eventId, toUserId).isEmpty()) {
+            throw new IllegalArgumentException("To user has not entered event");
+        }
 
         // 4. 메시지 검증 (공백 제외 1-100자, 공백 trim 후). 2026-11-30 200→100자 (칼럼은 VARCHAR(200) 그대로)
         String trimmedMessage = message == null ? "" : message.trim();
