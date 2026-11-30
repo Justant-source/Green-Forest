@@ -97,6 +97,33 @@ class WishAiResponseParserTest {
 
         assertEquals(parsed, back);
         assertTrue(stored.contains("\"model\":\"claude-sonnet-5-5\""));
-        assertTrue(stored.contains("\"promptVersion\":\"v1\""));
+        assertTrue(stored.contains("\"promptVersion\":\"v2\""));
+    }
+
+    @Test
+    void levelFormat_readsLevels_andClamps() {
+        String text = "{\"gate\":{\"violation\":false},\"episode\":{\"level\":2,\"evidence\":\"e\"},"
+                + "\"specific\":{\"level\":\"1\",\"evidence\":\"s\"},\"impact\":{\"level\":7,\"evidence\":\"i\"},"
+                + "\"tailoredWish\":{\"level\":0,\"evidence\":\"\"}}";
+        WishAiVerdict v = WishAiResponseParser.parse(text);
+        assertEquals(2, v.episode().level());
+        assertEquals(1, v.specific().level());
+        assertEquals(3, v.impact().level());
+        assertEquals(0, v.tailoredWish().level());
+        assertEquals(14 + 5 + 10, WishAiScoring.bonusOf(v));
+    }
+
+    @Test
+    void legacyPassFormat_mapsToMaxLevel() {
+        WishAiVerdict v = WishAiResponseParser.parse("{\"episode\":{\"pass\":true,\"evidence\":\"e\"},\"impact\":{\"pass\":false}}");
+        assertEquals(3, v.episode().level());
+        assertEquals(0, v.impact().level());
+    }
+
+    @Test
+    void toJson_roundTripsLevel() {
+        WishAiVerdict v = WishAiResponseParser.parse("{\"episode\":{\"level\":2,\"evidence\":\"e\"}}");
+        WishAiVerdict back = WishAiVerdict.fromJson(v.toJson("m", "v2"));
+        assertEquals(2, back.episode().level());
     }
 }

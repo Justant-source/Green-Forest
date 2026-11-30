@@ -99,6 +99,8 @@ public class TimeRoomReviewService {
      */
     @Transactional(readOnly = true)
     public List<RankRow> publicRanking(Long eventId, String questKey) {
+        // 덕담은 시상·검토(제외) 대상이 아니므로 확정 여부와 무관하게 저장된 점수 그대로 공개 순위를 매긴다
+        if (GOOD_WORDS.equals(questKey)) return bestRows(eventId, questKey);
         if (OVERALL.equals(questKey)) {
             return allConfirmed(eventId) ? adjustedOverallRanking(eventId) : originalOverallRanking(eventId);
         }
@@ -468,6 +470,10 @@ public class TimeRoomReviewService {
 
     private List<RankRow> originalQuestRanking(Long eventId, String questKey) {
         if (GOOD_WORDS.equals(questKey)) return List.of();
+        return bestRows(eventId, questKey);
+    }
+
+    private List<RankRow> bestRows(Long eventId, String questKey) {
         return bestRepository.findQuestRanking(eventId, questKey).stream()
                 .map(b -> new RankRow(b.getUser().getId(), b.getBestScore(), b.getAchievedAt()))
                 .toList();

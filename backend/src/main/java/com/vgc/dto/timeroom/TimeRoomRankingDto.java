@@ -29,6 +29,8 @@ public class TimeRoomRankingDto {
         public String nickname;
         public Integer score;  // null for ranks 1-3 unless unlocked
         public boolean me;
+        public Integer sentCount;      // GOOD_WORDS 탭만: 덕담을 보낸 상대 수
+        public Integer receivedCount;  // GOOD_WORDS 탭만: 덕담을 보내 준 사람 수
 
         public RankEntry(int rank, Long userId, String nickname, Integer score, boolean me) {
             this.rank = rank;

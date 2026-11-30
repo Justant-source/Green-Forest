@@ -73,12 +73,28 @@ public class TimeRoomTerritoryService {
         this.broadcaster = broadcaster;
     }
 
+    /** 접속자 판정 창(ms). 프론트는 2초마다 보드를 조회하므로 10초 동안 조회가 없으면 나간 것으로 본다. */
+    static final long PRESENCE_WINDOW_MS = 10_000;
+    /** eventId -> (userId -> 마지막 보드 조회/점령 epoch ms). 메모리 전용(백엔드 재시작 시 비워지고 10초 안에 다시 찬다). */
+    private final Map<Long, java.util.concurrent.ConcurrentHashMap<Long, Long>> presence =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 접속 기록 후 최근 PRESENCE_WINDOW_MS 안에 보드를 본 사용자 수. 오래된 기록은 지운다. */
+    int touchAndCountOnline(Long eventId, Long userId, long nowMs) {
+        var m = presence.computeIfAbsent(eventId, k -> new java.util.concurrent.ConcurrentHashMap<>());
+        m.put(userId, nowMs);
+        m.values().removeIf(t -> nowMs - t > PRESENCE_WINDOW_MS);
+        return m.size();
+    }
+
     /** 보드 + 내 정보. 입장한 사용자만. */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public TimeRoomTerritoryBoardDto getBoard(Long eventId, User user) {
         Event event = loadTimeRoomEvent(eventId);
         requireEntered(eventId, user.getId());
-        return buildBoard(event, user.getId(), now());
+        TimeRoomTerritoryBoardDto board = buildBoard(event, user.getId(), now());
+        board.onlineCount = touchAndCountOnline(eventId, user.getId(), System.currentTimeMillis());
+        return board;
     }
 
     /** 칸 점령. 에러: 400 잘못된 칸/내 칸/종료, 403 미입장/잠김, 409 잠금/쿨다운/최대 보유. */
@@ -136,6 +152,7 @@ public class TimeRoomTerritoryService {
         cellRepository.save(cell);
 
         TimeRoomTerritoryBoardDto board = buildBoard(event, uid, now);
+        board.onlineCount = touchAndCountOnline(eventId, uid, System.currentTimeMillis());
         afterCommit(() -> broadcaster.requestPublish(eventId));
         return board;
     }
@@ -326,6 +343,7 @@ public class TimeRoomTerritoryService {
         public final Long myCooldownUntilMs;
         public final Integer myScore;      // 실시간 내 점수(점령 이력이 없으면 null)
         public final boolean scoreFinal;   // true: 이벤트 종료로 순위 확정(1위 1000점)
+        public Integer onlineCount;        // 최근 10초 안에 점령전 보드를 본 사용자 수(나 포함)
 
         public TimeRoomTerritoryBoardDto(long serverNowMs, long endAtMs, long lockSeconds, long cooldownSeconds,
                                          int maxCells, List<CellInfo> cells, int myCellCount,

@@ -347,6 +347,14 @@ public class TimeRoomService {
         if (!EventStatus.ACTIVE.equals(event.getStatus())) {
             unlocks.clear();
         }
+        if ("GOOD_WORDS".equals(questKey)) {
+            Map<Long, int[]> counts = rankingService.wishCounts(eventId);
+            for (TimeRoomRankingDto.RankEntry e : entries) {
+                int[] c = counts.getOrDefault(e.userId, new int[2]);
+                e.sentCount = c[0];
+                e.receivedCount = c[1];
+            }
+        }
 
         return new TimeRoomRankingDto(questKey, false, ranking.size(), entries).withUnlocks(unlocks);
     }

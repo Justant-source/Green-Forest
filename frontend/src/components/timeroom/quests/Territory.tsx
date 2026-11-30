@@ -136,7 +136,7 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
         });
         if (res.status === 403) {
           const body = await res.json().catch(() => ({}));
-          const msg = body?.message || "15:00까지 점령이 불가능합니다.";
+          const msg = body?.message || "17:00까지 점령이 불가능합니다.";
           setError(msg);
           return;
         }
@@ -291,6 +291,12 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
       <div className="w-full max-w-sm mb-2 flex items-center justify-end gap-2">
         <div className={`w-2 h-2 rounded-full ${live ? "bg-green-500" : "bg-orange-500"}`} title={live ? "실시간 갱신 중" : "연결 확인 중..."} />
         <span className="text-xs font-semibold text-gray-500">{live ? "실시간" : "연결 확인 중"}</span>
+        {/* 지금 접속 중인 인원 (보드 폴링 2초마다 갱신) */}
+        {state.onlineCount != null && (
+          <span className="text-xs font-bold text-green-700 tabular-nums" data-testid="territory-online" title="지금 접속 중">
+            {state.onlineCount}명
+          </span>
+        )}
       </div>
 
       {error && (

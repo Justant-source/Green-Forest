@@ -41,6 +41,8 @@ class WishAiGradingServiceTest {
     private final User fromUser = mock(User.class);
     private final User toUser = mock(User.class);
     private final User user = mock(User.class);
+    private final User recipient = mock(User.class);
+    private static final long TO_USER_ID = 8L;
 
     private WishAiGradingService service(boolean enabled) {
         return new WishAiGradingService(wishRepository, userRepository, scoreService, gateway,
@@ -49,6 +51,7 @@ class WishAiGradingServiceTest {
 
     private TimeRoomWish givenWish() {
         when(fromUser.getId()).thenReturn(FROM_USER_ID);
+        when(toUser.getId()).thenReturn(TO_USER_ID);
         TimeRoomWish wish = new TimeRoomWish(EVENT_ID, fromUser, toUser, "덕담 본문", LocalDateTime.of(2026, 11, 30, 10, 0));
         wish.setId(WISH_ID);
         when(wishRepository.findById(WISH_ID)).thenReturn(Optional.of(wish));
@@ -56,6 +59,8 @@ class WishAiGradingServiceTest {
                 .thenReturn(List.of(wish));
         when(userRepository.lockRowById(FROM_USER_ID)).thenReturn(Optional.of(FROM_USER_ID));
         when(userRepository.findById(FROM_USER_ID)).thenReturn(Optional.of(user));
+        when(userRepository.findById(TO_USER_ID)).thenReturn(Optional.of(recipient));
+        when(wishRepository.findByEventIdAndToUserId(EVENT_ID, TO_USER_ID)).thenReturn(List.of(wish));
         return wish;
     }
 
@@ -74,7 +79,13 @@ class WishAiGradingServiceTest {
         assertTrue(wish.getAiDetail().contains("\"promptVersion\""));
         assertNotNull(wish.getAiGradedAt());
         // 150 + 40 = 190
-        verify(scoreService).setScore(eq(EVENT_ID), eq(user), eq("GOOD_WORDS"), eq(190), any());
+        verify(scoreService).setScoreUncapped(eq(EVENT_ID), eq(user), eq("GOOD_WORDS"), eq(190), any());
+        // 받는 사람: 받은 덕담 190 / 20 = 9.5 → 10
+        verify(scoreService).setScoreUncapped(eq(EVENT_ID), eq(recipient), eq("GOOD_WORDS"), eq(10), any());
+        // 데드락 방지: 두 사용자 행을 id 오름차순으로 잠금 (from=7 → to=8)
+        org.mockito.InOrder order = inOrder(userRepository);
+        order.verify(userRepository).lockRowById(FROM_USER_ID);
+        order.verify(userRepository).lockRowById(TO_USER_ID);
         verify(wishRepository).save(wish);
     }
 
@@ -91,7 +102,7 @@ class WishAiGradingServiceTest {
         assertEquals(WishAiStatus.FAILED, wish.getAiStatus());
         assertNull(wish.getAiBonus());
         // FAILED 는 가산 0 → 150
-        verify(scoreService).setScore(eq(EVENT_ID), eq(user), eq("GOOD_WORDS"), eq(150), any());
+        verify(scoreService).setScoreUncapped(eq(EVENT_ID), eq(user), eq("GOOD_WORDS"), eq(150), any());
     }
 
     @Test
@@ -105,7 +116,7 @@ class WishAiGradingServiceTest {
 
         assertEquals(WishAiStatus.FAILED, wish.getAiStatus());
         assertNull(wish.getAiBonus());
-        verify(scoreService).setScore(eq(EVENT_ID), eq(user), eq("GOOD_WORDS"), eq(150), any());
+        verify(scoreService).setScoreUncapped(eq(EVENT_ID), eq(user), eq("GOOD_WORDS"), eq(150), any());
     }
 
     @Test
@@ -148,7 +159,7 @@ class WishAiGradingServiceTest {
 
         assertEquals(50, wish.getAiOverrideBonus());
         // override 50 → 150 + 50 = 200
-        verify(scoreService).setScore(eq(EVENT_ID), eq(user), eq("GOOD_WORDS"), eq(200), any());
+        verify(scoreService).setScoreUncapped(eq(EVENT_ID), eq(user), eq("GOOD_WORDS"), eq(200), any());
     }
 
     @Test

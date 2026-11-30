@@ -341,13 +341,13 @@ public class TimeRoomAdminController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         }
         return wishAiAdminService.findItem(eventId, wishId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "덕담을 찾을 수 없습니다."));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "감사를 찾을 수 없습니다."));
     }
 
     /** 다른 이벤트의 덕담을 이 경로로 건드리지 못하게 막는다. */
     private void requireWishInEvent(Long eventId, Long wishId) {
         if (wishAiAdminService.findItem(eventId, wishId).isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "덕담을 찾을 수 없습니다.");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "감사를 찾을 수 없습니다.");
         }
     }
 

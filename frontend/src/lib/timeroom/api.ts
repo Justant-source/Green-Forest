@@ -54,6 +54,10 @@ export interface TimeRoomRankingEntry {
   nickname: string;
   score: number | null;
   me: boolean;
+  /** 덕담(GOOD_WORDS) 탭만: 덕담을 보낸 상대 수 */
+  sentCount?: number | null;
+  /** 덕담(GOOD_WORDS) 탭만: 덕담을 보내 준 사람 수 */
+  receivedCount?: number | null;
 }
 
 export interface TimeRoomRankingList {
@@ -317,6 +321,8 @@ export interface TerritoryState {
   /** 실시간 내 점수(점령 이력 없으면 null). 이벤트 종료 전 1위는 999, 종료 후 1000 */
   myScore?: number | null;
   scoreFinal?: boolean;
+  /** 지금 점령전 화면을 보고 있는 사용자 수(최근 10초, 나 포함). 2초 폴링마다 갱신 */
+  onlineCount?: number | null;
   rankingAsOfMs: number;
   ranking: TerritoryRankingEntry[];
 }

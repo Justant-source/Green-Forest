@@ -66,6 +66,8 @@ last_updated: 2026-11-30
 
 `Dockerfile.dev` + 소스 bind-mount + `bootRun` / `next dev`.
 
+백엔드 `Dockerfile.dev` CMD 순서: `compileJava` 완료 → `bootRun` 기동, `compileJava --continuous` 는 30초 뒤 백그라운드 시작. 첫 컴파일과 `bootRun` 이 겹치면 클래스 디렉터리 재작성 중 기동해 `NoClassDefFoundError` 재시작 루프가 난다 (2026-11-30 수정).
+
 | 변경 | 반영 |
 |---|---|
 | `backend/src/**` | Gradle continuous + devtools (약 2–5초) |

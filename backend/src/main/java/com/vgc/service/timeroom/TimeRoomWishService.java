@@ -24,6 +24,8 @@ import java.util.Optional;
 @Service
 public class TimeRoomWishService {
     private static final int MAX_TARGETS = 5;
+    /** 덕담 최대 글자 수 (trim 후). 프론트 GoodWords.tsx MAX_MESSAGE_LENGTH 와 같아야 함. */
+    public static final int MAX_MESSAGE_LENGTH = 100;
 
     private final TimeRoomWishRepository wishRepository;
     private final TimeRoomEntryRepository entryRepository;
@@ -55,8 +57,9 @@ public class TimeRoomWishService {
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public TimeRoomWish sendWish(Long eventId, Long fromUserId, Long toUserId, String message) {
         // 0. 사용자 행 잠금을 첫 문장으로(직렬화). 이후 읽기는 락 획득 뒤 커밋된 데이터를 본다.
-        userRepository.lockRowById(fromUserId)
-                .orElseThrow(() -> new IllegalArgumentException("From user not found"));
+        //    INSERT 의 FK 검사가 받는 사람 행에 S 락을 걸기 때문에, A→B 와 B→A 가 동시에 오면
+        //    서로의 X 락을 기다리며 데드락이 난다. 보내는 사람/받는 사람 행을 id 오름차순으로 함께 잠가 막는다.
+        lockUsersInIdOrder(fromUserId, toUserId);
 
         // 1. 이벤트 검증
         Event event = eventRepository.findById(eventId)
@@ -89,10 +92,10 @@ public class TimeRoomWishService {
         TimeRoomEntry toEntry = entryRepository.findByEventIdAndUserId(eventId, toUserId)
                 .orElseThrow(() -> new IllegalArgumentException("To user has not entered event"));
 
-        // 4. 메시지 검증 (공백 제외 1-200자, 공백 trim 후)
+        // 4. 메시지 검증 (공백 제외 1-100자, 공백 trim 후). 2026-11-30 200→100자 (칼럼은 VARCHAR(200) 그대로)
         String trimmedMessage = message == null ? "" : message.trim();
-        if (trimmedMessage.length() < 1 || trimmedMessage.length() > 200) {
-            throw new IllegalArgumentException("Message must be 1-200 characters after trimming");
+        if (trimmedMessage.length() < 1 || trimmedMessage.length() > MAX_MESSAGE_LENGTH) {
+            throw new IllegalArgumentException("Message must be 1-" + MAX_MESSAGE_LENGTH + " characters after trimming");
         }
 
         // 5. 이미 보낸 덕담 확인 (중복 체크)
@@ -117,10 +120,10 @@ public class TimeRoomWishService {
         try {
             wish = wishRepository.save(wish);
 
-            // 점수 재계산: 보낸 덕담 전체의 points 합 (AI 가산은 채점 전이라 기본 150씩, 최대 1000). 덮어쓰기.
-            List<TimeRoomWish> mine = wishRepository.findByEventIdAndFromUserIdOrderByCreatedAtAsc(eventId, fromUserId);
-            int score = WishAiScoring.questScore(mine);
-            scoreService.setScore(eventId, fromUser, "GOOD_WORDS", score, now);
+            // 점수 재계산(덮어쓰기, 상한 없음): 보낸 덕담 points 합 + 받은 덕담 가산(points/20).
+            // 새 덕담은 받는 사람 점수도 바꾸므로 두 사람 모두. 두 행은 0단계에서 id 순으로 잠갔다.
+            recomputeGoodWordsScore(eventId, fromUser, now);
+            recomputeGoodWordsScore(eventId, toUser, now);
 
             // 커밋 후 AI 채점 큐 등록 (WishAiGradingService 리스너)
             eventPublisher.publishEvent(new WishCreatedEvent(wish.getId()));
@@ -241,6 +244,46 @@ public class TimeRoomWishService {
     /**
      * GOOD_WORDS 퀘스트가 열려있는지 확인. 어드민은 항상 통과.
      */
+    /** 덕담 점수 구성(본인 조회용). 받은 덕담 개별 점수는 노출하지 않고 합산 가산만. */
+    public record GoodWordsScore(int sentPoints, int receivedBonus, int receivedCount, int total) {}
+
+    @Transactional(readOnly = true)
+    public GoodWordsScore getScore(Long eventId, Long userId) {
+        List<TimeRoomWish> sent = wishRepository.findByEventIdAndFromUserIdOrderByCreatedAtAsc(eventId, userId);
+        List<TimeRoomWish> received = wishRepository.findByEventIdAndToUserId(eventId, userId);
+        int sentPoints = WishAiScoring.sentPoints(sent);
+        int receivedBonus = WishAiScoring.receivedBonus(received);
+        return new GoodWordsScore(sentPoints, receivedBonus, received.size(), sentPoints + receivedBonus);
+    }
+
+    /** GOOD_WORDS 점수 = 보낸 덕담 points 합 + 받은 덕담 가산. 상한 없음. */
+    private void recomputeGoodWordsScore(Long eventId, User user, LocalDateTime now) {
+        List<TimeRoomWish> sent = wishRepository.findByEventIdAndFromUserIdOrderByCreatedAtAsc(eventId, user.getId());
+        List<TimeRoomWish> received = wishRepository.findByEventIdAndToUserId(eventId, user.getId());
+        scoreService.setScoreUncapped(eventId, user, "GOOD_WORDS", WishAiScoring.questScore(sent, received), now);
+    }
+
+    /**
+     * 보내는 사람과 받는 사람 행을 id 오름차순으로 FOR UPDATE.
+     * 받는 사람이 없거나 자기 자신이면 보내는 사람 행만 잠그고, 이후 검증 단계가 오류를 낸다.
+     */
+    private void lockUsersInIdOrder(Long fromUserId, Long toUserId) {
+        if (toUserId == null || toUserId.equals(fromUserId)) {
+            userRepository.lockRowById(fromUserId)
+                    .orElseThrow(() -> new IllegalArgumentException("From user not found"));
+            return;
+        }
+        Long first = Math.min(fromUserId, toUserId);
+        Long second = Math.max(fromUserId, toUserId);
+        Optional<Long> firstLocked = userRepository.lockRowById(first);
+        Optional<Long> secondLocked = userRepository.lockRowById(second);
+        boolean fromFound = first.equals(fromUserId) ? firstLocked.isPresent() : secondLocked.isPresent();
+        if (!fromFound) {
+            throw new IllegalArgumentException("From user not found");
+        }
+        // 받는 사람 미존재는 3단계에서 "To user not found" 로 처리한다.
+    }
+
     private void checkGoodWordsOpen(Event event, User user) {
         if ("ADMIN".equals(user.getRole())) {
             return;

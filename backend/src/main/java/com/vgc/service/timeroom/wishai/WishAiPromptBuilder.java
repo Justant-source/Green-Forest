@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
 public class WishAiPromptBuilder {
 
     /** 프롬프트 버전. 저장 JSON 의 promptVersion 에 기록된다. */
-    public static final String PROMPT_VERSION = "v1";
+    public static final String PROMPT_VERSION = "v2";
 
     static final String TEMPLATE_PATH = "prompts/wish-grading.md";
 
@@ -158,7 +158,7 @@ public class WishAiPromptBuilder {
         try (InputStream in = resource.getInputStream()) {
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {
-            throw new IllegalStateException("덕담 채점 프롬프트 템플릿을 읽을 수 없다: classpath:" + TEMPLATE_PATH, e);
+            throw new IllegalStateException("감사 채점 프롬프트 템플릿을 읽을 수 없다: classpath:" + TEMPLATE_PATH, e);
         }
     }
 }

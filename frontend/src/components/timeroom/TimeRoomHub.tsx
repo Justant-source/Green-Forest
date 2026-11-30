@@ -179,7 +179,7 @@ export default function TimeRoomHub({
               ? "이벤트가 종료되고 결과가 확정되었어요."
               : "이벤트가 종료되었습니다."}
           </p>
-          <p className="mt-1 text-xs text-gray-600">아래에서 최종 랭킹과 받은 덕담을 확인할 수 있어요.</p>
+          <p className="mt-1 text-xs text-gray-600">아래에서 최종 랭킹과 받은 감사를 확인할 수 있어요.</p>
         </SnowCard>
 
         {/* 최종 랭킹 */}
@@ -195,7 +195,7 @@ export default function TimeRoomHub({
 
         {/* 받은 덕담 */}
         <section className="space-y-3">
-          <RibbonTitle>받은 덕담</RibbonTitle>
+          <RibbonTitle>받은 감사</RibbonTitle>
           <SnowCard>
             <TimeRoomReceivedWishes eventId={eventId} />
           </SnowCard>

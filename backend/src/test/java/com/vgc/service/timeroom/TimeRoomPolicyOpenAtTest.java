@@ -23,7 +23,7 @@ class TimeRoomPolicyOpenAtTest {
         LocalDateTime end = LocalDateTime.of(2026, 12, 1, 0, 0);
         assertEquals(LocalDateTime.of(2026, 11, 30, 9, 0),
                 TimeRoomPolicy.questOpenAt(end, "MEMORY_CARDS"));
-        assertEquals(LocalDateTime.of(2026, 11, 30, 17, 0),
+        assertEquals(LocalDateTime.of(2026, 11, 30, 15, 0),
                 TimeRoomPolicy.questOpenAt(end, "GOOD_WORDS"));
     }
 

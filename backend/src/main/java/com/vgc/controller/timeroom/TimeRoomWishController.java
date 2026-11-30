@@ -132,11 +132,13 @@ public class TimeRoomWishController {
         if (status == WishAiStatus.DONE || w.getAiOverrideBonus() != null) {
             WishAiVerdict v = parseVerdict(w.getAiDetail());
             if (v != null) {
+                // 항목별 획득 점수. 게이트 위반·중복이면 가산이 없으므로 전부 0.
+                boolean voided = v.gateViolation() || v.duplicate();
                 r.setAiCriteria(new WishResponse.AiCriteria(
-                        v.episode().pass(),
-                        v.specific().pass(),
-                        v.impact().pass(),
-                        v.tailoredWish().pass()));
+                        voided ? 0 : WishAiScoring.episodePoints(v),
+                        voided ? 0 : WishAiScoring.specificPoints(v),
+                        voided ? 0 : WishAiScoring.impactPoints(v),
+                        voided ? 0 : WishAiScoring.wishPoints(v)));
                 r.setAiComment(v.comment());
             }
         }
@@ -253,16 +255,30 @@ public class TimeRoomWishController {
         return ResponseEntity.ok(java.util.Map.of("count", count));
     }
 
+    /**
+     * 내 덕담 점수 구성
+     * GET /api/time-room/{eventId}/wishes/score
+     * 반환: {sentPoints, receivedBonus, receivedCount, total} — total = 보낸 덕담 points 합 + 받은 덕담 가산(받은 points/20, 반올림), 상한 없음
+     */
+    @GetMapping("/score")
+    public ResponseEntity<TimeRoomWishService.GoodWordsScore> getScore(
+            @PathVariable Long eventId,
+            Principal principal) {
+        User currentUser = userRepository.findByEmail(principal.getName())
+                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+        return ResponseEntity.ok(wishService.getScore(eventId, currentUser.getId()));
+    }
+
     /** 서비스의 검증 실패(IllegalArgumentException)를 500 대신 400 + 한글 메시지로 돌려준다. */
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<java.util.Map<String, String>> handleBadRequest(IllegalArgumentException e) {
         String m = e.getMessage() == null ? "" : e.getMessage();
         String msg;
-        if (m.startsWith("Cannot send wishes to more than")) msg = "덕담은 최대 5명에게만 보낼 수 있어요.";
-        else if (m.contains("Message must be")) msg = "덕담은 1~200자로 써 주세요.";
+        if (m.startsWith("Cannot send wishes to more than")) msg = "감사는 최대 5명에게만 보낼 수 있어요.";
+        else if (m.contains("Message must be")) msg = "감사는 1~" + TimeRoomWishService.MAX_MESSAGE_LENGTH + "자로 써 주세요.";
         else if (m.contains("to self")) msg = "나 자신에게는 보낼 수 없어요.";
         else if (m.contains("has not entered")) msg = "시간의 방에 입장한 동료에게만 보낼 수 있어요.";
-        else if (m.contains("not ACTIVE")) msg = "지금은 덕담을 보낼 수 없어요.";
+        else if (m.contains("not ACTIVE")) msg = "지금은 감사를 보낼 수 없어요.";
         else msg = "요청을 처리할 수 없어요.";
         return ResponseEntity.badRequest().body(java.util.Map.of("message", msg));
     }

@@ -21,12 +21,12 @@ public class GoodWordsQuestHandler implements TimeRoomQuestHandler {
 
     @Override
     public String title() {
-        return "시간 속 덕담";
+        return "시간 속 감사";
     }
 
     @Override
     public String description() {
-        return "동료들에게 덕담을 남겨주세요. (최대 5명)";
+        return "동료들에게 감사를 남겨주세요. (최대 5명)";
     }
 
     @Override

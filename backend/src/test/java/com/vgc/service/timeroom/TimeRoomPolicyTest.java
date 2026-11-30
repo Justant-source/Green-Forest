@@ -27,8 +27,8 @@ class TimeRoomPolicyTest {
         assertEquals(9, TimeRoomPolicy.QUEST_OPEN_HOURS.get("MEMORY_CARDS"), "MEMORY_CARDS should open at 09:00");
         assertEquals(11, TimeRoomPolicy.QUEST_OPEN_HOURS.get("STOP_WATCH"), "STOP_WATCH should open at 11:00");
         assertEquals(13, TimeRoomPolicy.QUEST_OPEN_HOURS.get("NUMBER_GRID"), "NUMBER_GRID should open at 13:00");
-        assertEquals(15, TimeRoomPolicy.QUEST_OPEN_HOURS.get("TERRITORY"), "TERRITORY should open at 15:00");
-        assertEquals(17, TimeRoomPolicy.QUEST_OPEN_HOURS.get("GOOD_WORDS"), "GOOD_WORDS should open at 17:00");
+        assertEquals(17, TimeRoomPolicy.QUEST_OPEN_HOURS.get("TERRITORY"), "TERRITORY should open at 17:00");
+        assertEquals(15, TimeRoomPolicy.QUEST_OPEN_HOURS.get("GOOD_WORDS"), "GOOD_WORDS should open at 15:00");
     }
 
     @Test

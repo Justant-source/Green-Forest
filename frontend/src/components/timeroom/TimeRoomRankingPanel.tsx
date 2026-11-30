@@ -36,9 +36,9 @@ export default function TimeRoomRankingPanel({
   ended = false,
   initialTab = null,
 }: TimeRoomRankingPanelProps) {
-  // 랭킹 탭이 있는 퀘스트(덕담 제외)일 때만 그 탭으로 시작하고, 아니면 종합 탭
+  // 해당 퀘스트 탭이 있으면 그 탭으로 시작하고, 아니면 종합 탭
   const [activeTab, setActiveTab] = useState<"OVERALL" | string>(() =>
-    initialTab && initialTab !== "GOOD_WORDS" && state.quests.some((q) => q.key === initialTab)
+    initialTab && state.quests.some((q) => q.key === initialTab)
       ? initialTab
       : "OVERALL",
   );
@@ -176,9 +176,7 @@ export default function TimeRoomRankingPanel({
 
   const tabs = [
     { id: "OVERALL", label: "종합" },
-    ...state.quests
-      .filter((q) => q.key !== "GOOD_WORDS")
-      .map((q) => ({ id: q.key, label: q.title })),
+    ...state.quests.map((q) => ({ id: q.key, label: q.title })),
   ];
 
   const getTabDisplayLabel = (tabId: string) => {
@@ -299,6 +297,12 @@ export default function TimeRoomRankingPanel({
                         <span className={entry.rank <= 3 ? "font-bold" : undefined}>{entry.nickname}</span>
                         {entry.me && (
                           <span className="ml-1.5 rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">나</span>
+                        )}
+                        {/* 덕담 탭: 보낸 상대 수 · 보내 준 사람 수 */}
+                        {entry.sentCount != null && (
+                          <div className="mt-0.5 text-[11px] font-semibold text-green-700">
+                            보냄 {entry.sentCount}명 · 받음 {entry.receivedCount ?? 0}명
+                          </div>
                         )}
                       </td>
                       <td className="py-3 px-2 text-right font-black tabular-nums text-red-700">

@@ -6,7 +6,7 @@ import { xmasBtn, xmasBtnSize, xmasNotice, xmasListItem, xmasBadge } from "../ch
 import { useParams } from "next/navigation";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
 import { getToken } from "@/lib/auth";
-import { QuestHeader, QuestStatBar, QuestGuide, QuestActions } from "./common";
+import { QuestHeader, QuestStatBar, QuestActions } from "./common";
 
 interface WishTarget {
   id: number;
@@ -26,7 +26,8 @@ interface WishResponse {
   readAt: string | null;
   aiStatus?: "PENDING" | "GRADING" | "DONE" | "FAILED" | null;
   points?: number | null;
-  aiCriteria?: { episode: boolean; specific: boolean; impact: boolean; tailoredWish: boolean } | null;
+  // 기준별 획득 가산점 (episode 0~20, specific 0~15, impact 0~10, tailoredWish 0~5)
+  aiCriteria?: { episode: number; specific: number; impact: number; tailoredWish: number } | null;
   aiComment?: string | null;
 }
 
@@ -77,49 +78,37 @@ function countNonWhitespace(str: string): number {
 // 덕담 기본 점수 (AI 가산 전)와 채점 폴링 주기/유효 시간
 const BASE_WISH_POINTS = 150;
 const POLL_INTERVAL_MS = 5000;
+// 덕담 최대 글자 수 (백엔드 TimeRoomWishService.MAX_MESSAGE_LENGTH 와 같아야 함)
+const MAX_MESSAGE_LENGTH = 100;
 const POLL_WINDOW_MS = 5 * 60 * 1000;
 
-// AI 채점 기준 (가산점)
-const AI_CRITERIA: { key: "episode" | "specific" | "impact" | "tailoredWish"; label: string; points: number }[] = [
-  { key: "episode", label: "구체적인 일화", points: 20 },
-  { key: "specific", label: "그 사람만의 이야기", points: 15 },
-  { key: "impact", label: "나에게 준 영향", points: 10 },
-  { key: "tailoredWish", label: "맞춤 응원", points: 5 },
-];
 
 // 채점 대기 중(또는 상태 미정)인 덕담인지
 function isWishGradingPending(w: WishResponse): boolean {
   return w.aiStatus == null || w.aiStatus === "PENDING" || w.aiStatus === "GRADING";
 }
 
+// 보낸 덕담 점수. 채점 기준·한 줄 평은 보여 주지 않고 점수만, 채점 전이면 출렁이는 점 3개(globals.css .wish-wave-dot).
 function WishScoreStatus({ wish }: { wish: WishResponse }) {
   // FAILED 는 백엔드가 재시도하므로 채점 중으로 표시
-  if (wish.aiStatus !== "DONE" && wish.aiCriteria == null) {
-    return <div className="text-xs font-semibold text-gray-500 mb-2">{`채점 중 · ${BASE_WISH_POINTS}점`}</div>;
+  const pending = wish.aiStatus !== "DONE" && wish.aiCriteria == null;
+  if (pending) {
+    return (
+      <span
+        className="inline-flex items-end gap-1.5 h-6 pb-1 px-1 text-green-700"
+        role="status"
+        aria-label="채점 중"
+      >
+        <span className="wish-wave-dot" />
+        <span className="wish-wave-dot" />
+        <span className="wish-wave-dot" />
+      </span>
+    );
   }
-  const criteria = wish.aiCriteria;
   return (
-    <div className="mb-2 p-2 rounded-lg bg-white/70 ring-1 ring-green-100 space-y-1.5">
-      <div className="flex items-baseline justify-between">
-        <span className="text-xs font-semibold text-green-700">AI 채점</span>
-        <span className="text-base font-extrabold text-red-600">{`${wish.points ?? BASE_WISH_POINTS}점`}</span>
-      </div>
-      {criteria && (
-        <ul className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-xs">
-          {AI_CRITERIA.map(({ key, label, points }) => {
-            const passed = criteria[key] === true;
-            return (
-              <li key={key} className={passed ? "font-semibold text-green-800" : "text-gray-400"}>
-                {`${passed ? "✓" : "·"} ${label} (+${points})`}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {wish.aiComment && (
-        <p className="text-xs text-gray-600 whitespace-pre-wrap break-words">{wish.aiComment}</p>
-      )}
-    </div>
+    <span className="text-base font-extrabold text-green-700">
+      {`${wish.points ?? BASE_WISH_POINTS}점`}
+    </span>
   );
 }
 
@@ -153,7 +142,30 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
 
   const maxWishes = 5;
   const sentCount = sentWishes.length;
-  const currentScore = Math.min(1000, sentWishes.reduce((sum, w) => sum + (w.points ?? BASE_WISH_POINTS), 0));
+  // 덕담 점수 = 보낸 덕담 점수 합 + 받은 덕담 가산(받은 덕담 점수의 1/20). 상한 없음. 서버(/wishes/score)가 정본.
+  const [serverScore, setServerScore] = useState<number | null>(null);
+  const currentScore = serverScore ?? sentWishes.reduce((sum, w) => sum + (w.points ?? BASE_WISH_POINTS), 0);
+
+  // 보낸/받은 덕담 목록이 갱신될 때마다(전송, 채점 폴링, 받은 덕담 15초 갱신) 점수 다시 조회
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`${BASE_URL}/time-room/${eventId}/wishes/score`, {
+          cache: "no-store",
+          headers: authHeaders(),
+        });
+        if (!res.ok) return;
+        const data: { total: number } = await res.json();
+        if (!cancelled && typeof data.total === "number") setServerScore(data.total);
+      } catch {
+        // 점수 조회 실패 시 보낸 덕담 합으로 표시
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [eventId, sentWishes, receivedWishes]);
 
   // 초기 데이터 로드
   useEffect(() => {
@@ -284,13 +296,13 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
     const trimmedMessage = message.trim();
     const nonWhitespaceLength = countNonWhitespace(trimmedMessage);
 
-    if (nonWhitespaceLength < 1 || trimmedMessage.length > 200) {
-      setError("메시지는 1~200자(공백 제외 1자 이상)여야 합니다.");
+    if (nonWhitespaceLength < 1 || trimmedMessage.length > MAX_MESSAGE_LENGTH) {
+      setError(`메시지는 1~${MAX_MESSAGE_LENGTH}자(공백 제외 1자 이상)여야 합니다.`);
       return;
     }
 
     if (sentCount >= maxWishes) {
-      setError(`최대 ${maxWishes}명에게만 덕담을 보낼 수 있습니다.`);
+      setError(`최대 ${maxWishes}명에게만 감사를 보낼 수 있습니다.`);
       return;
     }
 
@@ -336,7 +348,7 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
       setSendSuccess(true);
       setTimeout(() => setSendSuccess(false), 3000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "덕담 전송에 실패했습니다.");
+      setError(err instanceof Error ? err.message : "감사 전송에 실패했습니다.");
     } finally {
       setSubmitting(false);
     }
@@ -391,7 +403,7 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
   if (loading) {
     return (
       <div className="flex flex-col items-center py-6">
-        <QuestHeader title="시간 속 덕담" goal="올해 감사 인사를 나눠요" />
+        <QuestHeader title="시간 속 감사" goal="올해 감사 인사를 나눠요" />
         <XmasLoading />
       </div>
     );
@@ -402,13 +414,13 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
 
   return (
     <div className="flex flex-col items-center py-4">
-      <QuestHeader title="시간 속 덕담" goal="올해 감사 인사를 나눠요" />
+      <QuestHeader title="시간 속 감사" goal="올해 감사 인사를 나눠요" />
 
       <QuestStatBar
         items={[
           { label: "현재 점수", value: currentScore, tone: "accent" },
-          { label: "보낸 덕담", value: `${sentCount}/${maxWishes}` },
-          { label: "받은 덕담", value: unreadCount > 0 ? `새 글 ${unreadCount}` : receivedWishes.length, tone: unreadCount > 0 ? "warn" : "default" },
+          { label: "보낸 감사", value: `${sentCount}/${maxWishes}` },
+          { label: "받은 감사", value: unreadCount > 0 ? `새 글 ${unreadCount}` : receivedWishes.length, tone: unreadCount > 0 ? "warn" : "default" },
         ]}
       />
 
@@ -422,7 +434,7 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
       {/* 성공 메시지 */}
       {sendSuccess && (
         <div className={`w-full max-w-sm mx-auto mb-4 ${xmasNotice.success}`}>
-          덕담이 전송되었습니다!
+          감사가 전송되었습니다!
         </div>
       )}
 
@@ -491,17 +503,17 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
           {/* 메시지 입력 */}
           <div>
             <label className="block text-sm font-bold text-green-800 mb-2">
-              덕담 작성 ({countNonWhitespace(message)}/200자, 공백 제외)
+              감사 작성 ({countNonWhitespace(message)}/{MAX_MESSAGE_LENGTH}자, 공백 제외)
             </label>
             <textarea
               value={message}
-              onChange={(e) => setMessage(e.target.value.slice(0, 200))}
+              onChange={(e) => setMessage(e.target.value.slice(0, MAX_MESSAGE_LENGTH))}
               disabled={submitting || sentCount >= maxWishes || availableTargets.length === 0}
-              placeholder="1~200자 사이의 덕담을 작성하세요"
+              placeholder={`1~${MAX_MESSAGE_LENGTH}자 사이의 감사를 작성하세요`}
               rows={4}
               className="w-full px-3 py-2 border border-red-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-400 disabled:bg-gray-100 disabled:cursor-not-allowed resize-none"
             />
-            <div className="text-xs text-gray-500 mt-1">공백 제외 최소 1자 이상, 최대 200자까지 입력 가능합니다.</div>
+            <div className="text-xs text-gray-500 mt-1">공백 제외 최소 1자 이상, 최대 {MAX_MESSAGE_LENGTH}자까지 입력 가능합니다.</div>
           </div>
 
           {/* 보내기 버튼 */}
@@ -511,18 +523,18 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
               submitting ||
               !selectedTargetId ||
               countNonWhitespace(message) < 1 ||
-              message.length > 200 ||
+              message.length > MAX_MESSAGE_LENGTH ||
               sentCount >= maxWishes
             }
             className={`${xmasBtn.primary} ${xmasBtnSize.md}`}
           >
-            {submitting ? "전송 중..." : "덕담 보내기"}
+            {submitting ? "전송 중..." : "감사 보내기"}
           </button>
 
           {/* 보낸 덕담 목록 */}
           {sentWishes.length > 0 && (
             <div className="pt-4 border-t border-dashed border-red-200">
-              <h3 className="text-sm font-bold text-green-800 mb-3">보낸 덕담 ({sentWishes.length})</h3>
+              <h3 className="text-sm font-bold text-green-800 mb-3">보낸 감사 ({sentWishes.length})</h3>
               <div className="space-y-2">
                 {sentWishes.map((w) => (
                   <div key={w.id} className="p-3 bg-green-50 ring-1 ring-green-200 rounded-xl text-sm">
@@ -531,14 +543,16 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
                       {w.readAt && <span className="text-xs font-semibold text-green-700">✓ 읽음</span>}
                     </div>
                     <div className="text-gray-700 mb-2 whitespace-pre-wrap break-words">{w.message}</div>
-                    <WishScoreStatus wish={w} />
-                    <div className="text-xs text-gray-500">
-                      {new Date(w.createdAt).toLocaleString("ko-KR", {
-                        month: "2-digit",
-                        day: "2-digit",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
+                    <div className="flex items-end justify-between">
+                      <span className="text-xs text-gray-500">
+                        {new Date(w.createdAt).toLocaleString("ko-KR", {
+                          month: "2-digit",
+                          day: "2-digit",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                      <WishScoreStatus wish={w} />
                     </div>
                   </div>
                 ))}
@@ -553,7 +567,7 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
         <div className="w-full max-w-sm mx-auto space-y-4">
           {receivedWishes.length === 0 ? (
             <div className={xmasNotice.empty}>
-              아직 받은 덕담이 없어요
+              아직 받은 감사가 없어요
             </div>
           ) : (
             <>
@@ -616,17 +630,6 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
           )}
         </div>
       )}
-
-      <QuestGuide
-        lines={[
-          "덕담 1개당 150~200점이에요. AI가 아래 기준으로 가산점(최대 +50)을 매겨요.",
-          "구체적인 일화 (+20점): 실제 있었던 장면이나 사건이 들어가요.",
-          "그 사람만의 이야기 (+15점): 이름만 바꿔도 통하는 말이 아니라 그 사람에게만 해당하는 내용이에요.",
-          "나에게 준 영향 (+10점): 그 행동이 나에게 준 영향이나 감정을 적어요.",
-          "맞춤 응원 (+5점): 그 사람 상황에 맞춘 바람이나 응원이 담겨 있어요.",
-          "이름만 바꿔 누구에게나 보낼 수 있는 인사말은 기본 150점이에요.",
-        ]}
-      />
 
       {/* 마지막 덕담 상자와 버튼이 붙지 않도록 간격 */}
       <div className="mt-6 w-full">

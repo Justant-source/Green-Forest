@@ -9,8 +9,18 @@ import { BASE_URL, authHeaders } from "@/lib/events/api";
 type AiStatus = "PENDING" | "GRADING" | "DONE" | "FAILED";
 
 interface Criterion {
-  pass: boolean;
+  /** 단계 0~3 (prompt v2). v1 판정은 level 없이 pass 만 있다. */
+  level?: number;
+  pass?: boolean;
   evidence: string;
+}
+
+const LEVEL_LABELS = ["없음", "약함", "분명", "생생"];
+
+function criterionLevel(c?: Criterion): number {
+  if (!c) return 0;
+  if (typeof c.level === "number") return Math.max(0, Math.min(3, c.level));
+  return c.pass ? 3 : 0;
 }
 
 interface Verdict {
@@ -124,10 +134,10 @@ export default function TimeRoomWishGradesPanel({ eventId }: { eventId: number }
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const r = await call<GradesResponse>(`${base}/grades`, { method: "GET" }, "덕담 채점 현황을 불러올 수 없습니다.");
+        const r = await call<GradesResponse>(`${base}/grades`, { method: "GET" }, "감사 채점 현황을 불러올 수 없습니다.");
         setData(r);
       } catch (e) {
-        setError(e instanceof Error ? e.message : "덕담 채점 현황을 불러올 수 없습니다.");
+        setError(e instanceof Error ? e.message : "감사 채점 현황을 불러올 수 없습니다.");
       } finally {
         if (!silent) setLoading(false);
       }
@@ -169,7 +179,7 @@ export default function TimeRoomWishGradesPanel({ eventId }: { eventId: number }
   const regradeOne = (item: GradeItem) =>
     runAction(item.wishId, async () => {
       await call<unknown>(`${base}/${item.wishId}/regrade`, { method: "POST" }, "재채점 요청에 실패했습니다.");
-      return `덕담 #${item.wishId} 재채점을 요청했습니다.`;
+      return `감사 #${item.wishId} 재채점을 요청했습니다.`;
     });
 
   const regradeOutstanding = () =>
@@ -179,7 +189,7 @@ export default function TimeRoomWishGradesPanel({ eventId }: { eventId: number }
         { method: "POST" },
         "미채점 재채점 요청에 실패했습니다."
       );
-      return `미채점 덕담 ${r?.queued ?? 0}건을 재채점 큐에 넣었습니다.`;
+      return `미채점 감사 ${r?.queued ?? 0}건을 재채점 큐에 넣었습니다.`;
     });
 
   const saveOverride = (item: GradeItem) => {
@@ -206,7 +216,7 @@ export default function TimeRoomWishGradesPanel({ eventId }: { eventId: number }
         delete next[item.wishId];
         return next;
       });
-      return bonus == null ? `덕담 #${item.wishId} 수동 가산을 해제했습니다.` : `덕담 #${item.wishId} 수동 가산을 ${bonus}점으로 저장했습니다.`;
+      return bonus == null ? `감사 #${item.wishId} 수동 가산을 해제했습니다.` : `감사 #${item.wishId} 수동 가산을 ${bonus}점으로 저장했습니다.`;
     });
 
   const toggleExpanded = (id: number) => {
@@ -225,7 +235,7 @@ export default function TimeRoomWishGradesPanel({ eventId }: { eventId: number }
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-base font-bold">덕담 AI 채점</h3>
+        <h3 className="text-base font-bold">감사 AI 채점</h3>
         <button
           onClick={() => load()}
           disabled={disabled}
@@ -264,7 +274,7 @@ export default function TimeRoomWishGradesPanel({ eventId }: { eventId: number }
 
       {unresolved > 0 && (
         <div className="p-3 rounded border border-orange-400 bg-orange-50 text-orange-800 text-sm space-y-2">
-          <div>미채점 덕담이 있어요. 확정 전에 재채점하세요.</div>
+          <div>미채점 감사가 있어요. 확정 전에 재채점하세요.</div>
           <button
             onClick={regradeOutstanding}
             disabled={disabled}
@@ -276,7 +286,7 @@ export default function TimeRoomWishGradesPanel({ eventId }: { eventId: number }
       )}
 
       {data && data.items.length === 0 && (
-        <div className="text-sm text-gray-500 p-3 border border-dashed border-gray-300 rounded">덕담이 없습니다.</div>
+        <div className="text-sm text-gray-500 p-3 border border-dashed border-gray-300 rounded">감사가 없습니다.</div>
       )}
 
       <div className="space-y-2">
@@ -385,10 +395,11 @@ export default function TimeRoomWishGradesPanel({ eventId }: { eventId: number }
                       <div className="space-y-1">
                         {CRITERIA.map((c) => {
                           const crit = detail[c.key];
+                          const level = criterionLevel(crit);
                           return (
                             <div key={c.key} className="break-words">
-                              <span className={`font-semibold ${crit?.pass ? "text-green-700" : "text-gray-600"}`}>
-                                [{crit?.pass ? "통과" : "미달"}]
+                              <span className={`font-semibold ${level > 0 ? "text-green-700" : "text-gray-600"}`}>
+                                [{level} {LEVEL_LABELS[level]}]
                               </span>{" "}
                               {c.label} (+{c.weight})
                               {crit?.evidence && <div className="text-gray-500 pl-4">근거: {crit.evidence}</div>}

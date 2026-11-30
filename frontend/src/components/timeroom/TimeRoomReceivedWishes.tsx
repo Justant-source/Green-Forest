@@ -51,7 +51,7 @@ export default function TimeRoomReceivedWishes({ eventId }: TimeRoomReceivedWish
       setWishes(await handle<WishResponse[]>(res));
       setError("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "받은 덕담을 불러올 수 없습니다.");
+      setError(err instanceof Error ? err.message : "받은 감사를 불러올 수 없습니다.");
     } finally {
       setLoading(false);
     }
@@ -123,14 +123,14 @@ export default function TimeRoomReceivedWishes({ eventId }: TimeRoomReceivedWish
 
       {wishes.length === 0 ? (
         <div className={xmasNotice.empty}>
-          아직 받은 덕담이 없어요
+          아직 받은 감사가 없어요
         </div>
       ) : (
         <>
           <div className="flex items-center justify-between text-sm">
-            <span className="font-bold text-green-800">받은 덕담 ({wishes.length})</span>
+            <span className="font-bold text-green-800">받은 감사 ({wishes.length})</span>
             {unreadCount > 0 && (
-              <span className="text-xs font-bold text-red-600">안 읽은 덕담 {unreadCount}개</span>
+              <span className="text-xs font-bold text-red-600">안 읽은 감사 {unreadCount}개</span>
             )}
           </div>
 

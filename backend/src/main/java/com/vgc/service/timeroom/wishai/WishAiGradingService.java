@@ -155,18 +155,19 @@ public class WishAiGradingService {
             }
             Long eventId = w.getEventId();
             Long fromUserId = w.getFromUser().getId();
-            userRepository.lockRowById(fromUserId);
+            Long toUserId = w.getToUser().getId();
+            lockUsersInIdOrder(fromUserId, toUserId);
             if (wishRepository.resetToPending(wishId) != 1) {
                 return null;
             }
-            return new Owner(eventId, fromUserId);
+            return new Owner(eventId, fromUserId, toUserId);
         });
         if (owner == null) {
             log.info("wish-ai 재채점 대상 아님(없음 또는 채점 중): wishId={}", wishId);
             return;
         }
         // 상태 변경 후 점수 재계산은 새 트랜잭션에서 (1차 트랜잭션의 stale 엔티티 방지)
-        tx.executeWithoutResult(s -> recomputeScore(owner.eventId(), owner.fromUserId()));
+        tx.executeWithoutResult(s -> recomputePair(owner.eventId(), owner.fromUserId(), owner.toUserId()));
         requestGrading(wishId);
     }
 
@@ -190,17 +191,41 @@ public class WishAiGradingService {
     }
 
     /**
-     * 보낸 사람의 GOOD_WORDS 점수를 덕담 기준으로 다시 계산해 덮어쓴다.
-     * 사용자 행 잠금을 먼저 잡는다.
+     * 사용자 한 명의 GOOD_WORDS 점수를 다시 계산해 덮어쓴다 (보낸 덕담 points 합 + 받은 덕담 가산, 상한 없음).
+     * 사용자 행 잠금을 먼저 잡는다. 덕담 하나가 바뀌면 보낸 사람과 받는 사람 둘 다 다시 계산해야 하므로
+     * 보통은 {@link #recomputePair} 를 쓴다.
      */
     @Transactional
-    public void recomputeScore(Long eventId, Long fromUserId) {
-        userRepository.lockRowById(fromUserId);
-        User user = userRepository.findById(fromUserId)
-                .orElseThrow(() -> new IllegalArgumentException("From user not found"));
-        List<TimeRoomWish> wishes = wishRepository.findByEventIdAndFromUserIdOrderByCreatedAtAsc(eventId, fromUserId);
-        int score = WishAiScoring.questScore(wishes);
-        scoreService.setScore(eventId, user, QUEST_KEY, score, nowKst());
+    public void recomputeScore(Long eventId, Long userId) {
+        userRepository.lockRowById(userId);
+        User user = userRepository.findById(userId).orElse(null);
+        if (user == null) {
+            return;
+        }
+        List<TimeRoomWish> sent = wishRepository.findByEventIdAndFromUserIdOrderByCreatedAtAsc(eventId, userId);
+        List<TimeRoomWish> received = wishRepository.findByEventIdAndToUserId(eventId, userId);
+        int score = WishAiScoring.questScore(sent, received);
+        scoreService.setScoreUncapped(eventId, user, QUEST_KEY, score, nowKst());
+    }
+
+    /** 보낸 사람·받는 사람 행을 id 오름차순으로 잠그고 두 사람 점수를 모두 다시 계산한다. */
+    @Transactional
+    public void recomputePair(Long eventId, Long fromUserId, Long toUserId) {
+        lockUsersInIdOrder(fromUserId, toUserId);
+        recomputeScore(eventId, fromUserId);
+        if (toUserId != null && !toUserId.equals(fromUserId)) {
+            recomputeScore(eventId, toUserId);
+        }
+    }
+
+    /** 데드락 방지: 두 사용자 행을 id 오름차순으로 FOR UPDATE (TimeRoomWishService.sendWish 와 같은 순서). */
+    private void lockUsersInIdOrder(Long a, Long b) {
+        if (b == null || b.equals(a)) {
+            userRepository.lockRowById(a);
+            return;
+        }
+        userRepository.lockRowById(Math.min(a, b));
+        userRepository.lockRowById(Math.max(a, b));
     }
 
     /** 스케줄러: 밀린 채점 대상 회수. enabled 일 때만. */
@@ -233,7 +258,7 @@ public class WishAiGradingService {
     }
 
     /**
-     * 덕담 갱신 + 점수 재계산을 한 트랜잭션에서. 사용자 행 잠금 → 덕담 갱신 → 재계산.
+     * 덕담 갱신 + 점수 재계산을 한 트랜잭션에서. 보낸·받는 사람 행 잠금(id 순) → 덕담 갱신 → 두 사람 재계산.
      * @return 덕담이 존재하면 true
      */
     private boolean updateAndRecompute(Long wishId, Consumer<TimeRoomWish> mutator) {
@@ -244,10 +269,11 @@ public class WishAiGradingService {
             }
             Long eventId = w.getEventId();
             Long fromUserId = w.getFromUser().getId();
-            userRepository.lockRowById(fromUserId);
+            Long toUserId = w.getToUser() == null ? null : w.getToUser().getId();
+            lockUsersInIdOrder(fromUserId, toUserId);
             mutator.accept(w);
             wishRepository.save(w);
-            recomputeScore(eventId, fromUserId);
+            recomputePair(eventId, fromUserId, toUserId);
             return true;
         });
         return Boolean.TRUE.equals(found);
@@ -265,6 +291,6 @@ public class WishAiGradingService {
         return LocalDateTime.now(SEOUL);
     }
 
-    private record Owner(Long eventId, Long fromUserId) {
+    private record Owner(Long eventId, Long fromUserId, Long toUserId) {
     }
 }

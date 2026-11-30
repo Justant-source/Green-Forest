@@ -29,8 +29,8 @@ public class TimeRoomPolicy {
             put("MEMORY_CARDS", 9);
             put("STOP_WATCH", 11);
             put("NUMBER_GRID", 13);
-            put("TERRITORY", 15);
-            put("GOOD_WORDS", 17);
+            put("GOOD_WORDS", 15);   // 2026-11-30 순서 변경: 감사 15시 → 점령전 17시
+            put("TERRITORY", 17);
         }
     }});
 

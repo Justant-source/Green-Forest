@@ -2,6 +2,7 @@ package com.vgc.service.timeroom;
 
 import com.vgc.entity.timeroom.TimeRoomBest;
 import com.vgc.repository.timeroom.TimeRoomBestRepository;
+import com.vgc.repository.timeroom.TimeRoomWishRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
@@ -15,15 +16,31 @@ import java.time.LocalDateTime;
 public class TimeRoomRankingService {
     private final TimeRoomBestRepository bestRepository;
     private final TimeRoomReviewService reviewService;
+    private final TimeRoomWishRepository wishRepository;
 
-    public TimeRoomRankingService(TimeRoomBestRepository bestRepository, TimeRoomReviewService reviewService) {
+    public TimeRoomRankingService(TimeRoomBestRepository bestRepository, TimeRoomReviewService reviewService,
+                                  TimeRoomWishRepository wishRepository) {
         this.bestRepository = bestRepository;
         this.reviewService = reviewService;
+        this.wishRepository = wishRepository;
+    }
+
+    /** 덕담 랭킹 표시용: userId -> {보낸 상대 수, 보내 준 사람 수}. 없는 사용자는 {0, 0}. */
+    @Transactional(readOnly = true)
+    public java.util.Map<Long, int[]> wishCounts(Long eventId) {
+        java.util.Map<Long, int[]> m = new java.util.HashMap<>();
+        for (Object[] r : wishRepository.countSentRecipientsByUser(eventId)) {
+            m.computeIfAbsent((Long) r[0], k -> new int[2])[0] = ((Number) r[1]).intValue();
+        }
+        for (Object[] r : wishRepository.countReceivedSendersByUser(eventId)) {
+            m.computeIfAbsent((Long) r[0], k -> new int[2])[1] = ((Number) r[1]).intValue();
+        }
+        return m;
     }
 
     /**
      * 공개 랭킹 (관리자 검토 확정 여부에 따라 조정 후/원본 순위). 확정이 없으면 원본 순위와 동일.
-     * GOOD_WORDS 는 빈 목록.
+     * GOOD_WORDS 는 저장된 점수 순위 (검토·시상 대상 아님).
      */
     @Transactional(readOnly = true)
     public List<RankRow> publicRanking(Long eventId, String questKey) {

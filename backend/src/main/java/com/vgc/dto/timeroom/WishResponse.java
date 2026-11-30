@@ -77,6 +77,6 @@ public class WishResponse {
     public String getAiComment() { return aiComment; }
     public void setAiComment(String aiComment) { this.aiComment = aiComment; }
 
-    /** 4개 기준 통과 여부 (보낸 사람 본인에게만 노출) */
-    public record AiCriteria(boolean episode, boolean specific, boolean impact, boolean tailoredWish) {}
+    /** 4개 기준별 획득 가산점 (보낸 사람 본인에게만 노출). 최대 episode 20, specific 15, impact 10, tailoredWish 5 */
+    public record AiCriteria(int episode, int specific, int impact, int tailoredWish) {}
 }

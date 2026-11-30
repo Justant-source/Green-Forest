@@ -30,7 +30,19 @@ public class TimeRoomScoreService {
      */
     @Transactional
     public void setScore(Long eventId, User user, String questKey, int score, LocalDateTime at) {
-        score = Math.max(0, Math.min(score, TimeRoomPolicy.MAX_SCORE));
+        overwriteScore(eventId, user, questKey, Math.max(0, Math.min(score, TimeRoomPolicy.MAX_SCORE)), at);
+    }
+
+    /**
+     * {@link #setScore} 와 같지만 1000점 상한을 두지 않는다 (0 미만만 0 으로).
+     * GOOD_WORDS 는 받은 덕담 가산으로 1000점을 넘을 수 있다 (2026-11-30 사용자 결정).
+     */
+    @Transactional
+    public void setScoreUncapped(Long eventId, User user, String questKey, int score, LocalDateTime at) {
+        overwriteScore(eventId, user, questKey, Math.max(0, score), at);
+    }
+
+    private void overwriteScore(Long eventId, User user, String questKey, int score, LocalDateTime at) {
 
         // best 행 FOR UPDATE로 조회
         var best = bestRepository.findForUpdateByEventIdAndUserIdAndQuestKey(eventId, user.getId(), questKey);

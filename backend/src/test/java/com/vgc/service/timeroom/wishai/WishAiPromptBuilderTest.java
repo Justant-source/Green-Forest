@@ -125,6 +125,6 @@ class WishAiPromptBuilderTest {
 
     @Test
     void promptVersion_isV1() {
-        assertEquals("v1", WishAiPromptBuilder.PROMPT_VERSION);
+        assertEquals("v2", WishAiPromptBuilder.PROMPT_VERSION);
     }
 }

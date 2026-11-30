@@ -24,6 +24,14 @@ public interface TimeRoomWishRepository extends JpaRepository<TimeRoomWish, Long
     @Query("SELECT w FROM TimeRoomWish w WHERE w.eventId = :eventId AND w.toUser.id = :toUserId ORDER BY w.createdAt DESC")
     List<TimeRoomWish> findByEventIdAndToUserId(Long eventId, Long toUserId);
 
+    /** 덕담 랭킹용: 사용자별 보낸 상대 수 [userId, count]. */
+    @Query("SELECT w.fromUser.id, COUNT(DISTINCT w.toUser.id) FROM TimeRoomWish w WHERE w.eventId = :eventId GROUP BY w.fromUser.id")
+    List<Object[]> countSentRecipientsByUser(@Param("eventId") Long eventId);
+
+    /** 덕담 랭킹용: 사용자별 덕담을 보내 준 사람 수 [userId, count]. */
+    @Query("SELECT w.toUser.id, COUNT(DISTINCT w.fromUser.id) FROM TimeRoomWish w WHERE w.eventId = :eventId GROUP BY w.toUser.id")
+    List<Object[]> countReceivedSendersByUser(@Param("eventId") Long eventId);
+
     @Query("SELECT COUNT(w) FROM TimeRoomWish w WHERE w.eventId = :eventId AND w.fromUser.id = :fromUserId")
     long countByEventIdAndFromUserId(Long eventId, Long fromUserId);
 

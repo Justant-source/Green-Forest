@@ -5,6 +5,7 @@ import { nickWithName } from "@/lib/displayName";
 import { BASE_URL, authHeaders } from "@/lib/events/api";
 import { timeRoomAdminApi, AttemptAuditDetail } from "@/lib/timeroom/adminApi";
 import TimeRoomWishGradesPanel from "@/components/admin/TimeRoomWishGradesPanel";
+import TimeRoomBestWishesPanel from "@/components/admin/TimeRoomBestWishesPanel";
 
 /* ───────── 타입 (백엔드 계약: /review, /suspicion, /exclusions, /quests/{q}/confirm) ───────── */
 
@@ -850,6 +851,11 @@ export default function TimeRoomReviewPanel({
       {/* 6. 덕담 AI 채점 (헤더는 패널 내부) */}
       <section>
         <TimeRoomWishGradesPanel eventId={eventId} />
+      </section>
+
+      {/* 7. 베스트 덕담 순위 (실명, 공개 낭독용) */}
+      <section>
+        <TimeRoomBestWishesPanel eventId={eventId} />
       </section>
     </div>
   );

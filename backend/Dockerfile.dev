@@ -20,4 +20,7 @@ EXPOSE 8080
 #       classpath 변경을 감지하면 Spring context 만 재시작 (JVM 유지)
 # bootRun --continuous 를 단독으로 쓰면 long-running task 라 재컴파일이 트리거되지 않으므로
 # compileJava 를 별도 continuous 프로세스로 돌린다.
-CMD ["sh", "-c", "./gradlew compileJava --no-daemon && ./gradlew compileJava --continuous --no-daemon & exec ./gradlew bootRun --no-daemon"]
+# 첫 컴파일을 끝낸 뒤에 bootRun 을 띄우고, continuous 컴파일은 기동이 끝날 즈음(30초 뒤) 백그라운드로 시작한다.
+# (이전 "A && B & exec C" 는 셸이 "(A && B) &" 로 해석해 첫 컴파일과 bootRun 이 동시에 돌았다.
+#  클래스 디렉터리를 다시 쓰는 중에 기동하면 NoClassDefFoundError 로 재시작을 반복했다. 2026-11-30)
+CMD ["sh", "-c", "./gradlew compileJava --no-daemon && { (sleep 30; ./gradlew compileJava --continuous --no-daemon) & } && exec ./gradlew bootRun --no-daemon"]
