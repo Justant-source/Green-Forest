@@ -63,7 +63,7 @@ last_updated: 2026-11-30
 | 기능 | `GachaDrawModal.tsx`, `ChatRoom.tsx`, `AttendanceBoard.tsx`, `PlantGrowthBadge.tsx` |
 | 이벤트 | `frontend/src/components/events/` (photobingo, photoexhibition, timeroom, `EventModeBanner.tsx`) |
 | 시간의 방 | `frontend/src/components/timeroom/` — 크리스마스 테마. `christmas/ChristmasDecor.tsx`(인라인 SVG 산타·루돌프·트리·썰매, 눈 내림, 전구 줄, `ChristmasBackdrop`·`SnowCard`·`RibbonTitle`·`XmasLoading`), `christmas/XmasIcons.tsx`(아이콘은 이모지 대신 SVG로 통일), `christmas/theme.ts`(버튼·알림·모달 공통 스타일 토큰 — 화면별로 따로 정의하지 않는다), 애니메이션은 `globals.css`의 `xmas-*` 클래스(`prefers-reduced-motion` 시 정지) |
-| 관리 | `frontend/src/components/admin/DropHistoryPanel.tsx`, `RequestAdminPanel.tsx`, `TimeRoomAdminPanel.tsx` (시간의 방: 시상 확정·재계산(force), 시도 감사 탭) |
+| 관리 | `frontend/src/components/admin/DropHistoryPanel.tsx`, `RequestAdminPanel.tsx`, `TimeRoomAdminPanel.tsx` (시간의 방: 시상 확정·재계산(force), 시도 감사 탭, 봇 검토·1위 확정 탭) |
 | 요청 | `frontend/src/components/requests/SnackCard.tsx`, `MyRequestList.tsx`, `SnackCategoryTabs.tsx` |
 
 요청 셸 탭: 간식 / 사무용품 / **내 요청**(`/requests/mine`). 내 요청은 간식·사무용품 이력을 **조회만** 한다(취소 없음). 관리자가 구매·거절·사유를 바꾸면 이 목록이 다시 불러와 상태가 맞춰진다. 요청 알림(`NotificationType.REQUEST`)은 `/requests/mine`으로 간다.

@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * NUMBER_GRID 핸들러 단위 테스트.
- * 점수 = 1000*(1-((경과초-15)/105)^2) - 10*오답, 120초에 0점, 음수 없음, 0..1000. 5초 미만은 0(매크로).
+ * 점수 = 1000 - 시간 감점(13초 이후 0.25초당 1점) - 10*오답, 음수 없음, 0..1000. 5초 미만은 0(매크로).
  */
 class NumberGridQuestHandlerTest {
 
@@ -82,41 +82,42 @@ class NumberGridQuestHandlerTest {
     }
 
     @Test
-    void testNoPenaltyUpTo15Seconds() {
+    void testNoPenaltyUpTo13Seconds() {
         assertEquals(1000, scoreOf(12_000, cleanTaps()));
-        assertEquals(1000, scoreOf(15_000, cleanTaps()));
+        assertEquals(1000, scoreOf(13_000, cleanTaps()));
+        assertEquals(992, scoreOf(15_000, cleanTaps()));
     }
 
     @Test
-    void testAcceleratingDropAfter15() {
-        assertEquals(980, scoreOf(25_000, cleanTaps()));
-        assertEquals(930, scoreOf(40_000, cleanTaps()));
-        assertEquals(850, scoreOf(60_000, cleanTaps()));
-        assertEquals(730, scoreOf(90_000, cleanTaps()));
-        assertEquals(610, scoreOf(120_000, cleanTaps()));
+    void testLinearDropAfter13() {
+        assertEquals(952, scoreOf(25_000, cleanTaps()));
+        assertEquals(892, scoreOf(40_000, cleanTaps()));
+        assertEquals(812, scoreOf(60_000, cleanTaps()));
+        assertEquals(692, scoreOf(90_000, cleanTaps()));
+        assertEquals(572, scoreOf(120_000, cleanTaps()));
         assertEquals(0, scoreOf(280_000, cleanTaps()));
-        assertEquals(290, scoreOf(200_000, cleanTaps()));
+        assertEquals(252, scoreOf(200_000, cleanTaps()));
     }
 
     @Test
-    void testDropDoublesAfter30Seconds() {
-        int d1 = scoreOf(15_000, cleanTaps()) - scoreOf(30_000, cleanTaps());   // 15~30초 15초 구간: 30점
-        int d2 = scoreOf(30_000, cleanTaps()) - scoreOf(45_000, cleanTaps());   // 30~45초 15초 구간: 60점
-        assertEquals(30, d1);
-        assertEquals(60, d2);
+    void testFourPointsPerSecondAfter13Seconds() {
+        int d1 = scoreOf(13_000, cleanTaps()) - scoreOf(25_000, cleanTaps());   // 13~25초 12초 구간: 48점
+        int d2 = scoreOf(25_000, cleanTaps()) - scoreOf(37_000, cleanTaps());   // 25~37초 12초 구간: 48점
+        assertEquals(48, d1);
+        assertEquals(48, d2);
     }
 
     @Test
     void testWrongTapCosts10Each() {
         assertEquals(990, scoreOf(10_000, tapsWithWrong(1)));
         assertEquals(970, scoreOf(10_000, tapsWithWrong(3)));
-        // 오답 3회 + 30초 = 980 - 30
-        assertEquals(940, scoreOf(30_000, tapsWithWrong(3)));
+        // 오답 3회 + 30초 = 932 - 30
+        assertEquals(902, scoreOf(30_000, tapsWithWrong(3)));
     }
 
     @Test
     void testNeverNegative() {
-        assertEquals(560, scoreOf(120_000, tapsWithWrong(5)));
+        assertEquals(522, scoreOf(120_000, tapsWithWrong(5)));
         assertEquals(0, NumberGridQuestHandler.calculateScore(900_000, 50));
         assertEquals(0, NumberGridQuestHandler.calculateScore(100_000, 100));
         assertEquals(1000, NumberGridQuestHandler.calculateScore(0, 0));
@@ -169,22 +170,22 @@ class NumberGridQuestHandlerTest {
 
     @Test
     void testBegunPlausibleClientElapsedIsUsed() {
-        // server 40s, client 39s (begun, 허용 범위 내) -> 39s: slow 15s(30) + fast 9s(36) -> 934
-        assertEquals(934, scoreWithClient(40_000, 39_000L, Boolean.TRUE));
+        // server 40s, client 39s (begun, 허용 범위 내) -> 39s: 13초 초과 26s(104) -> 896
+        assertEquals(896, scoreWithClient(40_000, 39_000L, Boolean.TRUE));
     }
 
     @Test
     void testBegunImplausibleClientFallsBackToServerNonZero() {
-        // server 40s, client 5s (범위 밖) -> server 40s -> 930 (0점 아님)
-        assertEquals(930, scoreWithClient(40_000, 5_000L, Boolean.TRUE));
-        // server 40s, client 60s (범위 밖, 클라이언트가 더 느림) -> 930
-        assertEquals(930, scoreWithClient(40_000, 60_000L, Boolean.TRUE));
+        // server 40s, client 5s (범위 밖) -> server 40s -> 892 (0점 아님)
+        assertEquals(892, scoreWithClient(40_000, 5_000L, Boolean.TRUE));
+        // server 40s, client 60s (범위 밖, 클라이언트가 더 느림) -> 892
+        assertEquals(892, scoreWithClient(40_000, 60_000L, Boolean.TRUE));
     }
 
     @Test
     void testNotBegunIgnoresClientElapsed() {
-        assertEquals(930, scoreWithClient(40_000, 39_000L, Boolean.FALSE));
-        assertEquals(930, scoreWithClient(40_000, 39_000L, null));
+        assertEquals(892, scoreWithClient(40_000, 39_000L, Boolean.FALSE));
+        assertEquals(892, scoreWithClient(40_000, 39_000L, null));
     }
 
     @Test

@@ -84,10 +84,10 @@ public class TimeRoomWishService {
         TimeRoomEntry toEntry = entryRepository.findByEventIdAndUserId(eventId, toUserId)
                 .orElseThrow(() -> new IllegalArgumentException("To user has not entered event"));
 
-        // 4. 메시지 검증 (공백 제외 1-100자, 공백 trim 후)
+        // 4. 메시지 검증 (공백 제외 1-200자, 공백 trim 후)
         String trimmedMessage = message == null ? "" : message.trim();
-        if (trimmedMessage.length() < 1 || trimmedMessage.length() > 100) {
-            throw new IllegalArgumentException("Message must be 1-100 characters after trimming");
+        if (trimmedMessage.length() < 1 || trimmedMessage.length() > 200) {
+            throw new IllegalArgumentException("Message must be 1-200 characters after trimming");
         }
 
         // 5. 이미 보낸 덕담 확인 (중복 체크)

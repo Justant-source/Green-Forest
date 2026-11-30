@@ -18,8 +18,8 @@ import java.util.Map;
  * 사용자는 1부터 25까지 순서대로 최대한 빠르게 터치.
  *
  * SCORING FORMULA:
- * - 점수 = 1000 * (1 - ((경과초 - 15) / 105)^2) - 10 * 잘못 누른 횟수, 0..1000 (음수 없음)
- * - 15초까지는 시간 감점 없음. 15~30초는 0.5초당 1점, 30초 이후는 0.25초당 1점 감점(밀리초 연속, 0 미만은 0).
+ * - 점수 = 1000 - 시간 감점 - 10 * 잘못 누른 횟수, 0..1000 (음수 없음)
+ * - 13초까지는 시간 감점 없음. 13초부터 0.25초당 1점(1초당 4점) 감점(밀리초 연속, 0 미만은 0).
  * - 클라이언트는 모든 터치(틀린 것 포함)를 순서대로 보내고, 서버가 재생해 잘못 누른 횟수를 센다.
  * - 25까지 완주하지 못했거나 5초 미만(매크로 의심): 0점
  * - 경과시간은 ElapsedTime 규칙: 서버가 시작 버튼(/begin)을 기록한 경우에만 그럴듯한 clientElapsedMs 를 사용하고,
@@ -31,8 +31,8 @@ public class NumberGridQuestHandler implements TimeRoomQuestHandler {
 
     private static final int GRID_SIZE = 25; // 5x5
     private static final long MIN_MILLISECONDS = 5000; // 5초 미만은 의심 (매크로)
-    private static final long FREE_TIME_MS = 15000;  // 15초까지 시간 감점 없음
-    private static final long FAST_DECAY_MS = 30000; // 30초부터 감점 속도 2배
+    private static final long FREE_TIME_MS = 13000;  // 13초까지 시간 감점 없음 (2026-11-30 15초 → 13초)
+    private static final double PENALTY_PER_SEC = 4.0; // 13초부터 0.25초당 1점 (2026-11-30 단일 구간으로 변경)
     private static final int WRONG_TAP_PENALTY = 10;
     private static final int MAX_TAP_LOG = 500;
 
@@ -117,13 +117,12 @@ public class NumberGridQuestHandler implements TimeRoomQuestHandler {
     }
 
     /**
-     * 점수 = 1000 - (15~30초 구간 0.5초당 1점) - (30초 이후 0.25초당 1점) - 10 * 오답. 0 미만은 0.
-     * 15초까지 1000, 30초 970, 60초 850, 90초 730, 120초 610, 약 272초에 0. 항상 0..1000.
+     * 점수 = 1000 - (13초 이후 0.25초당 1점) - 10 * 오답. 0 미만은 0.
+     * 13초까지 1000, 15초 992, 25초 952, 30초 932, 60초 812, 90초 692, 120초 572, 263초에 0. 항상 0..1000.
      */
     public static int calculateScore(long elapsedMs, int wrongTaps) {
-        double slowSec = Math.max(0, Math.min(elapsedMs, FAST_DECAY_MS) - FREE_TIME_MS) / 1000.0;
-        double fastSec = Math.max(0, elapsedMs - FAST_DECAY_MS) / 1000.0;
-        double timeScore = 1000.0 - 2.0 * slowSec - 4.0 * fastSec;
+        double overSec = Math.max(0, elapsedMs - FREE_TIME_MS) / 1000.0;
+        double timeScore = 1000.0 - PENALTY_PER_SEC * overSec;
         double score = timeScore - WRONG_TAP_PENALTY * Math.max(0, wrongTaps);
         return (int) Math.max(0, Math.min(1000, Math.round(score)));
     }

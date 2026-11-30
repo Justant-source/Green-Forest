@@ -12,8 +12,9 @@ import {
   AttemptAuditDetail,
 } from "@/lib/timeroom/adminApi";
 import { BASE_URL, authHeaders } from "@/lib/events/api";
+import TimeRoomReviewPanel from "@/components/admin/TimeRoomReviewPanel";
 
-type TabView = "results" | "checklist" | "entries" | "nonentrants" | "attempts";
+type TabView = "results" | "checklist" | "entries" | "nonentrants" | "attempts" | "review";
 
 const AUDIT_QUEST_KEYS = ["MEMORY_CARDS", "STOP_WATCH", "NUMBER_GRID"] as const;
 
@@ -58,7 +59,8 @@ export default function TimeRoomAdminPanel() {
   const loadTimeRoomEvents = useCallback(async () => {
     setEventsLoading(true);
     try {
-      const response = await fetch(`${BASE_URL}/api/admin/events`, {
+      // BASE_URL 은 이미 /api 로 끝난다. 관리자용 이벤트 목록 GET 은 없으므로 공개 목록(예정·진행·종료·채점)을 쓴다.
+      const response = await fetch(`${BASE_URL}/events`, {
         method: "GET",
         headers: authHeaders(),
       });
@@ -270,12 +272,12 @@ export default function TimeRoomAdminPanel() {
       {!eventId ? null : (
         <>
       {/* 탭 */}
-      <div className="flex gap-2 mb-4 border-b">
-        {(["results", "checklist", "entries", "nonentrants", "attempts"] as const).map((t) => (
+      <div className="flex gap-2 mb-4 border-b overflow-x-auto">
+        {(["results", "checklist", "entries", "nonentrants", "attempts", "review"] as const).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
-            className={`px-4 py-2 font-medium ${
+            className={`px-4 py-2 font-medium whitespace-nowrap ${
               tab === t
                 ? "text-green-600 border-b-2 border-green-600"
                 : "text-gray-600 hover:text-gray-900"
@@ -287,6 +289,7 @@ export default function TimeRoomAdminPanel() {
             {t === "entries" && "참가자"}
             {t === "nonentrants" && "미입장자"}
             {t === "attempts" && "시도 감사"}
+            {t === "review" && "봇 검토 · 1위 확정"}
           </button>
         ))}
       </div>
@@ -591,6 +594,15 @@ export default function TimeRoomAdminPanel() {
             ))}
           </div>
         </div>
+      )}
+
+      {/* 봇 검토 · 1위 확정 탭 */}
+      {tab === "review" && (
+        <TimeRoomReviewPanel
+          key={eventId}
+          eventId={eventId}
+          onGoResults={() => setTab("results")}
+        />
       )}
         </>
       )}

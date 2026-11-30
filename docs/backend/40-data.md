@@ -90,6 +90,8 @@ erDiagram
 | TimeRoomAward | `time_room_awards` |
 | TimeRoomCell | `time_room_cells` (점령전 5x5 보드, UNIQUE(event_id, idx)) |
 | TimeRoomCellHold | `time_room_cell_holds` (점령전 소유 구간 원장, insert-only; 점수는 SUM) |
+| TimeRoomExclusion | `time_room_exclusions` (관리자 기록 제외. `attempt_id` NULL = 사용자 단위(TERRITORY), `revoked_at` 으로 복구) |
+| TimeRoomQuestConfirmation | `time_room_quest_confirmations` (퀘스트 1위 확정, UNIQUE(event_id, quest_key)) |
 | Conversation | `conversations` |
 | Message | `messages` |
 | PlantGrowth | `plant_growth` |
@@ -143,11 +145,15 @@ erDiagram
 | `backend/db-migrations/set_quest_has_status.sql` |
 | `backend/db-migrations/prod_2026_10_28_gacha_guaranteed.sql` |
 | `backend/db-migrations/prod_2026_11_29_time_room.sql` |
+| `backend/db-migrations/prod_2026_11_30_wish_message_200.sql` |
+| `backend/db-migrations/prod_2026_11_30_time_room_review.sql` |
 
 prod 반영은 운영자가 이 SQL(또는 `SHOW CREATE TABLE` 복사본)을 **직접** 실행한다.
 
 **마이그레이션 갱신 (2026-11-29):**
 - `prod_2026_11_29_time_room.sql`: 신규 테이블 8개 (`time_room_entries`, `time_room_attempts`, `time_room_bests`, `time_room_rank_views`, `time_room_wishes`, `time_room_awards`, `time_room_cells`, `time_room_cell_holds`) + ENUM 2개 ALTER (`drop_transactions.reason_type` TIME_ROOM_SPEND 추가, `events.type` TIME_ROOM 추가). 재실행 가능(`CREATE TABLE IF NOT EXISTS`, `result_*`·`read_at` 은 information_schema 가드 후 ADD). 실행 전 파일 상단 PREFLIGHT 로 prod ENUM 값 목록 확인, 실행 후 POSTCHECK. 2026-11-30 dev 스키마 기반 리허설 2회 + `ddl-auto=validate` 기동 확인.
+- **2026-11-30 갱신 (봇 검토·1위 확정):** `prod_2026_11_30_time_room_review.sql` — 신규 테이블 2개 `time_room_exclusions`, `time_room_quest_confirmations` (`CREATE TABLE IF NOT EXISTS`, 재실행 안전, 기존 테이블 변경 없음). prod 는 `ddl-auto=validate` 이므로 **백엔드 배포 전에** 실행.
+- **2026-11-30 갱신 (덕담 200자):** `prod_2026_11_30_wish_message_200.sql` — `time_room_wishes.message` VARCHAR(100) → VARCHAR(200) (넓히기만, 재실행 안전). `ddl-auto=update` 는 칼럼 길이를 늘리지 않으므로 dev 도 이 SQL 로 반영.
 - **2026-11-29 갱신 (덕담 읽음 확인):** `time_room_wishes.read_at DATETIME(6) NULL` 컬럼 추가 (받은 덕담 읽음 상태 추적).
 
 ---

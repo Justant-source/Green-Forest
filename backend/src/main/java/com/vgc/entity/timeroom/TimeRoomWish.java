@@ -27,7 +27,7 @@ public class TimeRoomWish {
     @JoinColumn(name = "to_user_id", nullable = false)
     private User toUser;
 
-    @Column(name = "message", nullable = false, length = 100)
+    @Column(name = "message", nullable = false, length = 200)
     private String message;
 
     @Column(name = "created_at", nullable = false)

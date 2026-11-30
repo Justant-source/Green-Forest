@@ -471,8 +471,8 @@ public class TimeRoomService {
         if ("TERRITORY".equals(questKey) || "OVERALL".equals(questKey)) {
             territoryService.syncScores(eventId);
         }
-        return "OVERALL".equals(questKey) ? rankingService.overallRanking(eventId)
-                                          : rankingService.questRanking(eventId, questKey);
+        // 관리자 검토(제외) 확정 전에는 원본 순위와 동일, 확정 후에는 조정 후 순위
+        return rankingService.publicRanking(eventId, questKey);
     }
 
     /**
@@ -563,6 +563,15 @@ public class TimeRoomService {
     private Object auditSubmission(Map<String, Object> submission) {
         String json = serializePayload(submission);
         if (json.length() > 4000) {
+            // 입력 기록(inputs)만 먼저 떼어 낸다. 그래도 크면 기존처럼 크기만 남긴다.
+            if (submission.containsKey("inputs")) {
+                Map<String, Object> withoutInputs = new LinkedHashMap<>(submission);
+                withoutInputs.remove("inputs");
+                withoutInputs.put("inputsDropped", true);
+                if (serializePayload(withoutInputs).length() <= 4000) {
+                    return withoutInputs;
+                }
+            }
             return Map.of("truncated", true, "size", json.length());
         }
         return submission;

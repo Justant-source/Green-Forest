@@ -1,20 +1,18 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type SyntheticEvent } from "react";
 import { xmasBtn, xmasBtnSize, xmasInlineError, xmasStatusText } from "../christmas/theme";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
 import { QuestHeader, QuestStatBar, QuestGuide, QuestResultCard, QuestActions, QuestSubmitError, formatElapsed } from "./common";
+import { pushInput, countUntrusted, type InputEntry } from "./inputLog";
 
-const FREE_SEC = 15;
-const FAST_SEC = 30;
+const FREE_SEC = 13;
 const WRONG_PENALTY = 10;
 
-/** 시간 점수: 15초까지 1000, 15~30초 0.5초당 -1, 30초 이후 0.25초당 -1 */
+/** 시간 점수: 13초까지 1000, 이후 0.25초당 -1 (백엔드 NumberGridQuestHandler 와 같아야 함) */
 const timeScoreOf = (ms: number) => {
-  const sec = ms / 1000;
-  const slow = Math.max(0, Math.min(sec, FAST_SEC) - FREE_SEC);
-  const fast = Math.max(0, sec - FAST_SEC);
-  return Math.max(0, 1000 - 2 * slow - 4 * fast);
+  const over = Math.max(0, ms / 1000 - FREE_SEC);
+  return Math.max(0, 1000 - 4 * over);
 };
 
 const estimate = (ms: number, wrong: number) =>
@@ -32,6 +30,7 @@ export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRa
 
   const startRef = useRef(0);
   const tapsRef = useRef<number[]>([]);
+  const inputsRef = useRef<InputEntry[]>([]);
   const finalMsRef = useRef(0);
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -47,6 +46,7 @@ export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRa
 
   const beginPlay = () => {
     tapsRef.current = [];
+    inputsRef.current = [];
     startRef.current = performance.now();
     setNextNum(1);
     setWrong(0);
@@ -81,7 +81,13 @@ export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRa
     setPhase("submitting");
     setError(null);
     try {
-      const res = await onSubmit({ taps: tapsRef.current, completed: true, clientElapsedMs: ms });
+      const res = await onSubmit({
+        taps: tapsRef.current,
+        completed: true,
+        clientElapsedMs: ms,
+        inputs: inputsRef.current,
+        untrusted: countUntrusted(inputsRef.current),
+      });
       setResult(res);
       setPhase("done");
     } catch (e) {
@@ -90,7 +96,8 @@ export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRa
     }
   };
 
-  const handleCellClick = (num: number, idx: number) => {
+  const handleCellClick = (num: number, idx: number, e: SyntheticEvent) => {
+    if (phase === "playing") pushInput(inputsRef.current, startRef.current, e);
     if (phase !== "playing" || num < nextNum) return;
     tapsRef.current.push(num);
 
@@ -121,7 +128,7 @@ export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRa
     <QuestGuide
       lines={[
         "1부터 25까지 순서대로 최대한 빠르게 터치하세요.",
-        `${FREE_SEC}초까지는 감점이 없고, 15~30초는 0.5초당 -1점, 30초부터는 0.25초당 -1점이에요.`,
+        `${FREE_SEC}초까지는 감점이 없고, ${FREE_SEC}초부터는 0.25초당 -1점이에요.`,
         `잘못 누르면 1회당 -${WRONG_PENALTY}점이에요(게임은 계속돼요).`,
         "25를 누르는 즉시 시간이 멈추고 점수가 자동 제출돼요.",
         "‘게임 시작’을 누르기 전에는 나가도 무료 도전이 사라지지 않아요.",
@@ -200,7 +207,7 @@ export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRa
               return (
                 <button
                   key={idx}
-                  onClick={() => handleCellClick(num, idx)}
+                  onClick={(e) => handleCellClick(num, idx, e)}
                   disabled={phase !== "playing"}
                   className={`relative aspect-square flex items-center justify-center font-bold text-lg md:text-xl rounded-lg transition active:scale-95 ${
                     flashing

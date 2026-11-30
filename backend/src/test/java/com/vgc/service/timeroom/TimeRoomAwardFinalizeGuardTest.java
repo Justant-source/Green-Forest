@@ -9,6 +9,7 @@ import com.vgc.repository.timeroom.TimeRoomAttemptRepository;
 import com.vgc.repository.timeroom.TimeRoomAwardRepository;
 import com.vgc.repository.timeroom.TimeRoomBestRepository;
 import com.vgc.repository.timeroom.TimeRoomEntryRepository;
+import com.vgc.service.timeroom.TimeRoomReviewService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,7 @@ class TimeRoomAwardFinalizeGuardTest {
     private TimeRoomTerritoryService territoryService;
     private EntityManager entityManager;
     private TimeRoomAwardService service;
+    private TimeRoomReviewService reviewService;
 
     @BeforeEach
     void setUp() {
@@ -41,6 +43,7 @@ class TimeRoomAwardFinalizeGuardTest {
         awardRepository = mock(TimeRoomAwardRepository.class);
         territoryService = mock(TimeRoomTerritoryService.class);
         entityManager = mock(EntityManager.class);
+        reviewService = mock(TimeRoomReviewService.class);
         service = new TimeRoomAwardService(
                 eventRepository,
                 mock(TimeRoomEntryRepository.class),
@@ -49,7 +52,8 @@ class TimeRoomAwardFinalizeGuardTest {
                 mock(TimeRoomQuestRegistry.class),
                 entityManager,
                 territoryService,
-                mock(TimeRoomAttemptRepository.class));
+                mock(TimeRoomAttemptRepository.class),
+                reviewService);
     }
 
     private void givenEventEndingAt(LocalDateTime endAt) {
@@ -114,5 +118,31 @@ class TimeRoomAwardFinalizeGuardTest {
 
         assertSame(existing, service.finalize(EVENT_ID, false));
         verify(awardRepository, never()).deleteAll(any());
+    }
+
+    @Test
+    void finalize_notAllQuestsConfirmed_rejectedWith409AndNothingDeleted() {
+        givenEventEndingAt(LocalDateTime.now(KST).minusHours(1));
+        when(awardRepository.countByEventId(EVENT_ID)).thenReturn(0L);
+        doThrow(new ResponseStatusException(HttpStatus.CONFLICT, "모든 퀘스트 1위를 먼저 확정해 주세요."))
+                .when(reviewService).requireReadyForAwards(EVENT_ID);
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.finalize(EVENT_ID, false));
+        assertConflict(e, "모든 퀘스트 1위를 먼저 확정해 주세요.");
+        verify(awardRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void finalize_staleConfirmation_rejectedWith409() {
+        givenEventEndingAt(LocalDateTime.now(KST).minusHours(1));
+        when(awardRepository.countByEventId(EVENT_ID)).thenReturn(0L);
+        doThrow(new ResponseStatusException(HttpStatus.CONFLICT, "확정 이후 순위가 바뀐 퀘스트가 있어요. 다시 확정해 주세요."))
+                .when(reviewService).requireReadyForAwards(EVENT_ID);
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.finalize(EVENT_ID, false));
+        assertConflict(e, "확정 이후 순위가 바뀐 퀘스트가 있어요. 다시 확정해 주세요.");
+        verify(awardRepository, never()).saveAll(any());
     }
 }

@@ -1,0 +1,277 @@
+package com.vgc.service.timeroom;
+
+import com.vgc.entity.User;
+import com.vgc.entity.event.Event;
+import com.vgc.entity.timeroom.TimeRoomAttempt;
+import com.vgc.entity.timeroom.TimeRoomBest;
+import com.vgc.entity.timeroom.TimeRoomExclusion;
+import com.vgc.entity.timeroom.TimeRoomQuestConfirmation;
+import com.vgc.repository.UserRepository;
+import com.vgc.repository.event.EventRepository;
+import com.vgc.repository.timeroom.*;
+import com.vgc.service.timeroom.TimeRoomRankingService.RankRow;
+import com.vgc.service.timeroom.TimeRoomReviewService.ExclusionRequest;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.TypedQuery;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+class TimeRoomReviewServiceTest {
+
+    private static final long EVENT_ID = 3L;
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private static final List<String> KEYS = List.of("MEMORY_CARDS", "STOP_WATCH", "NUMBER_GRID", "TERRITORY", "GOOD_WORDS");
+
+    private EventRepository eventRepository;
+    private EntityManager entityManager;
+    private TimeRoomBestRepository bestRepository;
+    private TimeRoomAttemptRepository attemptRepository;
+    private TimeRoomAwardRepository awardRepository;
+    private TimeRoomCellHoldRepository holdRepository;
+    private TimeRoomExclusionRepository exclusionRepository;
+    private TimeRoomQuestConfirmationRepository confirmationRepository;
+    private TimeRoomReviewService service;
+
+    private final Map<Long, User> users = new HashMap<>();
+
+    @BeforeEach
+    void setUp() {
+        eventRepository = mock(EventRepository.class);
+        entityManager = mock(EntityManager.class);
+        bestRepository = mock(TimeRoomBestRepository.class);
+        attemptRepository = mock(TimeRoomAttemptRepository.class);
+        awardRepository = mock(TimeRoomAwardRepository.class);
+        holdRepository = mock(TimeRoomCellHoldRepository.class);
+        exclusionRepository = mock(TimeRoomExclusionRepository.class);
+        confirmationRepository = mock(TimeRoomQuestConfirmationRepository.class);
+        UserRepository userRepository = mock(UserRepository.class);
+
+        TimeRoomQuestRegistry registry = mock(TimeRoomQuestRegistry.class);
+        List<TimeRoomQuestHandler> handlers = new ArrayList<>();
+        for (String k : KEYS) {
+            TimeRoomQuestHandler h = mock(TimeRoomQuestHandler.class);
+            when(h.key()).thenReturn(k);
+            when(h.title()).thenReturn(k);
+            handlers.add(h);
+        }
+        when(registry.all()).thenReturn(handlers);
+
+        service = new TimeRoomReviewService(eventRepository, entityManager, userRepository, bestRepository,
+                attemptRepository, awardRepository, holdRepository, exclusionRepository, confirmationRepository,
+                registry, mock(TimeRoomTerritoryService.class));
+
+        when(exclusionRepository.findByEventIdAndRevokedAtIsNullOrderByIdAsc(EVENT_ID)).thenReturn(List.of());
+        when(confirmationRepository.findByEventId(EVENT_ID)).thenReturn(List.of());
+    }
+
+    private User user(long id) {
+        User u = new User();
+        u.setId(id);
+        u.setNickname("u" + id);
+        users.put(id, u);
+        return u;
+    }
+
+    private TimeRoomBest best(long uid, String quest, int score, LocalDateTime at) {
+        return new TimeRoomBest(EVENT_ID, user(uid), quest, score, at, 1);
+    }
+
+    private static LocalDateTime t(int minute) {
+        return LocalDateTime.of(2026, 11, 29, 12, 0).plusMinutes(minute);
+    }
+
+    private void givenBests(String quest, TimeRoomBest... rows) {
+        when(bestRepository.findQuestRanking(EVENT_ID, quest)).thenReturn(List.of(rows));
+    }
+
+    private void givenExclusions(TimeRoomExclusion... rows) {
+        when(exclusionRepository.findByEventIdAndRevokedAtIsNullOrderByIdAsc(EVENT_ID)).thenReturn(List.of(rows));
+    }
+
+    private static TimeRoomExclusion attemptExclusion(long id, String quest, long uid, long attemptId) {
+        TimeRoomExclusion e = new TimeRoomExclusion(EVENT_ID, quest, uid, attemptId, "test", 99L, LocalDateTime.now());
+        e.setId(id);
+        return e;
+    }
+
+    private static Event event(LocalDateTime endAt) {
+        Event e = new Event();
+        e.setId(EVENT_ID);
+        e.setEndAt(endAt);
+        return e;
+    }
+
+    @SuppressWarnings("unchecked")
+    private void givenRemainingAttempts(long uid, String quest, Object[]... rows) {
+        TypedQuery<Object[]> q = mock(TypedQuery.class);
+        when(q.setParameter(anyString(), any())).thenReturn(q);
+        when(q.getResultList()).thenReturn(List.of(rows));
+        when(entityManager.createQuery(contains("TimeRoomAttempt"), eq(Object[].class))).thenReturn(q);
+    }
+
+    // ===== 회귀: 제외가 없으면 원본 순위와 동일 =====
+
+    @Test
+    void noExclusions_adjustedQuestRanking_equalsRepositoryRanking() {
+        givenBests("MEMORY_CARDS", best(1, "MEMORY_CARDS", 900, t(1)), best(2, "MEMORY_CARDS", 800, t(2)),
+                best(3, "MEMORY_CARDS", 800, t(3)));
+
+        List<RankRow> adjusted = service.adjustedQuestRanking(EVENT_ID, "MEMORY_CARDS");
+
+        assertEquals(List.of(1L, 2L, 3L), adjusted.stream().map(RankRow::userId).toList());
+        assertEquals(List.of(900, 800, 800), adjusted.stream().map(RankRow::score).toList());
+        assertEquals(List.of(t(1), t(2), t(3)), adjusted.stream().map(RankRow::achievedAt).toList());
+    }
+
+    @Test
+    void noExclusions_adjustedOverall_equalsRepositoryOverall() {
+        givenBests("MEMORY_CARDS", best(1, "MEMORY_CARDS", 500, t(5)), best(2, "MEMORY_CARDS", 400, t(1)));
+        givenBests("STOP_WATCH", best(2, "STOP_WATCH", 700, t(9)));
+        when(bestRepository.findOverallRankingUserIds(EVENT_ID)).thenReturn(List.of(2L, 1L));
+        when(bestRepository.findAllByEventIdAndUserId(EVENT_ID, 2L))
+                .thenReturn(List.of(best(2, "MEMORY_CARDS", 400, t(1)), best(2, "STOP_WATCH", 700, t(9))));
+        when(bestRepository.findAllByEventIdAndUserId(EVENT_ID, 1L))
+                .thenReturn(List.of(best(1, "MEMORY_CARDS", 500, t(5))));
+
+        List<RankRow> overall = service.adjustedOverallRanking(EVENT_ID);
+
+        assertEquals(List.of(2L, 1L), overall.stream().map(RankRow::userId).toList());
+        assertEquals(List.of(1100, 500), overall.stream().map(RankRow::score).toList());
+        assertEquals(List.of(t(9), t(5)), overall.stream().map(RankRow::achievedAt).toList());
+    }
+
+    // ===== 시도 제외 =====
+
+    @Test
+    void attemptExclusion_recomputesOnlyThatUser() {
+        givenBests("MEMORY_CARDS", best(1, "MEMORY_CARDS", 900, t(1)), best(2, "MEMORY_CARDS", 800, t(3)));
+        givenExclusions(attemptExclusion(1L, "MEMORY_CARDS", 1L, 10L));
+        givenRemainingAttempts(1L, "MEMORY_CARDS",
+                new Object[]{10L, 900, t(1)},
+                new Object[]{11L, 700, t(2)});
+
+        List<RankRow> adjusted = service.adjustedQuestRanking(EVENT_ID, "MEMORY_CARDS");
+
+        assertEquals(List.of(2L, 1L), adjusted.stream().map(RankRow::userId).toList());
+        assertEquals(List.of(800, 700), adjusted.stream().map(RankRow::score).toList());
+        assertEquals(t(2), adjusted.get(1).achievedAt());
+    }
+
+    @Test
+    void attemptExclusion_allAttemptsExcluded_userDropped() {
+        givenBests("STOP_WATCH", best(1, "STOP_WATCH", 900, t(1)), best(2, "STOP_WATCH", 800, t(3)));
+        givenExclusions(attemptExclusion(1L, "STOP_WATCH", 1L, 10L));
+        givenRemainingAttempts(1L, "STOP_WATCH", new Object[]{10L, 900, t(1)});
+
+        List<RankRow> adjusted = service.adjustedQuestRanking(EVENT_ID, "STOP_WATCH");
+
+        assertEquals(List.of(2L), adjusted.stream().map(RankRow::userId).toList());
+    }
+
+    @Test
+    void attemptExclusion_sameScoreTie_usesEarliestRemainingSubmission() {
+        givenBests("NUMBER_GRID", best(1, "NUMBER_GRID", 900, t(1)));
+        givenExclusions(attemptExclusion(1L, "NUMBER_GRID", 1L, 10L));
+        givenRemainingAttempts(1L, "NUMBER_GRID",
+                new Object[]{10L, 900, t(1)},
+                new Object[]{11L, 900, t(7)},
+                new Object[]{12L, 900, t(4)});
+
+        RankRow row = service.adjustedQuestRanking(EVENT_ID, "NUMBER_GRID").get(0);
+
+        assertEquals(900, row.score());
+        assertEquals(t(4), row.achievedAt());
+    }
+
+    // ===== 점령전 사용자 제외 =====
+
+    @Test
+    void territoryExclusion_rescoresWithoutExcludedUser() {
+        givenBests("TERRITORY", best(1, "TERRITORY", 1000, t(1)), best(2, "TERRITORY", 600, t(2)));
+        givenExclusions(new TimeRoomExclusion(EVENT_ID, "TERRITORY", 1L, null, "test", 99L, LocalDateTime.now()));
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(event(LocalDateTime.now(KST).minusHours(1))));
+        when(holdRepository.sumMillisByUser(eq(EVENT_ID), any())).thenReturn(List.of(
+                new Object[]{1L, 1000L}, new Object[]{2L, 500L}));
+
+        List<RankRow> adjusted = service.adjustedQuestRanking(EVENT_ID, "TERRITORY");
+
+        assertEquals(1, adjusted.size());
+        assertEquals(2L, adjusted.get(0).userId());
+        assertEquals(1000, adjusted.get(0).score()); // 제외 후 유일한 점령자 = 1위(확정 1000점)
+        assertEquals(t(2), adjusted.get(0).achievedAt()); // achievedAt 은 bests 행 유지
+    }
+
+    // ===== 확정 검증 =====
+
+    @Test
+    void requireReadyForAwards_missingConfirmation_409() {
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.requireReadyForAwards(EVENT_ID));
+        assertEquals(HttpStatus.CONFLICT, e.getStatusCode());
+        assertEquals("모든 퀘스트 1위를 먼저 확정해 주세요.", e.getReason());
+    }
+
+    @Test
+    void requireReadyForAwards_firstChangedAfterConfirm_409() {
+        for (String k : List.of("MEMORY_CARDS", "STOP_WATCH", "NUMBER_GRID", "TERRITORY")) {
+            when(confirmationRepository.findByEventIdAndQuestKey(EVENT_ID, k))
+                    .thenReturn(Optional.of(new TimeRoomQuestConfirmation(EVENT_ID, k, 1L, 900, 99L, t(0))));
+        }
+        when(confirmationRepository.findByEventId(EVENT_ID)).thenReturn(List.of(
+                new TimeRoomQuestConfirmation(EVENT_ID, "MEMORY_CARDS", 1L, 900, 99L, t(0)),
+                new TimeRoomQuestConfirmation(EVENT_ID, "STOP_WATCH", 1L, 900, 99L, t(0)),
+                new TimeRoomQuestConfirmation(EVENT_ID, "NUMBER_GRID", 1L, 900, 99L, t(0)),
+                new TimeRoomQuestConfirmation(EVENT_ID, "TERRITORY", 1L, 900, 99L, t(0))));
+        // 현재 1위가 2번으로 바뀜
+        givenBests("MEMORY_CARDS", best(2, "MEMORY_CARDS", 950, t(1)), best(1, "MEMORY_CARDS", 900, t(0)));
+        givenBests("STOP_WATCH", best(1, "STOP_WATCH", 900, t(0)));
+        givenBests("NUMBER_GRID", best(1, "NUMBER_GRID", 900, t(0)));
+        givenBests("TERRITORY", best(1, "TERRITORY", 900, t(0)));
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.requireReadyForAwards(EVENT_ID));
+        assertEquals("확정 이후 순위가 바뀐 퀘스트가 있어요. 다시 확정해 주세요.", e.getReason());
+    }
+
+    // ===== 입력 검증 =====
+
+    @Test
+    void addExclusion_goodWords_400() {
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.addExclusion(EVENT_ID, 99L, new ExclusionRequest("GOOD_WORDS", 1L, 5L, "x")));
+        assertEquals(HttpStatus.BAD_REQUEST, e.getStatusCode());
+    }
+
+    @Test
+    void addExclusion_blankReason_400() {
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.addExclusion(EVENT_ID, 99L, new ExclusionRequest("STOP_WATCH", 1L, 5L, "   ")));
+        assertEquals(HttpStatus.BAD_REQUEST, e.getStatusCode());
+    }
+
+    @Test
+    void addExclusion_territoryWithAttempt_400() {
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.addExclusion(EVENT_ID, 99L, new ExclusionRequest("TERRITORY", 1L, 5L, "x")));
+        assertEquals(HttpStatus.BAD_REQUEST, e.getStatusCode());
+    }
+
+    @Test
+    void confirm_beforeEventEnd_409() {
+        when(entityManager.find(eq(Event.class), eq(EVENT_ID), any(jakarta.persistence.LockModeType.class))).thenReturn(event(LocalDateTime.now(KST).plusDays(1)));
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.confirm(EVENT_ID, 99L, "STOP_WATCH"));
+        assertEquals(HttpStatus.CONFLICT, e.getStatusCode());
+        assertEquals("이벤트 종료 후에 확정할 수 있어요.", e.getReason());
+    }
+}

@@ -101,7 +101,7 @@ export const timeRoomAdminApi = {
    */
   async getResults(eventId: number): Promise<TimeRoomResultsResponse> {
     const response = await fetch(
-      `${BASE_URL}/api/admin/time-room/${eventId}/results`,
+      `${BASE_URL}/admin/time-room/${eventId}/results`,
       {
         method: "GET",
         headers: authHeaders(),
@@ -119,7 +119,7 @@ export const timeRoomAdminApi = {
     force = false
   ): Promise<FinalizeAwardsResponse> {
     const response = await fetch(
-      `${BASE_URL}/api/admin/time-room/${eventId}/awards/finalize${force ? "?force=true" : ""}`,
+      `${BASE_URL}/admin/time-room/${eventId}/awards/finalize${force ? "?force=true" : ""}`,
       {
         method: "POST",
         headers: authHeaders(),
@@ -143,7 +143,7 @@ export const timeRoomAdminApi = {
   ): Promise<AttemptAuditRow[]> {
     const params = new URLSearchParams({ questKey, limit: String(limit) });
     const response = await fetch(
-      `${BASE_URL}/api/admin/time-room/${eventId}/attempts?${params.toString()}`,
+      `${BASE_URL}/admin/time-room/${eventId}/attempts?${params.toString()}`,
       {
         method: "GET",
         headers: authHeaders(),
@@ -165,7 +165,7 @@ export const timeRoomAdminApi = {
     attemptId: number
   ): Promise<AttemptAuditDetail> {
     const response = await fetch(
-      `${BASE_URL}/api/admin/time-room/${eventId}/attempts/${attemptId}`,
+      `${BASE_URL}/admin/time-room/${eventId}/attempts/${attemptId}`,
       {
         method: "GET",
         headers: authHeaders(),
@@ -184,7 +184,7 @@ export const timeRoomAdminApi = {
    */
   async getAwards(eventId: number): Promise<AwardChecklistDto[]> {
     const response = await fetch(
-      `${BASE_URL}/api/admin/time-room/${eventId}/awards`,
+      `${BASE_URL}/admin/time-room/${eventId}/awards`,
       {
         method: "GET",
         headers: authHeaders(),
@@ -202,7 +202,7 @@ export const timeRoomAdminApi = {
     awardId: number
   ): Promise<AwardChecklistDto> {
     const response = await fetch(
-      `${BASE_URL}/api/admin/time-room/${eventId}/awards/${awardId}/delivered`,
+      `${BASE_URL}/admin/time-room/${eventId}/awards/${awardId}/delivered`,
       {
         method: "PATCH",
         headers: authHeaders(),
@@ -217,7 +217,7 @@ export const timeRoomAdminApi = {
    */
   async getEntries(eventId: number): Promise<EntryDto[]> {
     const response = await fetch(
-      `${BASE_URL}/api/admin/time-room/${eventId}/entries`,
+      `${BASE_URL}/admin/time-room/${eventId}/entries`,
       {
         method: "GET",
         headers: authHeaders(),
@@ -232,7 +232,7 @@ export const timeRoomAdminApi = {
    */
   async addEntry(eventId: number, userId: number): Promise<EntryAddResponse> {
     const response = await fetch(
-      `${BASE_URL}/api/admin/time-room/${eventId}/entries`,
+      `${BASE_URL}/admin/time-room/${eventId}/entries`,
       {
         method: "POST",
         headers: authHeaders(),
@@ -248,7 +248,7 @@ export const timeRoomAdminApi = {
    */
   async getNonEntrants(eventId: number): Promise<UserDto[]> {
     const response = await fetch(
-      `${BASE_URL}/api/admin/time-room/${eventId}/non-entrants`,
+      `${BASE_URL}/admin/time-room/${eventId}/non-entrants`,
       {
         method: "GET",
         headers: authHeaders(),

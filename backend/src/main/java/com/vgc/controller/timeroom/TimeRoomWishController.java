@@ -230,7 +230,7 @@ public class TimeRoomWishController {
         String m = e.getMessage() == null ? "" : e.getMessage();
         String msg;
         if (m.startsWith("Cannot send wishes to more than")) msg = "덕담은 최대 5명에게만 보낼 수 있어요.";
-        else if (m.contains("Message must be")) msg = "덕담은 1~100자로 써 주세요.";
+        else if (m.contains("Message must be")) msg = "덕담은 1~200자로 써 주세요.";
         else if (m.contains("to self")) msg = "나 자신에게는 보낼 수 없어요.";
         else if (m.contains("has not entered")) msg = "시간의 방에 입장한 동료에게만 보낼 수 있어요.";
         else if (m.contains("not ACTIVE")) msg = "지금은 덕담을 보낼 수 없어요.";

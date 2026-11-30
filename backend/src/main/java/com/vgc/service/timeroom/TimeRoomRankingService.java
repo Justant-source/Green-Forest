@@ -14,9 +14,20 @@ import java.time.LocalDateTime;
 @Service
 public class TimeRoomRankingService {
     private final TimeRoomBestRepository bestRepository;
+    private final TimeRoomReviewService reviewService;
 
-    public TimeRoomRankingService(TimeRoomBestRepository bestRepository) {
+    public TimeRoomRankingService(TimeRoomBestRepository bestRepository, TimeRoomReviewService reviewService) {
         this.bestRepository = bestRepository;
+        this.reviewService = reviewService;
+    }
+
+    /**
+     * 공개 랭킹 (관리자 검토 확정 여부에 따라 조정 후/원본 순위). 확정이 없으면 원본 순위와 동일.
+     * GOOD_WORDS 는 빈 목록.
+     */
+    @Transactional(readOnly = true)
+    public List<RankRow> publicRanking(Long eventId, String questKey) {
+        return reviewService.publicRanking(eventId, questKey);
     }
 
     /**

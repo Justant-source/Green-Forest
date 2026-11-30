@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type SyntheticEvent } from "react";
 import { xmasBtn, xmasBtnSize, xmasInlineError, xmasStatusText } from "../christmas/theme";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
 import { QuestHeader, QuestStatBar, QuestGuide, QuestResultCard, QuestActions, QuestSubmitError, formatElapsed } from "./common";
+import { pushInput, countUntrusted, type InputEntry } from "./inputLog";
 
 const TARGET_MS = 10000;
 
@@ -42,6 +43,7 @@ export default function StopWatch({
   const startRef = useRef(0);
   const rafRef = useRef<number | null>(null);
   const finalMsRef = useRef(0);
+  const inputsRef = useRef<InputEntry[]>([]);
 
   // 화면 표시용 루프 (실제 값은 performance.now 차이로 매 프레임 계산)
   useEffect(() => {
@@ -57,6 +59,7 @@ export default function StopWatch({
   }, [phase]);
 
   const beginPlay = () => {
+    inputsRef.current = [];
     startRef.current = performance.now();
     setElapsed(0);
     setPhase("playing");
@@ -86,7 +89,11 @@ export default function StopWatch({
     setPhase("submitting");
     setError(null);
     try {
-      const res = await onSubmit({ clientElapsedMs: ms });
+      const res = await onSubmit({
+        clientElapsedMs: ms,
+        inputs: inputsRef.current,
+        untrusted: countUntrusted(inputsRef.current),
+      });
       setResult(res);
       setPhase("done");
     } catch (e) {
@@ -96,7 +103,8 @@ export default function StopWatch({
   };
 
   // 멈추는 즉시 정지 + 자동 제출
-  const stop = () => {
+  const stop = (e: SyntheticEvent) => {
+    pushInput(inputsRef.current, startRef.current, e);
     const ms = Math.round(performance.now() - startRef.current);
     finalMsRef.current = ms;
     setElapsed(ms);
@@ -176,7 +184,7 @@ export default function StopWatch({
       )}
 
       {phase === "playing" && (
-        <button onClick={stop} className={`max-w-sm ${xmasBtn.primary} w-full px-6 py-6 text-xl ring-4 ring-yellow-300`} data-testid="stopwatch-stop-button">
+        <button onClick={(e) => stop(e)} className={`max-w-sm ${xmasBtn.primary} w-full px-6 py-6 text-xl ring-4 ring-yellow-300`} data-testid="stopwatch-stop-button">
           멈추기
         </button>
       )}

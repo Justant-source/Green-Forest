@@ -199,8 +199,8 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
     const trimmedMessage = message.trim();
     const nonWhitespaceLength = countNonWhitespace(trimmedMessage);
 
-    if (nonWhitespaceLength < 1 || trimmedMessage.length > 100) {
-      setError("메시지는 1~100자(공백 제외 1자 이상)여야 합니다.");
+    if (nonWhitespaceLength < 1 || trimmedMessage.length > 200) {
+      setError("메시지는 1~200자(공백 제외 1자 이상)여야 합니다.");
       return;
     }
 
@@ -404,17 +404,17 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
           {/* 메시지 입력 */}
           <div>
             <label className="block text-sm font-bold text-green-800 mb-2">
-              덕담 작성 ({countNonWhitespace(message)}/100자, 공백 제외)
+              덕담 작성 ({countNonWhitespace(message)}/200자, 공백 제외)
             </label>
             <textarea
               value={message}
-              onChange={(e) => setMessage(e.target.value.slice(0, 100))}
+              onChange={(e) => setMessage(e.target.value.slice(0, 200))}
               disabled={submitting || sentCount >= maxWishes || availableTargets.length === 0}
-              placeholder="1~100자 사이의 덕담을 작성하세요"
+              placeholder="1~200자 사이의 덕담을 작성하세요"
               rows={4}
               className="w-full px-3 py-2 border border-red-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-400 disabled:bg-gray-100 disabled:cursor-not-allowed resize-none"
             />
-            <div className="text-xs text-gray-500 mt-1">공백 제외 최소 1자 이상, 최대 100자까지 입력 가능합니다.</div>
+            <div className="text-xs text-gray-500 mt-1">공백 제외 최소 1자 이상, 최대 200자까지 입력 가능합니다.</div>
           </div>
 
           {/* 보내기 버튼 */}
@@ -424,7 +424,7 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
               submitting ||
               !selectedTargetId ||
               countNonWhitespace(message) < 1 ||
-              message.length > 100 ||
+              message.length > 200 ||
               sentCount >= maxWishes
             }
             className={`${xmasBtn.primary} ${xmasBtnSize.md}`}
@@ -443,7 +443,7 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
                       <span className="font-bold text-green-800">To. {w.toUserNickname}</span>
                       {w.readAt && <span className="text-xs font-semibold text-green-700">✓ 읽음</span>}
                     </div>
-                    <div className="text-gray-700 mb-1">{w.message}</div>
+                    <div className="text-gray-700 mb-1 whitespace-pre-wrap break-words">{w.message}</div>
                     <div className="text-xs text-gray-500">
                       {new Date(w.createdAt).toLocaleString("ko-KR", {
                         month: "2-digit",

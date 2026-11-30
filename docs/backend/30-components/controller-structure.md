@@ -113,6 +113,7 @@ flowchart TB
 | `PhotoExhibitionAdminController` | `/api/admin/events/{eventId}/photo-exhibition` |
 | `AdminRequestController` | `/api/admin/requests` |
 | `TimeRoomAdminController` | `/api/admin/time-room/{eventId}` |
+| `TimeRoomSuspicionController` | `/api/admin/time-room/{eventId}/suspicion` |
 | `EventController` | `/api/events` |
 | `PhotoBingoController` | `/api/events/{eventId}/photo-bingo` |
 | `PhotoExhibitionController` | `/api/events/{eventId}/photo-exhibition` |
@@ -138,7 +139,7 @@ flowchart TB
 
 `TimeRoomWishController` `/api/time-room/{eventId}/wishes` (인증 필수): 덕담 엔드포인트 7개. 랭킹 없음, 보낸 덕담 1개당 200점(최대 5명·1000점).
 - `GET /targets` — 덕담 대상 목록(`id,nickname,name,alreadySent`). 대상 선택은 실명(`name`)으로 하므로 일반 사용자에게도 실명을 준다(2026-11-30 사용자 결정). 프론트는 `실명 님`(직함 지정자는 `실명 직함님`) 드롭다운으로 표시.
-- `POST /` — 덕담 전송 `{toUserId,message(1~100자)}`. 수신자별 멱등.
+- `POST /` — 덕담 전송 `{toUserId,message(1~200자)}`. 수신자별 멱등.
 - `GET /mine` — 내가 보낸 덕담(`readAt` 포함).
 - `GET /received` — 내가 받은 덕담(언제든, 종료 후에도).
 - `POST /{wishId}/read` — 읽음 처리(수신자만).
@@ -147,11 +148,11 @@ flowchart TB
 
 `TimeRoomTerritoryController` `/api/time-room/{eventId}/territory` (인증 필수): 시간 조각 점령전(`TERRITORY`) 엔드포인트 2개. 응답의 시각은 모두 epoch ms.
 - `GET /` — 5x5 보드(칸 소유자 id·닉네임·잠금 만료) + 내 보유 칸 수·누적 보유 시간(`myHoldMs`)·쿨다운·실시간 내 점수(`myScore`, 종료 전 1위 999·종료 후 `scoreFinal=true` 이면 1000) (클라이언트가 `myHoldMs` 기준으로 보간). 순위는 응답·push에 포함하지 않으며, 다른 퀘스트와 같이 랭킹 목록(`GET /ranking`)으로 조회하며 1~3위 점수만 `/ranking/top`(10💧, 1분간 공개)으로 확인한다.
-- `POST /claim` — 칸 점령 `{cell:0..24}`. 사용자 행 FOR UPDATE → 칸 행 FOR UPDATE 순으로 직렬화(READ_COMMITTED). 잠금 10초·쿨다운 3초·최대 4칸. 400(내 칸/종료)·403(미입장)·409(잠금/쿨다운/최대/DB 잠금 경합). 커밋 후 `/topic/time-room/{eventId}/territory` 로 공개 보드를 push(150ms 합치기). 운영 환경은 `NEXT_PUBLIC_WS_URL` 미설정이라 클라이언트 2초 폴링이 주 채널.
+- `POST /claim` — 칸 점령 `{cell:0..24}`. 사용자 행 FOR UPDATE → 칸 행 FOR UPDATE 순으로 직렬화(READ_COMMITTED). 잠금 10초·쿨다운 3초·최대 4칸. 400(내 칸/종료)·403(미입장)·409(잠금/쿨다운/최대/DB 잠금 경합). 커밋 후 `/topic/time-room/{eventId}/territory` 로 공개 보드를 push(150ms 합치기). 운영 환경은 `NEXT_PUBLIC_WS_URL` 미설정이라 클라이언트 2초 폴링이 주 채널. 본문의 선택 필드 `trusted`(클릭 `isTrusted`)는 동작에 영향 없이 의심 리포트 메모리 카운터에만 쓰인다.
 
-`TimeRoomAdminController` `/api/admin/time-room/{eventId}` (관리자): 시상 관리 엔드포인트 9개.
+`TimeRoomAdminController` `/api/admin/time-room/{eventId}` (관리자): 시상 관리 엔드포인트 9개 + 봇 검토 5개.
 - `GET /results` — 순위 미리보기.
-- `POST /awards/finalize[?force=true]` — 시상 확정 (비관적 락). 이벤트 종료 전 409. `force=true` 는 삭제 후 재계산하되 지급 처리된 상이 있으면 409.
+- `POST /awards/finalize[?force=true]` — 시상 확정 (비관적 락). 이벤트 종료 전 409. 순위 대상 4개 퀘스트(MEMORY_CARDS·STOP_WATCH·NUMBER_GRID·TERRITORY) 1위 확정이 모두 없으면 409, 확정 이후 보정 1위가 바뀐 퀘스트가 있으면 409. 시상은 제외를 반영한 보정 순위로 계산(제외 없으면 원본과 동일). `force=true` 는 삭제 후 재계산하되 지급 처리된 상이 있으면 409.
 - `GET /awards` — 확정된 시상 목록 (지급 체크).
 - `PATCH /awards/{id}/delivered` — 배송 상태 토글.
 - `GET /entries` — 참가자 목록.
@@ -159,6 +160,17 @@ flowchart TB
 - `GET /non-entrants` — 미입장자 목록.
 - `GET /attempts?questKey=&limit=50` — 제출된 시도 감사 목록(점수순, `serverElapsedMs·clientElapsedMs·begun·flags[NOT_BEGUN, CLIENT_GAP>1.5s, NO_AUDIT]`).
 - `GET /attempts/{attemptId}` — 시도 1건의 `_audit` 원본(제출 본문 포함).
+- `GET /review` — 봇 검토 화면 데이터: 퀘스트별 원본/보정 점수 순위, 1위 확정 상태(`stale`), 보정 종합 순위, 활성 제외 목록.
+- `POST /exclusions` `{questKey, userId, attemptId?, reason(1~300자)}` — 기록 제외. MEMORY_CARDS·STOP_WATCH·NUMBER_GRID 는 시도 단위(`attemptId` 필수, 남은 정상 시도 중 최고점 인정), TERRITORY 는 사용자 단위(`attemptId` 금지, 나머지 사용자 점수 재계산). 원본 점수는 변경하지 않음. 같은 활성 제외는 멱등. 퀘스트 확정 중이거나 시상 확정 후 409.
+- `DELETE /exclusions/{id}` — 제외 복구(`revoked_at` 기록). 409 조건 동일.
+- `POST /quests/{questKey}/confirm` — 보정 순위 현재 1위를 확정(재확정은 덮어쓰기). 이벤트 종료 전·시상 확정 후 409.
+- `DELETE /quests/{questKey}/confirm` — 확정 취소. 시상 확정 후 409.
+
+공개 랭킹(`GET /api/time-room/{eventId}/ranking`)은 해당 퀘스트가 확정된 경우에만 보정 순위, 종합은 4개 퀘스트가 모두 확정된 경우에만 보정 순위를 쓴다. 그 외에는 기존과 동일한 원본 순위.
+
+`TimeRoomSuspicionController` `GET /api/admin/time-room/{eventId}/suspicion?questKey=` (관리자): 봇 의심 리포트(읽기 전용). 사용자별 `level`(HIGH/MEDIUM/NONE)·`reasons`·`flaggedAttempts[evidence]`·`metrics`. 신호: 기억의 조각 8~9회 완주, 초침 ±20ms 반복·CLIENT_GAP, 숫자판 8/10초 미만, 입력 로그(`inputs`·`untrusted`: 비신뢰 입력·60ms 미만 간격·간격 변동계수·중앙 좌표), `/begin` 누락, 시도 40회 초과, 점령전 잠금 해제 직후 200ms 내 점령·3시간 연속 활동·간격 변동계수·보드 조회율·비신뢰 클릭(메모리 카운터, 재시작 시 초기화). 임계값은 `TimeRoomSuspicionService` 상수. 표시만 하며 차단하지 않는다.
+
+퀘스트 제출 본문의 선택 필드 `inputs`(최대 200개 `[tMs, xPct, yPct, trusted]`)·`untrusted` 는 채점에 쓰지 않고 `_audit` 에만 남는다. 제출 본문 직렬화가 4000자를 넘으면 `inputs` 를 먼저 빼고(`inputsDropped:true`) 그래도 크면 기존처럼 크기만 기록.
 
 Idempotency-Key 범위: 사용자별 스코프.
 

@@ -6,6 +6,7 @@ import com.vgc.entity.timeroom.TimeRoomEntry;
 import com.vgc.repository.UserRepository;
 import com.vgc.repository.timeroom.TimeRoomEntryRepository;
 import com.vgc.service.timeroom.TimeRoomAwardService;
+import com.vgc.service.timeroom.TimeRoomReviewService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -24,13 +25,16 @@ public class TimeRoomAdminController {
     private final TimeRoomAwardService awardService;
     private final TimeRoomEntryRepository entryRepository;
     private final UserRepository userRepository;
+    private final TimeRoomReviewService reviewService;
 
     public TimeRoomAdminController(TimeRoomAwardService awardService,
                                    TimeRoomEntryRepository entryRepository,
-                                   UserRepository userRepository) {
+                                   UserRepository userRepository,
+                                   TimeRoomReviewService reviewService) {
         this.awardService = awardService;
         this.entryRepository = entryRepository;
         this.userRepository = userRepository;
+        this.reviewService = reviewService;
     }
 
     private User requireAdmin(Authentication auth) {
@@ -222,6 +226,60 @@ public class TimeRoomAdminController {
         }
 
         return nonEntrants;
+    }
+
+    /**
+     * 부정 의심 검토 화면 데이터: 퀘스트별 원본/조정 순위, 확정 상태, 활성 제외 목록.
+     */
+    @GetMapping("/review")
+    public TimeRoomReviewService.ReviewView review(@PathVariable Long eventId, Authentication auth) {
+        requireAdmin(auth);
+        return reviewService.review(eventId);
+    }
+
+    /**
+     * 시도(또는 TERRITORY 사용자) 제외 추가. 같은 활성 제외가 있으면 기존 행을 돌려준다.
+     */
+    @PostMapping("/exclusions")
+    public TimeRoomReviewService.ExclusionView addExclusion(@PathVariable Long eventId,
+                                                            @RequestBody TimeRoomReviewService.ExclusionRequest request,
+                                                            Authentication auth) {
+        User admin = requireAdmin(auth);
+        return reviewService.addExclusion(eventId, admin.getId(), request);
+    }
+
+    /**
+     * 제외 취소 (소프트 삭제). 이미 취소된 경우 200 으로 현재 상태를 돌려준다.
+     */
+    @DeleteMapping("/exclusions/{exclusionId}")
+    public TimeRoomReviewService.ExclusionView revokeExclusion(@PathVariable Long eventId,
+                                                               @PathVariable Long exclusionId,
+                                                               Authentication auth) {
+        User admin = requireAdmin(auth);
+        return reviewService.revokeExclusion(eventId, admin.getId(), exclusionId);
+    }
+
+    /**
+     * 퀘스트 1위 확정 (이벤트 종료 후, 조정 후 현재 1위를 저장). 재확정은 덮어쓴다.
+     */
+    @PostMapping("/quests/{questKey}/confirm")
+    public TimeRoomReviewService.ConfirmedView confirmQuest(@PathVariable Long eventId,
+                                                            @PathVariable String questKey,
+                                                            Authentication auth) {
+        User admin = requireAdmin(auth);
+        return reviewService.confirm(eventId, admin.getId(), questKey.trim());
+    }
+
+    /**
+     * 퀘스트 1위 확정 취소. 시상 확정 후에는 409.
+     */
+    @DeleteMapping("/quests/{questKey}/confirm")
+    public Map<String, Object> unconfirmQuest(@PathVariable Long eventId,
+                                              @PathVariable String questKey,
+                                              Authentication auth) {
+        requireAdmin(auth);
+        reviewService.unconfirm(eventId, questKey.trim());
+        return Map.of("questKey", questKey.trim(), "confirmed", false);
     }
 
     // ===== DTO =====

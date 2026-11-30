@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect, useRef, type ComponentType } from "react";
+import { useState, useEffect, useRef, type ComponentType, type SyntheticEvent } from "react";
 import { ChristmasTree, GiftBox } from "../christmas/ChristmasDecor";
 import { IconSantaHat, IconStar, IconBell, IconSnowman, IconCandyCane, IconHolly, IconSnowflake } from "../christmas/XmasIcons";
 import { xmasBtn, xmasBtnSize, xmasInlineError, xmasStatusText } from "../christmas/theme";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
 import { QuestHeader, QuestStatBar, QuestGuide, QuestResultCard, QuestActions, QuestSubmitError, formatElapsed } from "./common";
+import { pushInput, countUntrusted, type InputEntry } from "./inputLog";
 
 // 카드 그림 8종 (서버가 주는 0~7 번호에 대응). 이모지는 기기마다 달라 보여서 SVG 로 고정한다.
 const SYMBOLS: Array<ComponentType<{ className?: string }>> = [
@@ -41,6 +42,7 @@ export default function MemoryCards({ attempt, onSubmit, onClose, onRestart, onR
   const [error, setError] = useState<string | null>(null);
 
   const flipsRef = useRef<number[]>([]);
+  const inputsRef = useRef<InputEntry[]>([]);
   const startRef = useRef(0);
   const finalMsRef = useRef(0);
   const lockRef = useRef(false);
@@ -55,6 +57,7 @@ export default function MemoryCards({ attempt, onSubmit, onClose, onRestart, onR
   }, [phase]);
 
   const beginPlay = () => {
+    inputsRef.current = [];
     startRef.current = performance.now();
     setElapsedMs(0);
     setPhase("playing");
@@ -82,7 +85,12 @@ export default function MemoryCards({ attempt, onSubmit, onClose, onRestart, onR
     setPhase("submitting");
     setError(null);
     try {
-      const res = await onSubmit({ flips: flipsRef.current, clientElapsedMs: ms });
+      const res = await onSubmit({
+        flips: flipsRef.current,
+        clientElapsedMs: ms,
+        inputs: inputsRef.current,
+        untrusted: countUntrusted(inputsRef.current),
+      });
       setResult(res);
       setPhase("done");
     } catch (e) {
@@ -91,7 +99,8 @@ export default function MemoryCards({ attempt, onSubmit, onClose, onRestart, onR
     }
   };
 
-  const handleCardClick = (idx: number) => {
+  const handleCardClick = (idx: number, e: SyntheticEvent) => {
+    if (phase === "playing") pushInput(inputsRef.current, startRef.current, e);
     if (phase !== "playing" || lockRef.current) return;
     if (matched[idx] || flipped.includes(idx)) return;
 
@@ -200,7 +209,7 @@ export default function MemoryCards({ attempt, onSubmit, onClose, onRestart, onR
           return (
             <button
               key={idx}
-              onClick={() => handleCardClick(idx)}
+              onClick={(e) => handleCardClick(idx, e)}
               disabled={phase !== "playing" || matched[idx]}
               className={`aspect-square flex items-center justify-center rounded-xl transition-all shadow-md ${
                 matched[idx]

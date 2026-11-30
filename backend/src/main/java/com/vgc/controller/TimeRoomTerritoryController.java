@@ -3,6 +3,7 @@ package com.vgc.controller;
 import com.vgc.entity.User;
 import com.vgc.repository.UserRepository;
 import com.vgc.service.timeroom.TimeRoomBoardInitializer;
+import com.vgc.service.timeroom.TimeRoomSuspicionService;
 import com.vgc.service.timeroom.TimeRoomTerritoryService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,11 +23,14 @@ public class TimeRoomTerritoryController {
     private final TimeRoomTerritoryService territoryService;
     private final UserRepository userRepository;
     private final TimeRoomBoardInitializer boardInitializer;
+    private final TimeRoomSuspicionService suspicionService;
 
     public TimeRoomTerritoryController(TimeRoomTerritoryService territoryService,
                                       UserRepository userRepository,
-                                      TimeRoomBoardInitializer boardInitializer) {
+                                      TimeRoomBoardInitializer boardInitializer,
+                                      TimeRoomSuspicionService suspicionService) {
         this.boardInitializer = boardInitializer;
+        this.suspicionService = suspicionService;
         this.territoryService = territoryService;
         this.userRepository = userRepository;
     }
@@ -43,6 +47,7 @@ public class TimeRoomTerritoryController {
     @GetMapping
     public ResponseEntity<?> getBoard(@PathVariable Long eventId, Authentication auth) {
         User user = getCurrentUser(auth);
+        suspicionService.recordBoardGet(eventId, user.getId());
         boardInitializer.ensure(eventId);
         var board = territoryService.getBoard(eventId, user);
         return ResponseEntity.ok(board);
@@ -59,6 +64,18 @@ public class TimeRoomTerritoryController {
                                        @RequestBody Map<String, Object> body,
                                        Authentication auth) {
         User user = getCurrentUser(auth);
+        suspicionService.recordClaimCall(eventId, user.getId(), Boolean.FALSE.equals(body.get("trusted")));
+        try {
+            return doClaim(eventId, user, body);
+        } catch (ResponseStatusException e) {
+            if (e.getStatusCode().is4xxClientError()) {
+                suspicionService.recordRejectedClaim(eventId, user.getId());
+            }
+            throw e;
+        }
+    }
+
+    private ResponseEntity<?> doClaim(Long eventId, User user, Map<String, Object> body) {
         Object cellObj = body.get("cell");
         if (cellObj == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "cell 필드가 없습니다.");

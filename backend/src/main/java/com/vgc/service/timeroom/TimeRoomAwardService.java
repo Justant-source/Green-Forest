@@ -7,7 +7,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vgc.entity.timeroom.TimeRoomAttempt;
 import com.vgc.entity.timeroom.TimeRoomAward;
 import com.vgc.entity.timeroom.TimeRoomAwardTier;
-import com.vgc.entity.timeroom.TimeRoomBest;
 import com.vgc.entity.timeroom.TimeRoomEntry;
 import com.vgc.repository.event.EventRepository;
 import com.vgc.repository.timeroom.TimeRoomAttemptRepository;
@@ -45,6 +44,7 @@ public class TimeRoomAwardService {
     private final EntityManager entityManager;
     private final TimeRoomTerritoryService territoryService;
     private final TimeRoomAttemptRepository attemptRepository;
+    private final TimeRoomReviewService reviewService;
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
@@ -57,7 +57,8 @@ public class TimeRoomAwardService {
                                TimeRoomQuestRegistry questRegistry,
                                EntityManager entityManager,
                                TimeRoomTerritoryService territoryService,
-                               TimeRoomAttemptRepository attemptRepository) {
+                               TimeRoomAttemptRepository attemptRepository,
+                               TimeRoomReviewService reviewService) {
         this.eventRepository = eventRepository;
         this.entryRepository = entryRepository;
         this.bestRepository = bestRepository;
@@ -66,6 +67,7 @@ public class TimeRoomAwardService {
         this.entityManager = entityManager;
         this.territoryService = territoryService;
         this.attemptRepository = attemptRepository;
+        this.reviewService = reviewService;
     }
 
     private static LocalDateTime nowKst() {
@@ -240,12 +242,16 @@ public class TimeRoomAwardService {
         }
 
         // 기존 상을 모두 삭제하고 재계산 (force 모드)
-        if (force && existingCount > 0) {
-            List<TimeRoomAward> existing = awardRepository.findByEventId(eventId);
-            // 지급 기록 보호: 한 건이라도 지급 완료면 재계산하지 않는다.
-            if (existing.stream().anyMatch(TimeRoomAward::isDelivered)) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 지급 처리된 상이 있어 재계산할 수 없어요.");
-            }
+        List<TimeRoomAward> existing = (force && existingCount > 0) ? awardRepository.findByEventId(eventId) : List.of();
+        // 지급 기록 보호: 한 건이라도 지급 완료면 재계산하지 않는다.
+        if (existing.stream().anyMatch(TimeRoomAward::isDelivered)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 지급 처리된 상이 있어 재계산할 수 없어요.");
+        }
+
+        // 검토 확정 검증: 4개 퀘스트 1위 확정 + 확정 이후 1위 변동 없음
+        reviewService.requireReadyForAwards(eventId);
+
+        if (!existing.isEmpty()) {
             awardRepository.deleteAll(existing);
             // 같은 (event,user,tier,quest) 키를 재삽입하므로 DELETE를 먼저 반영 (Hibernate는 INSERT를 DELETE보다 먼저 flush)
             awardRepository.flush();
@@ -271,8 +277,10 @@ public class TimeRoomAwardService {
             return awards;
         }
 
-        // 2. 종합 1위 계산
-        List<Long> overallRankUserIds = bestRepository.findOverallRankingUserIds(eventId);
+        // 2. 종합 1위 계산 (관리자 검토 제외를 반영한 조정 후 순위)
+        List<Long> overallRankUserIds = reviewService.adjustedOverallRanking(eventId).stream()
+                .map(TimeRoomRankingService.RankRow::userId)
+                .toList();
         Long firstPlaceUserId = !overallRankUserIds.isEmpty() ? overallRankUserIds.get(0) : null;
 
         if (firstPlaceUserId != null) {
@@ -285,13 +293,13 @@ public class TimeRoomAwardService {
         for (TimeRoomQuestHandler handler : questRegistry.all()) {
             String questKey = handler.key();
             if ("GOOD_WORDS".equals(questKey)) continue; // 덕담은 랭킹을 매기지 않으므로 퀘스트 1위 상이 없다
-            List<TimeRoomBest> ranking = bestRepository.findQuestRanking(eventId, questKey);
+            List<TimeRoomRankingService.RankRow> ranking = reviewService.adjustedQuestRanking(eventId, questKey);
 
             // 1위 찾기 (FIRST 및 이미 SECOND 수상자 제외)
-            for (TimeRoomBest best : ranking) {
-                Long candidateUserId = best.getUser().getId();
+            for (TimeRoomRankingService.RankRow row : ranking) {
+                Long candidateUserId = row.userId();
                 if (!candidateUserId.equals(firstPlaceUserId) && !secondPlaceUsers.contains(candidateUserId)) {
-                    User secondPlaceUser = best.getUser();
+                    User secondPlaceUser = entityManager.getReference(User.class, candidateUserId);
                     awards.add(new TimeRoomAward(eventId, secondPlaceUser, TimeRoomAwardTier.SECOND, questKey));
                     secondPlaceUsers.add(candidateUserId);
                     break;

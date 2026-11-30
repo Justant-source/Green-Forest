@@ -114,7 +114,7 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
 
   // Claim a cell
   const handleClaimCell = useCallback(
-    async (cellIdx: number) => {
+    async (cellIdx: number, trusted: boolean) => {
       if (!state || !userId) return;
       if (claimingCell !== null) return; // Prevent double submit
 
@@ -132,7 +132,7 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
         const res = await fetch(`${BASE_URL}/time-room/${eventId}/territory/claim`, {
           method: "POST",
           headers: authHeaders(),
-          body: JSON.stringify({ cell: cellIdx }),
+          body: JSON.stringify({ cell: cellIdx, trusted }),
         });
         if (res.status === 403) {
           const body = await res.json().catch(() => ({}));
@@ -331,7 +331,7 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
               return (
                 <button
                   key={cell.idx}
-                  onClick={() => handleClaimCell(cell.idx)}
+                  onClick={(e) => handleClaimCell(cell.idx, e.nativeEvent?.isTrusted === true)}
                   disabled={
                     isClaimingThis ||
                     eventEnded ||
