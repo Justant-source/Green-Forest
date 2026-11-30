@@ -179,7 +179,7 @@ class TimeRoomReviewServiceTest {
     }
 
     @Test
-    void attemptExclusion_sameScoreTie_usesEarliestRemainingSubmission() {
+    void attemptExclusion_sameScoreTie_usesLatestRemainingSubmission() {
         givenBests("NUMBER_GRID", best(1, "NUMBER_GRID", 900, t(1)));
         givenExclusions(attemptExclusion(1L, "NUMBER_GRID", 1L, 10L));
         givenRemainingAttempts(1L, "NUMBER_GRID",
@@ -190,7 +190,22 @@ class TimeRoomReviewServiceTest {
         RankRow row = service.adjustedQuestRanking(EVENT_ID, "NUMBER_GRID").get(0);
 
         assertEquals(900, row.score());
-        assertEquals(t(4), row.achievedAt());
+        assertEquals(t(7), row.achievedAt());
+    }
+
+    @Test
+    void attemptExclusion_tieBetweenUsers_latestAchieverRanksHigher() {
+        // 1: 900 @t1 (제외 후에도 900 @t1), 2: 900 @t5 -> 동점이면 더 최근(2)이 위
+        givenBests("STOP_WATCH", best(2, "STOP_WATCH", 900, t(5)), best(1, "STOP_WATCH", 950, t(1)));
+        givenExclusions(attemptExclusion(1L, "STOP_WATCH", 1L, 10L));
+        givenRemainingAttempts(1L, "STOP_WATCH",
+                new Object[]{10L, 950, t(1)},
+                new Object[]{11L, 900, t(2)});
+
+        List<RankRow> adjusted = service.adjustedQuestRanking(EVENT_ID, "STOP_WATCH");
+
+        assertEquals(List.of(2L, 1L), adjusted.stream().map(RankRow::userId).toList());
+        assertEquals(List.of(900, 900), adjusted.stream().map(RankRow::score).toList());
     }
 
     // ===== 점령전 사용자 제외 =====

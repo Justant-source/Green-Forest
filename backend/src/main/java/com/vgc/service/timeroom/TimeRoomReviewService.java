@@ -46,10 +46,11 @@ public class TimeRoomReviewService {
     private static final String OVERALL = "OVERALL";
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
+    /** 퀘스트 순위: 점수 desc, 동점이면 더 최근에 그 점수를 낸 사람이 위(achievedAt desc), userId asc. */
     private static final Comparator<RankRow> QUEST_ORDER = (a, b) -> {
         int c = Integer.compare(b.score(), a.score());
         if (c != 0) return c;
-        c = a.achievedAt().compareTo(b.achievedAt());
+        c = b.achievedAt().compareTo(a.achievedAt());
         if (c != 0) return c;
         return Long.compare(a.userId(), b.userId());
     };
@@ -107,7 +108,7 @@ public class TimeRoomReviewService {
         return originalQuestRanking(eventId, questKey);
     }
 
-    /** 조정 후 퀘스트 순위 (점수 desc, achievedAt asc). GOOD_WORDS 는 빈 목록. */
+    /** 조정 후 퀘스트 순위 (점수 desc, achievedAt desc). GOOD_WORDS 는 빈 목록. */
     @Transactional(readOnly = true)
     public List<RankRow> adjustedQuestRanking(Long eventId, String questKey) {
         if (GOOD_WORDS.equals(questKey)) return List.of();
@@ -376,7 +377,7 @@ public class TimeRoomReviewService {
 
     // ===== 내부 구현 =====
 
-    /** 퀘스트 한 개의 조정 후 행 (점수 desc, achievedAt asc, userId asc). 제외가 없으면 원본 bests 순서 그대로. */
+    /** 퀘스트 한 개의 조정 후 행 (점수 desc, achievedAt desc, userId asc). 제외가 없으면 원본 bests 순서 그대로. */
     private List<RankRow> questRows(Long eventId, String questKey, List<TimeRoomExclusion> active) {
         List<TimeRoomBest> bests = bestRepository.findQuestRanking(eventId, questKey);
         List<TimeRoomExclusion> mine = active.stream().filter(e -> questKey.equals(e.getQuestKey())).toList();
@@ -410,7 +411,7 @@ public class TimeRoomReviewService {
         return rows;
     }
 
-    /** 제외되지 않은 제출 시도 중 최고 점수(동점은 가장 빠른 제출). 남은 시도가 없으면 empty. */
+    /** 제외되지 않은 제출 시도 중 최고 점수(동점은 가장 최근 제출). 남은 시도가 없으면 empty. */
     @SuppressWarnings("unchecked")
     private Optional<RankRow> bestOfRemainingAttempts(Long eventId, Long userId, String questKey, Set<Long> excludedIds) {
         List<Object[]> rows = entityManager.createQuery(
@@ -430,7 +431,7 @@ public class TimeRoomReviewService {
             if (score > bestScore) {
                 bestScore = score;
                 at = submitted;
-            } else if (score == bestScore && submitted.isBefore(at)) {
+            } else if (score == bestScore && submitted.isAfter(at)) {
                 at = submitted;
             }
         }

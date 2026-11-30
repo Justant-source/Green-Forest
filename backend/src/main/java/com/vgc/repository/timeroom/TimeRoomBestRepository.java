@@ -16,7 +16,7 @@ public interface TimeRoomBestRepository extends JpaRepository<TimeRoomBest, Long
     Optional<TimeRoomBest> findByEventIdAndUserIdAndQuestKey(Long eventId, Long userId, String questKey);
 
     @Query("SELECT b FROM TimeRoomBest b WHERE b.eventId = :eventId AND b.questKey = :questKey " +
-           "ORDER BY b.bestScore DESC, b.achievedAt ASC")
+           "ORDER BY b.bestScore DESC, b.achievedAt DESC, b.user.id ASC") // 동점: 더 최근에 그 점수를 낸 사람이 위
     List<TimeRoomBest> findQuestRanking(@Param("eventId") Long eventId, @Param("questKey") String questKey);
 
     @Query("SELECT b.user.id FROM TimeRoomBest b WHERE b.eventId = :eventId " +

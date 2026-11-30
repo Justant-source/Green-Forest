@@ -10,7 +10,8 @@ import java.time.LocalDateTime;
 
 /**
  * 시간의 방 점수 기록 (TimeRoomService 내 호출).
- * 최고점만 유지, 동점이면 기존 achievedAt 유지.
+ * 최고점만 유지. 최고점과 같은 점수를 다시 내면 achievedAt 을 새 시각으로 갱신(recordScore).
+ * 순위 동점은 achievedAt 이 최근인 사람이 위 — 나중에 같은 점수를 낸 사람이 1위를 가져간다.
  * 최고점 갱신 시: best 행 FOR UPDATE로 로드 → 갱신.
  * unique 위반 시 1회 재시도 (동시 insert 경합).
  */
@@ -94,6 +95,7 @@ public class TimeRoomScoreService {
                         bestRepository.save(existing);
                         return true;
                     } else {
+                        if (score == existing.getBestScore() && score > 0) existing.setAchievedAt(at); // 동점 재달성
                         existing.setAttempts(existing.getAttempts() + 1);
                         bestRepository.save(existing);
                         return false;
@@ -111,7 +113,8 @@ public class TimeRoomScoreService {
                 bestRepository.save(existing);
                 return true;
             } else {
-                // 최고점 미갱신
+                // 최고점 미갱신. 최고점과 같은 점수를 다시 내면 달성 시각을 지금으로 → 동점자 중 맨 위
+                if (score == existing.getBestScore() && score > 0) existing.setAchievedAt(at);
                 existing.setAttempts(existing.getAttempts() + 1);
                 bestRepository.save(existing);
                 return false;

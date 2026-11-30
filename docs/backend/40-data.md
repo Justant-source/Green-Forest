@@ -84,7 +84,7 @@ erDiagram
 | PhotoExhibitionRewardGrant | `photo_exhibition_reward_grants` |
 | TimeRoomEntry | `time_room_entries` |
 | TimeRoomAttempt | `time_room_attempts` |
-| TimeRoomBest | `time_room_bests` |
+| TimeRoomBest | `time_room_bests` (최고점. `achieved_at` = 그 점수를 마지막으로 낸 시각: 같은 점수 재달성 시 갱신. 퀘스트 순위 동점은 `achieved_at` 최근인 사람이 위) |
 | TimeRoomRankView | `time_room_rank_views` |
 | TimeRoomWish | `time_room_wishes` |
 | TimeRoomAward | `time_room_awards` |
