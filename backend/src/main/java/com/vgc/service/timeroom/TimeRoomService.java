@@ -467,10 +467,10 @@ public class TimeRoomService {
     }
 
     private List<TimeRoomRankingService.RankRow> ranking(Long eventId, String questKey) {
-        // TERRITORY 또는 OVERALL 순위 조회 시 먼저 점수를 동기화한다 (syncScores는 REQUIRES_NEW).
-        if ("TERRITORY".equals(questKey) || "OVERALL".equals(questKey)) {
-            territoryService.syncScores(eventId);
-        }
+        // 주의: 여기서 territoryService.syncScores 를 부르지 않는다(2026-11-30 제거).
+        // 이 메서드는 이미 커넥션을 잡은 readOnly 트랜잭션 안에서 호출되는데, syncScores(REQUIRES_NEW)가
+        // 커넥션을 하나 더 요구해 랭킹 동시 요청이 풀 크기에 닿으면 전 요청이 커넥션 대기로 멈췄다(dev 재현: 25건 동시 → 500/30초).
+        // TERRITORY 점수는 TimeRoomTerritoryScheduler 가 15초마다 동기화하고, 시상/관리자 검토는 직전에 따로 동기화한다.
         // 관리자 검토(제외) 확정 전에는 원본 순위와 동일, 확정 후에는 조정 후 순위
         return rankingService.publicRanking(eventId, questKey);
     }

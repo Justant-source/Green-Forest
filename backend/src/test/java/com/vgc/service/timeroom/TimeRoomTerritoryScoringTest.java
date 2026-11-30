@@ -49,32 +49,35 @@ class TimeRoomTerritoryScoringTest {
     }
 
     @Test
-    void testLinearPoints() {
-        // 1위 100000ms 기준 직선: 500 + 500*r
-        Map<Long, Integer> s = TimeRoomTerritoryScoring.scores(of(100_000, 80_000, 50_000, 20_000, 1_000), true);
+    void testCubeRootPoints() {
+        // 1위 1,000,000ms 기준: 700 + 300 * cbrt(r)
+        Map<Long, Integer> s = TimeRoomTerritoryScoring.scores(
+            of(1_000_000, 500_000, 300_000, 200_000, 125_000, 50_000, 10_000, 1_000), true);
         assertEquals(1000, s.get(1L));
-        assertEquals(900, s.get(2L));
-        assertEquals(750, s.get(3L));
-        assertEquals(600, s.get(4L));
-        assertEquals(505, s.get(5L));
+        assertEquals(938, s.get(2L));
+        assertEquals(901, s.get(3L));
+        assertEquals(875, s.get(4L));
+        assertEquals(850, s.get(5L));
+        assertEquals(811, s.get(6L));
+        assertEquals(765, s.get(7L));
+        assertEquals(730, s.get(8L));
     }
 
     @Test
-    void testScoreRisesLinearlyWithHoldTime() {
+    void testScoreIncreasesWithHoldTime() {
         long leader = 200_000;
         int prev = -1;
-        for (int pct = 10; pct < 100; pct += 10) {
-            Map<Long, Integer> s = TimeRoomTerritoryScoring.scores(of(leader, leader * pct / 100), true);
-            int sc = s.get(2L);
-            if (prev >= 0) assertEquals(50, sc - prev, "10%p 당 50점");
+        for (int pct = 1; pct < 100; pct++) {
+            int sc = TimeRoomTerritoryScoring.scores(of(leader, leader * pct / 100), true).get(2L);
+            assertTrue(sc >= prev, "점령 시간이 늘면 점수가 줄지 않아야 함: " + pct + "% -> " + sc);
             prev = sc;
         }
     }
 
     @Test
-    void testAnyParticipantAtLeast500() {
+    void testAnyParticipantAtLeast700() {
         Map<Long, Integer> s = TimeRoomTerritoryScoring.scores(of(1_000_000_000L, 1L), true);
-        assertTrue(s.get(2L) >= 500, "got " + s.get(2L));
+        assertTrue(s.get(2L) >= 700, "got " + s.get(2L));
     }
 
     @Test
@@ -85,12 +88,12 @@ class TimeRoomTerritoryScoringTest {
     }
 
     @Test
-    void testAllScoresBetween500And1000() {
+    void testAllScoresBetween700And1000() {
         Map<Long, Long> m = new HashMap<>();
         Random r = new Random(7);
         for (int i = 1; i <= 26; i++) m.put((long) i, 1L + r.nextInt(1_000_000));
         for (int sc : TimeRoomTerritoryScoring.scores(m, true).values()) {
-            assertTrue(sc >= 500 && sc <= 1000, "got " + sc);
+            assertTrue(sc >= 700 && sc <= 1000, "got " + sc);
         }
     }
 }

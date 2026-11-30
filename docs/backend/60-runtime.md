@@ -1,6 +1,6 @@
 ---
 title: L6 Runtime — 스케줄 · WebSocket · 배포 루프
-last_updated: 2026-11-29
+last_updated: 2026-11-30
 ---
 
 # backend/60-runtime — 자동화 작업 · WebSocket · 운영
@@ -22,7 +22,7 @@ last_updated: 2026-11-29
 | `BirthdayAnnouncementScheduler` | `0 0 9 * * *` | 매일 09:00 생일 공지 |
 | `WeeklyReportScheduler` | `0 5 0 * * MON` | 월요일 00:05 주간 리포트 |
 | `OutboundEventCleanupScheduler` | `0 0 3 * * *` | 매일 03:00, 90일 지난 `outbound_events` 삭제 |
-| `TimeRoomTerritoryScheduler` | fixedDelay 15초 | 진행 중(또는 종료 후 10분 이내) TIME_ROOM 이벤트의 점령전 보드 보장 + `TERRITORY` 점수 재계산(참여자 500~1000: 직선(500+500×1위 대비 점령 비율), 종료 전 1위 999·종료 후 확정 1000, 미점령 0). 시상 미리보기/확정 직전에도 한 번 더 호출 |
+| `TimeRoomTerritoryScheduler` | fixedDelay 15초 | 진행 중(또는 종료 후 10분 이내) TIME_ROOM 이벤트의 점령전 보드 보장 + `TERRITORY` 점수 재계산(참여자 700~1000: 세제곱근 곡선(700+300×∛(1위 대비 점령 비율)), 1위의 12.5% 이상 점령 시 850+, 종료 전 1위 999·종료 후 확정 1000, 미점령 0). 시상 미리보기/확정 직전에도 한 번 더 호출 |
 
 코드:
 
