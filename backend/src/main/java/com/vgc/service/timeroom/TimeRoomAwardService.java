@@ -30,7 +30,8 @@ import java.util.stream.Collectors;
  * 시간의 방 시상 산정·확정 서비스.
  * 계획서 §2 시상 규칙 구현:
  * 1. 종합 1위 → FIRST (숙박권)
- * 2. 각 퀘스트 1위(고정 순서) → SECOND (텀블러, FIRST 및 이미 SECOND 수상자 제외, 1인 1개)
+ * 2. 각 퀘스트 1위(고정 순서, 감사 포함 5개) → SECOND (텀블러, FIRST 및 이미 SECOND 수상자 제외, 1인 1개).
+ *    감사(GOOD_WORDS)는 저장 점수 순위에서 사용자 단위 제외자(점령전 제외)를 뺀 1위.
  * 3. 한 번이라도 참여한 사람(관리자 제외) → PARTICIPANT(3등 트리, 1·2등 포함)
  *
  * 1·2등은 관리자가 "시상 확정"을 해야 수령 대상이 된다. 3등은 참여 즉시 수령 대상(syncParticipantAwards).
@@ -322,8 +323,10 @@ public class TimeRoomAwardService {
         Set<Long> secondPlaceUsers = new HashSet<>();
         for (TimeRoomQuestHandler handler : questRegistry.all()) {
             String questKey = handler.key();
-            if ("GOOD_WORDS".equals(questKey)) continue; // 덕담은 랭킹을 매기지 않으므로 퀘스트 1위 상이 없다
-            List<TimeRoomRankingService.RankRow> ranking = reviewService.adjustedQuestRanking(eventId, questKey);
+            // 감사(GOOD_WORDS)는 검토 제외·확정 대상이 아니므로 저장 점수 순위에서 사용자 단위 제외자만 빼고 1위를 고른다
+            List<TimeRoomRankingService.RankRow> ranking = "GOOD_WORDS".equals(questKey)
+                    ? reviewService.goodWordsAwardRanking(eventId)
+                    : reviewService.adjustedQuestRanking(eventId, questKey);
 
             // 1위 찾기 (FIRST 및 이미 SECOND 수상자 제외)
             for (TimeRoomRankingService.RankRow row : ranking) {

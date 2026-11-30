@@ -3,6 +3,7 @@ package com.vgc.service.timeroom;
 import com.vgc.entity.User;
 import com.vgc.entity.event.Event;
 import com.vgc.entity.timeroom.TimeRoomAttempt;
+import com.vgc.entity.timeroom.TimeRoomAwardTier;
 import com.vgc.entity.timeroom.TimeRoomBest;
 import com.vgc.entity.timeroom.TimeRoomExclusion;
 import com.vgc.entity.timeroom.TimeRoomQuestConfirmation;
@@ -117,6 +118,21 @@ public class TimeRoomReviewService {
     public List<RankRow> adjustedQuestRanking(Long eventId, String questKey) {
         if (GOOD_WORDS.equals(questKey)) return List.of();
         return questRows(eventId, questKey, activeExclusions(eventId));
+    }
+
+    /**
+     * 감사(GOOD_WORDS) 2등 시상 후보 순위. 저장 점수 순위(공개 순위와 같음)에서
+     * 사용자 단위로 제외된 사람(점령전 사용자 제외 = 부정 판정)을 뺀다. 감사 점수 자체는 제외 대상이 아니다.
+     */
+    @Transactional(readOnly = true)
+    public List<RankRow> goodWordsAwardRanking(Long eventId) {
+        Set<Long> disqualified = activeExclusions(eventId).stream()
+                .filter(x -> x.getAttemptId() == null)
+                .map(TimeRoomExclusion::getUserId)
+                .collect(Collectors.toSet());
+        return bestRows(eventId, GOOD_WORDS).stream()
+                .filter(r -> !disqualified.contains(r.userId()))
+                .toList();
     }
 
     /** 조정 후 종합 순위 (퀘스트별 조정 점수 합 desc, 마지막 달성 asc). 제외가 없으면 원본 순위와 같다. */
@@ -266,7 +282,7 @@ public class TimeRoomReviewService {
                 .toList();
 
         boolean allConfirmed = confs.keySet().containsAll(RANKED_QUESTS);
-        boolean awardsFinalized = awardRepository.countByEventId(eventId) > 0;
+        boolean awardsFinalized = rankedAwardsExist(eventId);
         return new ReviewView(ended, allConfirmed, awardsFinalized, quests, overallLines, exclusions);
     }
 
@@ -592,8 +608,14 @@ public class TimeRoomReviewService {
         }
     }
 
+    /** 1·2등 상이 저장됐는지. 3등(참여) 상은 참여 즉시 생기므로 '시상 확정' 판단에서 뺀다. */
+    private boolean rankedAwardsExist(Long eventId) {
+        return awardRepository.countByEventIdAndTierIn(eventId,
+                EnumSet.of(TimeRoomAwardTier.FIRST, TimeRoomAwardTier.SECOND)) > 0;
+    }
+
     private void requireNoAwards(Long eventId) {
-        if (awardRepository.countByEventId(eventId) > 0) {
+        if (rankedAwardsExist(eventId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "시상이 이미 확정됐어요.");
         }
     }

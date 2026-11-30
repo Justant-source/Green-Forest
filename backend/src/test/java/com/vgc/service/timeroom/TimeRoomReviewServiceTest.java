@@ -41,6 +41,7 @@ class TimeRoomReviewServiceTest {
     private TimeRoomExclusionRepository exclusionRepository;
     private TimeRoomQuestConfirmationRepository confirmationRepository;
     private TimeRoomReviewService service;
+    private UserRepository userRepository;
 
     private final Map<Long, User> users = new HashMap<>();
     private TimeRoomQuestRegistry registry;
@@ -55,7 +56,7 @@ class TimeRoomReviewServiceTest {
         holdRepository = mock(TimeRoomCellHoldRepository.class);
         exclusionRepository = mock(TimeRoomExclusionRepository.class);
         confirmationRepository = mock(TimeRoomQuestConfirmationRepository.class);
-        UserRepository userRepository = mock(UserRepository.class);
+        userRepository = mock(UserRepository.class);
 
         registry = mock(TimeRoomQuestRegistry.class);
         List<TimeRoomQuestHandler> handlers = new ArrayList<>();
@@ -149,6 +150,22 @@ class TimeRoomReviewServiceTest {
         assertEquals(List.of(2L, 1L), overall.stream().map(RankRow::userId).toList());
         assertEquals(List.of(1100, 500), overall.stream().map(RankRow::score).toList());
         assertEquals(List.of(t(9), t(5)), overall.stream().map(RankRow::achievedAt).toList());
+    }
+
+    // ===== 감사 2등 후보: 사용자 단위 제외자만 빠진다 =====
+
+    @Test
+    void goodWordsAwardRanking_dropsUserLevelExcludedOnly() {
+        givenBests("GOOD_WORDS", best(1, "GOOD_WORDS", 889, t(1)), best(2, "GOOD_WORDS", 873, t(2)),
+                best(3, "GOOD_WORDS", 869, t(3)));
+        TimeRoomExclusion territoryUser = new TimeRoomExclusion(EVENT_ID, "TERRITORY", 1L, null, "bot", 99L, LocalDateTime.now());
+        territoryUser.setId(1L);
+        givenExclusions(territoryUser, attemptExclusion(2L, "MEMORY_CARDS", 2L, 500L));
+
+        List<RankRow> rows = service.goodWordsAwardRanking(EVENT_ID);
+
+        // 1번은 사용자 단위(점령전) 제외라 빠지고, 2번은 시도 하나만 제외됐으므로 남는다
+        assertEquals(List.of(2L, 3L), rows.stream().map(RankRow::userId).toList());
     }
 
     // ===== 시도 제외 =====
@@ -340,6 +357,31 @@ class TimeRoomReviewServiceTest {
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
                 () -> service.addExclusion(EVENT_ID, 99L, new ExclusionRequest("TERRITORY", 1L, 5L, "x")));
         assertEquals(HttpStatus.BAD_REQUEST, e.getStatusCode());
+    }
+
+    @Test
+    void addExclusion_onlyParticipantAwards_allowed() {
+        when(entityManager.find(eq(Event.class), eq(EVENT_ID), any(jakarta.persistence.LockModeType.class)))
+                .thenReturn(event(LocalDateTime.now(KST).minusHours(1)));
+        when(awardRepository.countByEventId(EVENT_ID)).thenReturn(30L); // 3등(참여)만 있음
+        when(awardRepository.countByEventIdAndTierIn(eq(EVENT_ID), any())).thenReturn(0L);
+        when(userRepository.findById(1L)).thenReturn(java.util.Optional.of(user(1)));
+        when(exclusionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        var view = service.addExclusion(EVENT_ID, 99L, new ExclusionRequest("TERRITORY", 1L, null, "bot"));
+
+        assertEquals(1L, view.userId());
+    }
+
+    @Test
+    void addExclusion_rankedAwardsFinalized_409() {
+        when(entityManager.find(eq(Event.class), eq(EVENT_ID), any(jakarta.persistence.LockModeType.class)))
+                .thenReturn(event(LocalDateTime.now(KST).minusHours(1)));
+        when(awardRepository.countByEventIdAndTierIn(eq(EVENT_ID), any())).thenReturn(1L);
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.addExclusion(EVENT_ID, 99L, new ExclusionRequest("TERRITORY", 1L, null, "bot")));
+        assertEquals("시상이 이미 확정됐어요.", e.getReason());
     }
 
     @Test

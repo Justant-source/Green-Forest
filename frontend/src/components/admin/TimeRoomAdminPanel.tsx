@@ -22,6 +22,7 @@ const QUEST_TITLE: Record<string, string> = {
   MEMORY_CARDS: "기억의 조각",
   STOP_WATCH: "초침 멈추기",
   NUMBER_GRID: "시간의 숫자판",
+  GOOD_WORDS: "시간 속 감사",
   TERRITORY: "시간 조각 점령전",
 };
 
