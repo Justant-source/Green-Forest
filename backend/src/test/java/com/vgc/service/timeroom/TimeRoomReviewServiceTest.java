@@ -43,6 +43,7 @@ class TimeRoomReviewServiceTest {
     private TimeRoomReviewService service;
 
     private final Map<Long, User> users = new HashMap<>();
+    private TimeRoomQuestRegistry registry;
 
     @BeforeEach
     void setUp() {
@@ -56,7 +57,7 @@ class TimeRoomReviewServiceTest {
         confirmationRepository = mock(TimeRoomQuestConfirmationRepository.class);
         UserRepository userRepository = mock(UserRepository.class);
 
-        TimeRoomQuestRegistry registry = mock(TimeRoomQuestRegistry.class);
+        registry = mock(TimeRoomQuestRegistry.class);
         List<TimeRoomQuestHandler> handlers = new ArrayList<>();
         for (String k : KEYS) {
             TimeRoomQuestHandler h = mock(TimeRoomQuestHandler.class);
@@ -206,6 +207,66 @@ class TimeRoomReviewServiceTest {
 
         assertEquals(List.of(2L, 1L), adjusted.stream().map(RankRow::userId).toList());
         assertEquals(List.of(900, 900), adjusted.stream().map(RankRow::score).toList());
+    }
+
+    // ===== 동점: 원기록으로 승자 결정 =====
+
+    /** 숫자판 시도. 오답 없이 완주, 서버가 elapsedMs 걸렸다고 기록한 제출. */
+    private static TimeRoomAttempt gridAttempt(long id, User u, int score, long elapsedMs, LocalDateTime submittedAt) {
+        List<Integer> taps = new ArrayList<>();
+        for (int i = 1; i <= 25; i++) taps.add(i);
+        TimeRoomAttempt a = new TimeRoomAttempt();
+        a.setId(id);
+        a.setUser(u);
+        a.setEventId(EVENT_ID);
+        a.setQuestKey("NUMBER_GRID");
+        a.setScore(score);
+        a.setSubmittedAt(submittedAt);
+        a.setStartPayload("{\"_begun\":false,\"_audit\":{\"submission\":{\"taps\":" + taps
+                + "},\"serverElapsedMs\":" + elapsedMs + "}}");
+        return a;
+    }
+
+    @SuppressWarnings("unchecked")
+    private void givenAttempts(TimeRoomAttempt... rows) {
+        TypedQuery<TimeRoomAttempt> q = mock(TypedQuery.class);
+        when(q.setParameter(anyString(), any())).thenReturn(q);
+        when(q.getResultList()).thenReturn(List.of(rows));
+        when(entityManager.createQuery(anyString(), eq(TimeRoomAttempt.class))).thenReturn(q);
+    }
+
+    @Test
+    void tie_sameTopScore_fasterRecordWins() {
+        when(registry.get("NUMBER_GRID")).thenReturn(new com.vgc.service.timeroom.quest.NumberGridQuestHandler());
+        // 셋 다 1000점. 기존 규칙(더 최근이 위)이면 3 → 2 → 1. 원기록: 1=12.0초, 2=9.5초, 3=11.0초
+        givenBests("NUMBER_GRID", best(3, "NUMBER_GRID", 1000, t(9)), best(2, "NUMBER_GRID", 1000, t(5)),
+                best(1, "NUMBER_GRID", 1000, t(1)), best(4, "NUMBER_GRID", 990, t(2)));
+        givenAttempts(
+                gridAttempt(10, users.get(1L), 1000, 12000, t(1)),
+                gridAttempt(11, users.get(2L), 1000, 9500, t(5)),
+                gridAttempt(12, users.get(2L), 1000, 12500, t(4)),   // 같은 1000점 중 더 좋은 기록(9.5초)을 쓴다
+                gridAttempt(13, users.get(3L), 1000, 11000, t(9)),
+                gridAttempt(14, users.get(3L), 980, 8000, t(8)));    // 점수가 다른 시도는 보지 않는다
+
+        List<RankRow> adjusted = service.adjustedQuestRanking(EVENT_ID, "NUMBER_GRID");
+
+        assertEquals(List.of(2L, 3L, 1L, 4L), adjusted.stream().map(RankRow::userId).toList());
+        assertEquals(2L, service.adjustedFirst(EVENT_ID, "NUMBER_GRID").userId());
+        assertEquals(List.of(2L, 3L, 1L, 4L),
+                service.publicRanking(EVENT_ID, "NUMBER_GRID").stream().map(RankRow::userId).toList());
+    }
+
+    @Test
+    void tie_noRecordedAudit_fallsBackToLatestAchiever() {
+        when(registry.get("NUMBER_GRID")).thenReturn(new com.vgc.service.timeroom.quest.NumberGridQuestHandler());
+        givenBests("NUMBER_GRID", best(2, "NUMBER_GRID", 1000, t(5)), best(1, "NUMBER_GRID", 1000, t(1)));
+        TimeRoomAttempt old = gridAttempt(10, users.get(1L), 1000, 9000, t(1));
+        old.setStartPayload("{}"); // 감사 기록 없음 → 비교 불가 → 뒤로
+        givenAttempts(old, gridAttempt(11, users.get(2L), 1000, 12000, t(5)));
+
+        List<RankRow> adjusted = service.adjustedQuestRanking(EVENT_ID, "NUMBER_GRID");
+
+        assertEquals(List.of(2L, 1L), adjusted.stream().map(RankRow::userId).toList());
     }
 
     // ===== 점령전 사용자 제외 =====

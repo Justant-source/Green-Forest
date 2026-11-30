@@ -47,6 +47,8 @@ public class TimeRoomReviewService {
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
     /** 퀘스트 순위: 점수 desc, 동점이면 더 최근에 그 점수를 낸 사람이 위(achievedAt desc), userId asc. */
+    private static final com.fasterxml.jackson.databind.ObjectMapper TIE_MAPPER = new com.fasterxml.jackson.databind.ObjectMapper();
+
     private static final Comparator<RankRow> QUEST_ORDER = (a, b) -> {
         int c = Integer.compare(b.score(), a.score());
         if (c != 0) return c;
@@ -379,12 +381,14 @@ public class TimeRoomReviewService {
 
     // ===== 내부 구현 =====
 
-    /** 퀘스트 한 개의 조정 후 행 (점수 desc, achievedAt desc, userId asc). 제외가 없으면 원본 bests 순서 그대로. */
+    /** 퀘스트 한 개의 조정 후 행 (점수 desc, 동점은 원기록 감점 asc → achievedAt desc → userId asc). */
     private List<RankRow> questRows(Long eventId, String questKey, List<TimeRoomExclusion> active) {
         List<TimeRoomBest> bests = bestRepository.findQuestRanking(eventId, questKey);
         List<TimeRoomExclusion> mine = active.stream().filter(e -> questKey.equals(e.getQuestKey())).toList();
         if (mine.isEmpty()) {
-            return bests.stream().map(b -> new RankRow(b.getUser().getId(), b.getBestScore(), b.getAchievedAt())).toList();
+            return withTieBreak(eventId, questKey,
+                    bests.stream().map(b -> new RankRow(b.getUser().getId(), b.getBestScore(), b.getAchievedAt())).toList(),
+                    Set.of());
         }
         if (TERRITORY.equals(questKey)) {
             return territoryRows(eventId, bests, mine);
@@ -410,7 +414,9 @@ public class TimeRoomReviewService {
             bestOfRemainingAttempts(eventId, uid, questKey, excluded).ifPresent(rows::add);
         }
         rows.sort(QUEST_ORDER);
-        return rows;
+        Set<Long> excludedAttemptIds = new HashSet<>();
+        excludedByUser.values().forEach(excludedAttemptIds::addAll);
+        return withTieBreak(eventId, questKey, rows, excludedAttemptIds);
     }
 
     /** 제외되지 않은 제출 시도 중 최고 점수(동점은 가장 최근 제출). 남은 시도가 없으면 empty. */
@@ -470,7 +476,69 @@ public class TimeRoomReviewService {
 
     private List<RankRow> originalQuestRanking(Long eventId, String questKey) {
         if (GOOD_WORDS.equals(questKey)) return List.of();
-        return bestRows(eventId, questKey);
+        return withTieBreak(eventId, questKey, bestRows(eventId, questKey), Set.of());
+    }
+
+    /**
+     * 동점 재정렬. 같은 점수끼리는 그 점수를 낸 시도의 원기록 감점(handler.tieBreakPenalty, 낮을수록 위)으로 가린다
+     * (예: 숫자판 1000점 공동이면 더 빠른 사람이 1위). 감점을 알 수 없으면 뒤로, 그래도 같으면 기존 규칙(QUEST_ORDER).
+     * 같은 점수 시도가 여럿이면 그중 가장 좋은 원기록을 쓴다. 제외된 시도는 보지 않는다. TERRITORY·GOOD_WORDS 는 그대로.
+     */
+    private List<RankRow> withTieBreak(Long eventId, String questKey, List<RankRow> rows, Set<Long> excludedAttemptIds) {
+        if (rows.size() < 2 || TERRITORY.equals(questKey) || GOOD_WORDS.equals(questKey)) return rows;
+        TimeRoomQuestHandler handler = questRegistry.get(questKey);
+        if (handler == null) return rows;
+
+        Map<Integer, Long> countByScore = rows.stream()
+                .collect(Collectors.groupingBy(RankRow::score, Collectors.counting()));
+        Map<Long, Integer> tiedScoreByUser = new HashMap<>();
+        for (RankRow r : rows) {
+            if (countByScore.get(r.score()) > 1) tiedScoreByUser.put(r.userId(), r.score());
+        }
+        if (tiedScoreByUser.isEmpty()) return rows;
+
+        List<TimeRoomAttempt> attempts = entityManager.createQuery(
+                        "SELECT a FROM TimeRoomAttempt a WHERE a.eventId = :eventId AND a.questKey = :questKey " +
+                        "AND a.user.id IN :userIds AND a.submittedAt IS NOT NULL AND a.score IS NOT NULL",
+                        TimeRoomAttempt.class)
+                .setParameter("eventId", eventId)
+                .setParameter("questKey", questKey)
+                .setParameter("userIds", tiedScoreByUser.keySet())
+                .getResultList();
+        Map<Long, Double> penaltyByUser = new HashMap<>();
+        for (TimeRoomAttempt a : attempts) {
+            Long uid = a.getUser().getId();
+            if (excludedAttemptIds.contains(a.getId()) || !tiedScoreByUser.get(uid).equals(a.getScore())) continue;
+            Double p = tieBreakPenaltyOf(handler, eventId, a);
+            if (p != null) penaltyByUser.merge(uid, p, Math::min);
+        }
+
+        Comparator<RankRow> order = Comparator.comparingInt(RankRow::score).reversed()
+                .thenComparing(r -> penaltyByUser.get(r.userId()), Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(QUEST_ORDER);
+        List<RankRow> sorted = new ArrayList<>(rows);
+        sorted.sort(order);
+        return sorted;
+    }
+
+    /** 제출 때 저장한 _audit(제출 본문·서버 경과시간)로 판정 맥락을 복원해 원기록 감점을 구한다. 기록이 없으면 null. */
+    @SuppressWarnings("unchecked")
+    private Double tieBreakPenaltyOf(TimeRoomQuestHandler handler, Long eventId, TimeRoomAttempt a) {
+        try {
+            Map<String, Object> payload = TIE_MAPPER.readValue(a.getStartPayload(), Map.class);
+            if (!(payload.get("_audit") instanceof Map<?, ?> audit)
+                    || !(audit.get("submission") instanceof Map<?, ?> submission)
+                    || !(audit.get("serverElapsedMs") instanceof Number serverMs)) {
+                return null;
+            }
+            LocalDateTime end = a.getSubmittedAt();
+            LocalDateTime start = end.minus(java.time.Duration.ofMillis(serverMs.longValue()));
+            TimeRoomAttemptContext ctx = new TimeRoomAttemptContext(eventId, a.getUser().getId(), a.getId(),
+                    a.getAttemptNo(), start, end, payload);
+            return handler.tieBreakPenalty(ctx, (Map<String, Object>) submission);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private List<RankRow> bestRows(Long eventId, String questKey) {

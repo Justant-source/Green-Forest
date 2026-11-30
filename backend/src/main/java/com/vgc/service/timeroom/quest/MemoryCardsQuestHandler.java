@@ -125,6 +125,15 @@ public class MemoryCardsQuestHandler implements TimeRoomQuestHandler {
         return calculateScore(mistakes, usedMs);
     }
 
+    /** 동점 비교: 10 * 초과 시도 + 2 * 경과초(무감점 구간 없이). 같은 점수끼리는 더 적게·빨리 맞춘 사람이 위. */
+    @Override
+    public Double tieBreakPenalty(TimeRoomAttemptContext ctx, Map<String, Object> submission) {
+        if (score(ctx, submission) <= 0) return null;
+        int mistakes = ((List<?>) submission.get("flips")).size() / 2 - MIN_MOVES;
+        long usedMs = ElapsedTime.resolve(ctx, submission.get("clientElapsedMs"));
+        return MOVE_PENALTY * Math.max(0, mistakes) + TIME_PENALTY_PER_SEC * usedMs / 1000.0;
+    }
+
     /** 점수 = 1000 - 10*max(0, 시도-8) - 2*max(0, 경과초-15). mistakes = 시도 - 8 (초과 시도 수). */
     public static int calculateScore(int mistakes, long elapsedMs) {
         double score = 1000.0 - MOVE_PENALTY * Math.max(0, mistakes)

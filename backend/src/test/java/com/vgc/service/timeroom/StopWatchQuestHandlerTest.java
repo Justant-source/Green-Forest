@@ -282,4 +282,11 @@ class StopWatchQuestHandlerTest {
         assertThat(handler.type()).isEqualTo("MINIGAME");
         assertThat(handler.retryable()).isTrue();
     }
+
+    @Test
+    void tieBreakPenalty_isErrorMsFromTarget() {
+        LocalDateTime start = LocalDateTime.of(2026, 11, 30, 12, 0, 0);
+        TimeRoomAttemptContext ctx = new TimeRoomAttemptContext(1L, 1L, 1L, 1, start, start.plusNanos(10_003_000_000L), Map.of());
+        assertThat(handler.tieBreakPenalty(ctx, Map.of())).isEqualTo(3.0);
+    }
 }

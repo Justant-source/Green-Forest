@@ -61,6 +61,13 @@ public class StopWatchQuestHandler implements TimeRoomQuestHandler {
         return calculateScore(errorMs);
     }
 
+    /** 동점 비교: 목표(10초)와의 오차 ms. 같은 점수끼리는 10초에 더 가까운 사람이 위. */
+    @Override
+    public Double tieBreakPenalty(TimeRoomAttemptContext ctx, Map<String, Object> submission) {
+        long elapsedMs = ElapsedTime.resolve(ctx, submission == null ? null : submission.get("clientElapsedMs"));
+        return (double) Math.abs(elapsedMs - TARGET_MS);
+    }
+
     /**
      * 점수 계산 순수 함수 (단위 테스트용). e = |elapsedMs - 10000| (ms).
      * 0초에서 0점으로 시작해 10초에 1000점, 이후 대칭으로 내려와 20초에 다시 0점.

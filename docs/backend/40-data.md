@@ -84,7 +84,7 @@ erDiagram
 | PhotoExhibitionRewardGrant | `photo_exhibition_reward_grants` |
 | TimeRoomEntry | `time_room_entries` |
 | TimeRoomAttempt | `time_room_attempts` |
-| TimeRoomBest | `time_room_bests` (최고점. `achieved_at` = 그 점수를 마지막으로 낸 시각: 같은 점수 재달성 시 갱신. 퀘스트 순위 동점은 `achieved_at` 최근인 사람이 위) |
+| TimeRoomBest | `time_room_bests` (최고점. `achieved_at` = 그 점수를 마지막으로 낸 시각: 같은 점수 재달성 시 갱신. 퀘스트 순위 동점은 그 점수를 낸 시도의 원기록(`start_payload._audit` 의 경과시간·오답/시도 수, 스톱워치는 10초 오차)으로 가린다: 숫자판·기억은 더 빠르고 적게 틀린 사람, 스톱워치는 10초에 더 가까운 사람이 위. 원기록이 없거나 같으면 `achieved_at` 최근인 사람이 위. 점령전은 기존 규칙. 2026-11-30) |
 | TimeRoomRankView | `time_room_rank_views` |
 | TimeRoomWish | `time_room_wishes` (AI 채점 컬럼 7개: `ai_status` ENUM(PENDING·GRADING·DONE·FAILED) NULL(NULL=레거시, PENDING과 동일), `ai_bonus`·`ai_override_bonus`·`ai_attempts` INT NULL, `ai_detail` TEXT NULL(Verdict JSON, prompt v2 부터 항목별 `level` 0~3 — 단계 점수 episode 0/7/14/20·specific 0/5/10/15·impact 0/3/7/10·tailoredWish 0/2/3/5. v1 은 `pass` 만 있고 pass=3단계로 읽음), `ai_claimed_at`·`ai_graded_at` DATETIME(6) NULL. 가산 0~50, 점수 = 150 + 가산. 관리자 수동 가산(`ai_override_bonus`)이 있으면 우선) |
 | TimeRoomAward | `time_room_awards` |

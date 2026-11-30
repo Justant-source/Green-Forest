@@ -25,4 +25,12 @@ public interface TimeRoomQuestHandler {
 
     /** 제출 판정. 0~1000. ctx.startPayload() 로 시작 시 발급한 값(정답 포함 가능)을 다시 읽는다. */
     int score(TimeRoomAttemptContext ctx, Map<String, Object> submission);
+
+    /**
+     * 동점 비교용 원기록 감점(낮을수록 잘함). 같은 점수끼리 이 값으로 승자를 가린다(예: 숫자판 1000점끼리는 더 빠른 사람).
+     * 점수 상한(1000)·반올림·무감점 구간에 가려진 차이를 그대로 드러낸 값이다. 비교할 수 없으면 null.
+     */
+    default Double tieBreakPenalty(TimeRoomAttemptContext ctx, Map<String, Object> submission) {
+        return null;
+    }
 }

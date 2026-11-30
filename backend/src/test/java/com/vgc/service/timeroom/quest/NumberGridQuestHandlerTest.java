@@ -203,4 +203,17 @@ class NumberGridQuestHandlerTest {
             assertTrue(sc >= 0 && sc <= 1000, "got " + sc);
         }
     }
+
+    @Test
+    void testTieBreakPenalty_both1000_fasterIsLower() {
+        LocalDateTime start = LocalDateTime.of(2026, 11, 30, 12, 0, 0);
+        Map<String, Object> submission = new HashMap<>();
+        submission.put("taps", cleanTaps());
+        TimeRoomAttemptContext fast = new TimeRoomAttemptContext(1L, 1L, 1L, 1, start, start.plusSeconds(9), Map.of());
+        TimeRoomAttemptContext slow = new TimeRoomAttemptContext(1L, 1L, 1L, 1, start, start.plusSeconds(12), Map.of());
+        assertEquals(1000, handler.score(fast, submission));
+        assertEquals(1000, handler.score(slow, submission));
+        assertEquals(36.0, handler.tieBreakPenalty(fast, submission), 1e-9);
+        assertEquals(48.0, handler.tieBreakPenalty(slow, submission), 1e-9);
+    }
 }

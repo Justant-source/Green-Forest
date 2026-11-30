@@ -186,4 +186,14 @@ class MemoryCardsQuestHandlerTest {
             assertThat(score % 1).isZero();
         }
     }
+
+    @Test
+    void tieBreakPenalty_bothPerfect1000_fasterIsLower() {
+        // 둘 다 15초 안(무감점)이라 1000점이지만 원기록은 다르다
+        assertThat(handler.score(ctx(8000), flips(PERFECT))).isEqualTo(1000);
+        assertThat(handler.score(ctx(14000), flips(PERFECT))).isEqualTo(1000);
+        assertThat(handler.tieBreakPenalty(ctx(8000), flips(PERFECT))).isCloseTo(16.0, org.assertj.core.api.Assertions.within(1e-9));
+        assertThat(handler.tieBreakPenalty(ctx(14000), flips(PERFECT))).isCloseTo(28.0, org.assertj.core.api.Assertions.within(1e-9));
+        assertThat(handler.tieBreakPenalty(ctx(8000), flips(0, 1))).isNull();   // 0점 제출은 비교 불가
+    }
 }

@@ -117,6 +117,18 @@ public class NumberGridQuestHandler implements TimeRoomQuestHandler {
     }
 
     /**
+     * 동점 비교: 4 * 경과초(무감점 구간 없이) + 10 * 오답. 1000점끼리는 더 빠른 사람이 위.
+     * 완주하면 정답 터치는 정확히 25번이므로 오답 = 전체 터치 수 - 25.
+     */
+    @Override
+    public Double tieBreakPenalty(TimeRoomAttemptContext ctx, Map<String, Object> submission) {
+        if (score(ctx, submission) <= 0) return null;
+        int wrong = ((List<?>) submission.get("taps")).size() - GRID_SIZE;
+        long elapsedMs = ElapsedTime.resolve(ctx, submission.get("clientElapsedMs"));
+        return PENALTY_PER_SEC * elapsedMs / 1000.0 + WRONG_TAP_PENALTY * wrong;
+    }
+
+    /**
      * 점수 = 1000 - (13초 이후 0.25초당 1점) - 10 * 오답. 0 미만은 0.
      * 13초까지 1000, 15초 992, 25초 952, 30초 932, 60초 812, 90초 692, 120초 572, 263초에 0. 항상 0..1000.
      */
