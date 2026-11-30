@@ -39,6 +39,9 @@ public class TimeRoomAward {
     @Column(name = "delivered_at")
     private LocalDateTime deliveredAt;
 
+    @Column(name = "delivery_memo", length = 255)
+    private String deliveryMemo;
+
     public TimeRoomAward() {}
 
     public TimeRoomAward(Long eventId, User user, TimeRoomAwardTier tier, String questKey) {
@@ -69,4 +72,7 @@ public class TimeRoomAward {
 
     public LocalDateTime getDeliveredAt() { return deliveredAt; }
     public void setDeliveredAt(LocalDateTime deliveredAt) { this.deliveredAt = deliveredAt; }
+
+    public String getDeliveryMemo() { return deliveryMemo; }
+    public void setDeliveryMemo(String deliveryMemo) { this.deliveryMemo = deliveryMemo; }
 }

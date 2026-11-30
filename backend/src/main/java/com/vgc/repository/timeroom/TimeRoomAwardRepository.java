@@ -27,4 +27,15 @@ public interface TimeRoomAwardRepository extends JpaRepository<TimeRoomAward, Lo
     Optional<TimeRoomAward> findByEventIdAndUserIdAndTierAndQuestKey(Long eventId, Long userId, TimeRoomAwardTier tier, String questKey);
 
     long countByEventId(Long eventId);
+
+    long countByEventIdAndTierIn(Long eventId, java.util.Collection<TimeRoomAwardTier> tiers);
+
+    /**
+     * 한 번이라도 참여한 사람(관리자 제외): 퀘스트 기록 제출, 감사 전송, 점령전 칸 점령 중 하나라도 있으면 참여.
+     */
+    @Query(value = "SELECT u.id FROM users u WHERE u.role <> 'ADMIN' AND u.id IN ("
+            + " SELECT user_id FROM time_room_attempts WHERE event_id = :eventId AND submitted_at IS NOT NULL"
+            + " UNION SELECT from_user_id FROM time_room_wishes WHERE event_id = :eventId"
+            + " UNION SELECT user_id FROM time_room_cell_holds WHERE event_id = :eventId)", nativeQuery = true)
+    List<Number> findParticipantUserIds(@Param("eventId") Long eventId);
 }

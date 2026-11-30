@@ -18,6 +18,27 @@ type TabView = "results" | "checklist" | "entries" | "nonentrants" | "attempts" 
 
 const AUDIT_QUEST_KEYS = ["MEMORY_CARDS", "STOP_WATCH", "NUMBER_GRID"] as const;
 
+const QUEST_TITLE: Record<string, string> = {
+  MEMORY_CARDS: "기억의 조각",
+  STOP_WATCH: "초침 멈추기",
+  NUMBER_GRID: "시간의 숫자판",
+  TERRITORY: "시간 조각 점령전",
+};
+
+/** "1등 호텔 숙박권", "2등 텀블러 (기억의 조각)", "3등 트리" */
+function prizeText(a: AwardChecklistDto): string {
+  const quest = a.questKey ? ` (${QUEST_TITLE[a.questKey] ?? a.questKey})` : "";
+  return `${a.tierLabel} ${a.prizeName}${quest}`;
+}
+
+const DELIVERY_REFRESH_MS = 10_000;
+
+const TIER_BADGE: Record<AwardChecklistDto["tier"], string> = {
+  FIRST: "bg-amber-100 text-amber-800",
+  SECOND: "bg-sky-100 text-sky-800",
+  PARTICIPANT: "bg-emerald-100 text-emerald-800",
+};
+
 interface EventInfo {
   id: number;
   title: string;
@@ -44,6 +65,9 @@ export default function TimeRoomAdminPanel() {
   const [tab, setTab] = useState<TabView>("results");
   const [results, setResults] = useState<TimeRoomAwardPreview[]>([]);
   const [awards, setAwards] = useState<AwardChecklistDto[]>([]);
+  const [deliveryTab, setDeliveryTab] = useState<"PENDING" | "DELIVERED">("PENDING");
+  const [deliveries, setDeliveries] = useState<AwardChecklistDto[]>([]);
+  const [deliveryMemo, setDeliveryMemo] = useState<Record<number, string>>({});
   const [nonEntrants, setNonEntrants] = useState<UserDto[]>([]);
   const [finalizeResponse, setFinalizeResponse] = useState<FinalizeAwardsResponse | null>(null);
   const [addingUserId, setAddingUserId] = useState<number | null>(null);
@@ -105,6 +129,17 @@ export default function TimeRoomAdminPanel() {
     }
   }, [eventId]);
 
+  const loadDeliveries = useCallback(async (status: "PENDING" | "DELIVERED") => {
+    if (!eventId) return;
+    try {
+      setDeliveries(await timeRoomAdminApi.getAwards(eventId, status));
+      setError(null);
+    } catch (e) {
+      setDeliveries([]);
+      setError(e instanceof Error ? e.message : "수령 목록 로드 실패");
+    }
+  }, [eventId]);
+
   const loadNonEntrants = useCallback(async () => {
     if (!eventId) return;
     try {
@@ -132,10 +167,20 @@ export default function TimeRoomAdminPanel() {
   useEffect(() => {
     if (!eventId) return;
     if (tab === "results") loadResults();
-    else if (tab === "checklist") loadAwards();
+    else if (tab === "checklist") loadDeliveries(deliveryTab);
+    else if (tab === "entries") loadAwards();
     else if (tab === "nonentrants") loadNonEntrants();
     else if (tab === "attempts") loadAttempts();
-  }, [tab, eventId, loadResults, loadAwards, loadNonEntrants, loadAttempts]);
+  }, [tab, eventId, deliveryTab, loadResults, loadAwards, loadDeliveries, loadNonEntrants, loadAttempts]);
+
+  // 상품 수령 탭이 열려 있는 동안 10초마다 다시 불러온다(새 참여자 3등 자동 등록 반영). 브라우저 탭이 가려지면 쉰다.
+  useEffect(() => {
+    if (!eventId || tab !== "checklist") return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") loadDeliveries(deliveryTab);
+    }, DELIVERY_REFRESH_MS);
+    return () => window.clearInterval(id);
+  }, [tab, eventId, deliveryTab, loadDeliveries]);
 
   const selectedEvent = events.find((e) => e.id === eventId);
   const endedState = isEventEnded(selectedEvent?.endAt);
@@ -163,8 +208,8 @@ export default function TimeRoomAdminPanel() {
   const handleForceFinalize = async () => {
     if (!eventId) return;
     const ok = window.confirm(
-      "재계산(force)을 실행하면 기존 시상 기록(1등·2등·참가상)을 모두 삭제하고 현재 점수 기준으로 다시 계산합니다.\n\n" +
-        "지급 완료(체크)된 상이 하나라도 있으면 서버가 거부하여 아무것도 삭제되지 않습니다.\n\n계속하시겠습니까?"
+      "재계산(force)을 실행하면 기존 1등·2등 시상을 삭제하고 현재 점수 기준으로 다시 계산합니다. 3등(트리) 수령 기록은 유지됩니다.\n\n" +
+        "1·2등 중 수령 완료된 상이 하나라도 있으면 서버가 거부하여 아무것도 삭제되지 않습니다.\n\n계속하시겠습니까?"
     );
     if (!ok) return;
     setBusy(true);
@@ -202,15 +247,16 @@ export default function TimeRoomAdminPanel() {
     }
   };
 
-  const handleToggleDelivered = async (awardId: number) => {
+  const handleMarkDelivered = async (a: AwardChecklistDto) => {
     if (!eventId) return;
+    if (!window.confirm(`${nickWithName(a.userNickname, a.userName)} → ${prizeText(a)}\n수령 완료로 처리할까요? (되돌릴 수 없어요)`)) return;
     setBusy(true);
     setError(null);
     try {
-      await timeRoomAdminApi.toggleDelivered(eventId, awardId);
-      await loadAwards();
+      await timeRoomAdminApi.markDelivered(eventId, a.id, deliveryMemo[a.id]);
+      await loadDeliveries(deliveryTab);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "배송 상태 업데이트 실패");
+      setError(e instanceof Error ? e.message : "수령 처리 실패");
     } finally {
       setBusy(false);
     }
@@ -285,7 +331,7 @@ export default function TimeRoomAdminPanel() {
             disabled={busy}
           >
             {t === "results" && "결과/미리보기"}
-            {t === "checklist" && "지급 체크"}
+            {t === "checklist" && "상품 수령"}
             {t === "entries" && "참가자"}
             {t === "nonentrants" && "미입장자"}
             {t === "attempts" && "시도 감사"}
@@ -334,7 +380,7 @@ export default function TimeRoomAdminPanel() {
           {finalizeResponse && (
             <div className="p-3 mb-4 bg-blue-100 border border-blue-400 text-blue-700 rounded">
               확정 완료: 총 {finalizeResponse.totalAwards}건 (1등: {finalizeResponse.firstPlaceCount},
-              2등: {finalizeResponse.secondPlaceCount}, 참가상: {finalizeResponse.participantCount})
+              2등: {finalizeResponse.secondPlaceCount}, 3등: {finalizeResponse.participantCount})
             </div>
           )}
 
@@ -363,51 +409,82 @@ export default function TimeRoomAdminPanel() {
         </div>
       )}
 
-      {/* 지급 체크 탭 */}
+      {/* 상품 수령 탭 (뽑기 당첨 수령 관리와 동일) */}
       {tab === "checklist" && (
         <div>
-          <div className="mb-4">
+          <p className="text-xs text-gray-500 mb-3">
+            3등(트리)은 한 번이라도 참여한 사람이 자동으로 수령 대상이 됩니다. 1·2등은 &lsquo;결과/미리보기&rsquo;에서 시상 확정을 해야 대상이 됩니다.
+          </p>
+          <div className="flex gap-2 mb-3">
+            {(["PENDING", "DELIVERED"] as const).map((t) => (
+              <button
+                key={t}
+                onClick={() => setDeliveryTab(t)}
+                className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
+                  deliveryTab === t ? "bg-forest-500 text-white" : "bg-white border border-gray-300 text-gray-600 hover:bg-gray-50"
+                }`}
+              >
+                {t === "PENDING" ? "미수령" : "수령완료"}
+              </button>
+            ))}
+            <span className="ml-auto self-center text-xs text-gray-500">{deliveries.length}건 · 10초마다 자동 갱신</span>
             <button
-              onClick={loadAwards}
+              onClick={() => loadDeliveries(deliveryTab)}
               disabled={busy}
-              className="px-4 py-2 bg-gray-200 text-gray-800 rounded hover:bg-gray-300 disabled:bg-gray-400"
+              className="px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-50"
             >
               새로고침
             </button>
           </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm border-collapse border border-gray-300">
-              <thead className="bg-gray-100">
-                <tr>
-                  <th className="border border-gray-300 px-2 py-1">사용자</th>
-                  <th className="border border-gray-300 px-2 py-1">등급</th>
-                  <th className="border border-gray-300 px-2 py-1">퀘스트</th>
-                  <th className="border border-gray-300 px-2 py-1">지급</th>
-                </tr>
-              </thead>
-              <tbody>
-                {awards.map((a, idx) => (
-                  <tr key={a.id} className={idx % 2 === 0 ? "bg-white" : "bg-gray-50"}>
-                    <td className="border border-gray-300 px-2 py-1">
-                      {nickWithName(a.userNickname, a.userName)}
-                    </td>
-                    <td className="border border-gray-300 px-2 py-1">{a.tierLabel}</td>
-                    <td className="border border-gray-300 px-2 py-1">{a.questKey || "-"}</td>
-                    <td className="border border-gray-300 px-2 py-1 text-center">
-                      <input
-                        type="checkbox"
-                        checked={a.delivered}
-                        onChange={() => handleToggleDelivered(a.id)}
-                        disabled={busy}
-                        className="cursor-pointer"
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {deliveries.length === 0 ? (
+            <div className="text-center text-gray-400 text-sm py-6 bg-white rounded-xl border">
+              {deliveryTab === "PENDING" ? "미수령 대상자가 없습니다" : "수령 완료 내역이 없습니다"}
+            </div>
+          ) : (
+            <div className="space-y-2 max-w-2xl">
+              {deliveries.map((d) => (
+                <div key={d.id} className={`bg-white rounded-xl border border-gray-200 border-l-4 p-4 ${d.delivered ? "border-l-green-400" : "border-l-orange-400"}`}>
+                  <div className="flex items-start justify-between gap-3 flex-wrap">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold text-sm text-gray-800">{nickWithName(d.userNickname, d.userName)}</span>
+                        <span className="text-gray-400 text-xs">→</span>
+                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${TIER_BADGE[d.tier]}`}>{prizeText(d)}</span>
+                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${d.delivered ? "bg-green-100 text-green-700" : "bg-orange-100 text-orange-700"}`}>
+                          {d.delivered ? "수령완료" : "미수령"}
+                        </span>
+                      </div>
+                      {(d.deliveredAt || d.deliveryMemo) && (
+                        <div className="text-xs text-gray-400 mt-0.5">
+                          {d.deliveredAt && <>전달완료 {new Date(d.deliveredAt).toLocaleString("ko-KR")}</>}
+                          {d.deliveryMemo && <span className="ml-2 text-gray-500">메모: {d.deliveryMemo}</span>}
+                        </div>
+                      )}
+                    </div>
+                    {!d.delivered && (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <input
+                          type="text"
+                          placeholder="메모 (선택)"
+                          maxLength={255}
+                          value={deliveryMemo[d.id] ?? ""}
+                          onChange={(e) => setDeliveryMemo((prev) => ({ ...prev, [d.id]: e.target.value }))}
+                          className="px-2 py-1 border border-gray-300 rounded-lg text-xs w-28 focus:outline-none focus:ring-1 focus:ring-forest-500"
+                        />
+                        <button
+                          onClick={() => handleMarkDelivered(d)}
+                          disabled={busy}
+                          className="px-3 py-1.5 bg-green-500 text-white rounded-lg text-xs font-medium hover:bg-green-600 whitespace-nowrap disabled:bg-gray-400"
+                        >
+                          수령 완료
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -425,7 +502,7 @@ export default function TimeRoomAdminPanel() {
           </div>
 
           <div className="text-xs text-gray-600 mb-4">
-            총 {awards.filter((a) => a.tierLabel === "참가상").length}명
+            총 {awards.filter((a) => a.tier === "PARTICIPANT").length}명
           </div>
 
           <div className="overflow-x-auto">
@@ -438,7 +515,7 @@ export default function TimeRoomAdminPanel() {
               </thead>
               <tbody>
                 {awards
-                  .filter((a) => a.tierLabel === "참가상")
+                  .filter((a) => a.tier === "PARTICIPANT")
                   .map((a, idx) => (
                     <tr key={a.id} className={idx % 2 === 0 ? "bg-white" : "bg-gray-50"}>
                       <td className="border border-gray-300 px-2 py-1">

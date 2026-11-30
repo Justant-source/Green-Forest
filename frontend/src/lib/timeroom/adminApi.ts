@@ -21,14 +21,19 @@ export interface FinalizeAwardsResponse {
   participantCount: number;
 }
 
+/** 수령 관리 항목. tier: FIRST(1등 숙박권) | SECOND(2등 텀블러) | PARTICIPANT(3등 트리) */
 export interface AwardChecklistDto {
   id: number;
+  userId: number;
   userNickname: string;
   userName: string;
+  tier: "FIRST" | "SECOND" | "PARTICIPANT";
   tierLabel: string;
+  prizeName: string;
   questKey: string | null;
   delivered: boolean;
   deliveredAt: string | null;
+  deliveryMemo: string | null;
 }
 
 export interface EntryDto {
@@ -180,35 +185,38 @@ export const timeRoomAdminApi = {
   },
 
   /**
-   * 현재 확정된 시상 목록 (지급 체크 명단)
+   * 수령 관리 목록. 3등은 참여자 자동 등록, 1·2등은 시상 확정 후에만 포함.
    */
-  async getAwards(eventId: number): Promise<AwardChecklistDto[]> {
+  async getAwards(eventId: number, status?: "PENDING" | "DELIVERED"): Promise<AwardChecklistDto[]> {
+    const q = status ? `?status=${status}` : "";
     const response = await fetch(
-      `${BASE_URL}/admin/time-room/${eventId}/awards`,
+      `${BASE_URL}/admin/time-room/${eventId}/awards${q}`,
       {
         method: "GET",
         headers: authHeaders(),
       }
     );
-    if (!response.ok) throw new Error("시상 목록을 불러올 수 없습니다.");
+    if (!response.ok) throw new Error("수령 목록을 불러올 수 없습니다.");
     return response.json();
   },
 
   /**
-   * 배송 상태 토글
+   * 수령 완료 처리 (메모 선택, 되돌리기 없음)
    */
-  async toggleDelivered(
+  async markDelivered(
     eventId: number,
-    awardId: number
+    awardId: number,
+    memo?: string
   ): Promise<AwardChecklistDto> {
     const response = await fetch(
-      `${BASE_URL}/admin/time-room/${eventId}/awards/${awardId}/delivered`,
+      `${BASE_URL}/admin/time-room/${eventId}/awards/${awardId}/deliver`,
       {
         method: "PATCH",
-        headers: authHeaders(),
+        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify({ memo: memo ?? "" }),
       }
     );
-    if (!response.ok) throw new Error("배송 상태 업데이트에 실패했습니다.");
+    if (!response.ok) throw new Error("수령 처리에 실패했습니다.");
     return response.json();
   },
 

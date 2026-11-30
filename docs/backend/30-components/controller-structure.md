@@ -157,9 +157,9 @@ flowchart TB
 - `POST /wishes/regrade-outstanding` — 미완료(NULL·PENDING·FAILED) 덕담 일괄 재채점 큐 등록 → `{queued: n}`.
 - `PUT /wishes/{wishId}/override` — body `{bonus: number|null}` 관리자 수동 가산(0~50, null = 해제). 저장 후 보낸 사람 점수 재계산. 응답은 해당 item.
 - `GET /results` — 순위 미리보기.
-- `POST /awards/finalize[?force=true]` — 시상 확정 (비관적 락). 이벤트 종료 전 409. 순위 대상 4개 퀘스트(MEMORY_CARDS·STOP_WATCH·NUMBER_GRID·TERRITORY) 1위 확정이 모두 없으면 409, 확정 이후 보정 1위가 바뀐 퀘스트가 있으면 409. 시상은 제외를 반영한 보정 순위로 계산(제외 없으면 원본과 동일). `force=true` 는 삭제 후 재계산하되 지급 처리된 상이 있으면 409.
-- `GET /awards` — 확정된 시상 목록 (지급 체크).
-- `PATCH /awards/{id}/delivered` — 배송 상태 토글.
+- `POST /awards/finalize[?force=true]` — 시상 확정 (비관적 락). 이벤트 종료 전 409. 순위 대상 4개 퀘스트(MEMORY_CARDS·STOP_WATCH·NUMBER_GRID·TERRITORY) 1위 확정이 모두 없으면 409, 확정 이후 보정 1위가 바뀐 퀘스트가 있으면 409. 시상은 제외를 반영한 보정 순위로 계산(제외 없으면 원본과 동일). `finalize` 는 1·2등만 저장하고(이미 1·2등이 있으면 기존 결과 반환) 3등은 참여자 동기화로 채운다. `force=true` 는 1·2등만 삭제 후 재계산하되 1·2등 중 지급 처리된 상이 있으면 409 (3등 수령 기록은 유지).
+- `GET /awards[?status=PENDING|DELIVERED]` — 상품 수령 관리 목록 (뽑기 수령 관리와 동일). 호출 시 참여자 3등(트리) 상을 먼저 동기화(멱등). 참여자 = 관리자 제외, 퀘스트 기록 제출·감사 전송·점령전 칸 점령 중 하나라도 있는 사람. 1등(호텔 숙박권)·2등(텀블러)은 `finalize` 후에만 포함. 항목: `id, userId, userNickname, userName, tier(FIRST|SECOND|PARTICIPANT), tierLabel(1등|2등|3등), prizeName, questKey, delivered, deliveredAt, deliveryMemo`. 미수령은 1등→2등(퀘스트 순)→3등, 수령완료는 최근 수령 순.
+- `PATCH /awards/{id}/deliver` body `{memo?}` — 수령 완료 처리 (한 방향, 이미 완료면 그대로, 메모 최대 255자). 다른 이벤트의 상이면 404.
 - `GET /entries` — 참가자 목록.
 - `POST /entries` — 수동 참가자 추가 (멱등).
 - `GET /non-entrants` — 미입장자 목록.

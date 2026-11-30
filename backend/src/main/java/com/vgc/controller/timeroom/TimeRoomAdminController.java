@@ -2,6 +2,7 @@ package com.vgc.controller.timeroom;
 
 import com.vgc.entity.User;
 import com.vgc.entity.timeroom.TimeRoomAward;
+import com.vgc.entity.timeroom.TimeRoomAwardTier;
 import com.vgc.entity.timeroom.TimeRoomEntry;
 import com.vgc.repository.UserRepository;
 import com.vgc.repository.timeroom.TimeRoomEntryRepository;
@@ -96,9 +97,9 @@ public class TimeRoomAdminController {
 
         return new FinalizeAwardsResponse(
                 awards.size(),
-                (int) awards.stream().filter(a -> "1등".equals(a.getTier().getLabel())).count(),
-                (int) awards.stream().filter(a -> "2등".equals(a.getTier().getLabel())).count(),
-                (int) awards.stream().filter(a -> "참가상".equals(a.getTier().getLabel())).count()
+                (int) awards.stream().filter(a -> a.getTier() == TimeRoomAwardTier.FIRST).count(),
+                (int) awards.stream().filter(a -> a.getTier() == TimeRoomAwardTier.SECOND).count(),
+                (int) awards.stream().filter(a -> a.getTier() == TimeRoomAwardTier.PARTICIPANT).count()
         );
     }
 
@@ -129,47 +130,33 @@ public class TimeRoomAdminController {
     }
 
     /**
-     * 현재 확정된 시상 목록 (지급 체크 명단).
+     * 수령 관리 목록 (뽑기 수령 관리와 동일). 3등은 참여자 전원이 자동 등록되고, 1·2등은 시상 확정 후에만 나온다.
+     * @param status PENDING(미수령) | DELIVERED(수령완료) | 생략 시 전체
      */
     @GetMapping("/awards")
-    public List<AwardChecklistDto> getAwards(@PathVariable Long eventId, Authentication auth) {
+    public List<TimeRoomAwardService.TimeRoomAwardDto> getAwards(@PathVariable Long eventId,
+                                                                 @RequestParam(required = false) String status,
+                                                                 Authentication auth) {
         requireAdmin(auth);
-
-        List<TimeRoomAwardService.TimeRoomAwardDto> dtos = awardService.getDeliveryStatus(eventId);
-
-        return dtos.stream()
-                .map(dto -> new AwardChecklistDto(
-                        dto.id(),
-                        dto.userNickname(),
-                        dto.userName(),
-                        dto.tierLabel(),
-                        dto.questKey(),
-                        dto.delivered(),
-                        dto.deliveredAt() != null ? dto.deliveredAt().toString() : null
-                ))
-                .toList();
+        Boolean delivered = status == null || status.isBlank() ? null : switch (status.trim().toUpperCase()) {
+            case "PENDING" -> false;
+            case "DELIVERED" -> true;
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "status는 PENDING 또는 DELIVERED 입니다.");
+        };
+        return awardService.listDeliveries(eventId, delivered);
     }
 
     /**
-     * 배송 상태 토글.
+     * 수령 완료 처리 (한 방향, 메모 선택).
      */
-    @PatchMapping("/awards/{id}/delivered")
-    public AwardChecklistDto toggleDelivered(@PathVariable Long eventId,
-                                              @PathVariable Long id,
-                                              Authentication auth) {
+    @PatchMapping("/awards/{id}/deliver")
+    public TimeRoomAwardService.TimeRoomAwardDto markDelivered(@PathVariable Long eventId,
+                                                               @PathVariable Long id,
+                                                               @RequestBody(required = false) Map<String, String> body,
+                                                               Authentication auth) {
         requireAdmin(auth);
-
-        TimeRoomAward award = awardService.toggleDelivered(id);
-
-        return new AwardChecklistDto(
-                award.getId(),
-                award.getUser().getNickname(),
-                award.getUser().getName(),
-                award.getTier().getLabel(),
-                award.getQuestKey(),
-                award.isDelivered(),
-                award.getDeliveredAt() != null ? award.getDeliveredAt().toString() : null
-        );
+        String memo = body == null ? null : body.get("memo");
+        return TimeRoomAwardService.TimeRoomAwardDto.from(awardService.markDelivered(eventId, id, memo));
     }
 
     /**
@@ -362,16 +349,6 @@ public class TimeRoomAdminController {
             int firstPlaceCount,
             int secondPlaceCount,
             int participantCount
-    ) {}
-
-    record AwardChecklistDto(
-            Long id,
-            String userNickname,
-            String userName,
-            String tierLabel,
-            String questKey,
-            boolean delivered,
-            String deliveredAt
     ) {}
 
     record AwardPreviewDto(

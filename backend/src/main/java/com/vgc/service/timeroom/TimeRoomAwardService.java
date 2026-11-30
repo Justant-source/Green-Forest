@@ -31,7 +31,9 @@ import java.util.stream.Collectors;
  * 계획서 §2 시상 규칙 구현:
  * 1. 종합 1위 → FIRST (숙박권)
  * 2. 각 퀘스트 1위(고정 순서) → SECOND (텀블러, FIRST 및 이미 SECOND 수상자 제외, 1인 1개)
- * 3. 모든 입장자 → PARTICIPANT (1·2등 포함)
+ * 3. 한 번이라도 참여한 사람(관리자 제외) → PARTICIPANT(3등 트리, 1·2등 포함)
+ *
+ * 1·2등은 관리자가 "시상 확정"을 해야 수령 대상이 된다. 3등은 참여 즉시 수령 대상(syncParticipantAwards).
  */
 @Service
 public class TimeRoomAwardService {
@@ -234,16 +236,19 @@ public class TimeRoomAwardService {
         // event 행 FOR UPDATE로 락 (직렬화)
         entityManager.find(Event.class, eventId, LockModeType.PESSIMISTIC_WRITE);
 
-        // 이미 확정되었는지 확인 (간단한 플래그: awards 개수 > 0)
-        long existingCount = awardRepository.countByEventId(eventId);
+        // 이미 확정되었는지 확인: 1·2등 상이 있으면 확정된 것 (3등은 참여 즉시 생기므로 판단에서 뺀다)
+        long existingCount = awardRepository.countByEventIdAndTierIn(eventId, RANKED_TIERS);
         if (existingCount > 0 && !force) {
             // 이미 확정됨 - 기존 결과 반환
+            syncParticipantAwards(eventId);
             return awardRepository.findByEventIdWithUser(eventId);
         }
 
-        // 기존 상을 모두 삭제하고 재계산 (force 모드)
-        List<TimeRoomAward> existing = (force && existingCount > 0) ? awardRepository.findByEventId(eventId) : List.of();
-        // 지급 기록 보호: 한 건이라도 지급 완료면 재계산하지 않는다.
+        // 기존 1·2등 상을 삭제하고 재계산 (force 모드). 3등(참여) 상과 그 수령 기록은 건드리지 않는다.
+        List<TimeRoomAward> existing = (force && existingCount > 0)
+                ? awardRepository.findByEventId(eventId).stream().filter(a -> RANKED_TIERS.contains(a.getTier())).toList()
+                : List.of();
+        // 지급 기록 보호: 1·2등 중 한 건이라도 지급 완료면 재계산하지 않는다.
         if (existing.stream().anyMatch(TimeRoomAward::isDelivered)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 지급 처리된 상이 있어 재계산할 수 없어요.");
         }
@@ -257,8 +262,36 @@ public class TimeRoomAwardService {
             awardRepository.flush();
         }
 
-        List<TimeRoomAward> calculated = calculateAwards(eventId);
-        return awardRepository.saveAll(calculated);
+        List<TimeRoomAward> ranked = calculateAwards(eventId).stream()
+                .filter(a -> RANKED_TIERS.contains(a.getTier()))
+                .toList();
+        awardRepository.saveAll(ranked);
+        syncParticipantAwards(eventId);
+        return awardRepository.findByEventIdWithUser(eventId);
+    }
+
+    private static final Set<TimeRoomAwardTier> RANKED_TIERS = EnumSet.of(TimeRoomAwardTier.FIRST, TimeRoomAwardTier.SECOND);
+
+    /** 한 번이라도 참여한 사람(관리자 제외) userId 목록. */
+    private List<Long> participantUserIds(Long eventId) {
+        return awardRepository.findParticipantUserIds(eventId).stream().map(Number::longValue).toList();
+    }
+
+    /**
+     * 참여자에게 3등(PARTICIPANT) 상을 만든다. 이미 있으면 건너뛴다(멱등). 이벤트 진행 중에도 호출 가능.
+     * 동시 호출로 같은 키가 겹치면 UNIQUE 제약이 막으므로, 호출부는 단일 관리자 요청 흐름에서만 쓴다.
+     */
+    @Transactional
+    public void syncParticipantAwards(Long eventId) {
+        Set<Long> have = awardRepository.findByEventIdAndTierWithUser(eventId, TimeRoomAwardTier.PARTICIPANT).stream()
+                .map(a -> a.getUser().getId())
+                .collect(Collectors.toSet());
+        List<TimeRoomAward> add = new ArrayList<>();
+        for (Long userId : participantUserIds(eventId)) {
+            if (have.contains(userId)) continue;
+            add.add(new TimeRoomAward(eventId, entityManager.getReference(User.class, userId), TimeRoomAwardTier.PARTICIPANT, null));
+        }
+        if (!add.isEmpty()) awardRepository.saveAll(add);
     }
 
     /**
@@ -267,11 +300,8 @@ public class TimeRoomAwardService {
     private List<TimeRoomAward> calculateAwards(Long eventId) {
         List<TimeRoomAward> awards = new ArrayList<>();
 
-        // 1. 모든 입장자 조회
-        List<TimeRoomEntry> entries = entryRepository.findAllByEventId(eventId);
-        Set<Long> entryUserIds = entries.stream()
-                .map(e -> e.getUser().getId())
-                .collect(Collectors.toSet());
+        // 1. 한 번이라도 참여한 사람 조회
+        List<Long> entryUserIds = participantUserIds(eventId);
 
         if (entryUserIds.isEmpty()) {
             return awards;
@@ -307,7 +337,7 @@ public class TimeRoomAwardService {
             }
         }
 
-        // 4. 모든 입장자 → PARTICIPANT
+        // 4. 모든 참여자 → PARTICIPANT (3등)
         for (Long userId : entryUserIds) {
             User user = entityManager.getReference(User.class, userId);
             awards.add(new TimeRoomAward(eventId, user, TimeRoomAwardTier.PARTICIPANT, null));
@@ -341,50 +371,72 @@ public class TimeRoomAwardService {
     }
 
     /**
-     * 배송 상태 토글 (멱등).
+     * 수령 완료 처리 (뽑기 수령 관리와 동일: 한 방향, 메모 선택). 이미 수령 완료면 그대로 반환(멱등).
      */
     @Transactional
-    public TimeRoomAward toggleDelivered(Long awardId) {
+    public TimeRoomAward markDelivered(Long eventId, Long awardId, String memo) {
         TimeRoomAward award = awardRepository.findById(awardId)
+                .filter(a -> eventId.equals(a.getEventId()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "상을 찾을 수 없습니다."));
-
-        if (award.isDelivered()) {
-            award.setDelivered(false);
-            award.setDeliveredAt(null);
-        } else {
-            award.setDelivered(true);
-            award.setDeliveredAt(LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul")));
+        if (award.isDelivered()) return award;
+        award.setDelivered(true);
+        award.setDeliveredAt(nowKst());
+        if (memo != null && !memo.isBlank()) {
+            String m = memo.trim();
+            award.setDeliveryMemo(m.length() > 255 ? m.substring(0, 255) : m);
         }
-
         return awardRepository.save(award);
     }
 
     /**
-     * 배송 상태 일괄 조회 (N+1 방지).
+     * 수령 관리 목록. 먼저 참여자 3등 상을 동기화한 뒤 상태별로 돌려준다.
+     * 정렬: 1등 → 2등(퀘스트 고정 순서) → 3등(닉네임). 수령 완료는 최근 수령 순.
+     * @param delivered null 이면 전체
      */
-    @Transactional(readOnly = true)
-    public List<TimeRoomAwardDto> getDeliveryStatus(Long eventId) {
-        List<TimeRoomAward> awards = awardRepository.findByEventIdWithUser(eventId);
-        return awards.stream()
-                .map(a -> new TimeRoomAwardDto(
-                        a.getId(),
-                        a.getUser().getNickname(),
-                        a.getUser().getName(),
-                        a.getTier().getLabel(),
-                        a.getQuestKey(),
-                        a.isDelivered(),
-                        a.getDeliveredAt()
-                ))
-                .collect(Collectors.toList());
+    @Transactional
+    public List<TimeRoomAwardDto> listDeliveries(Long eventId, Boolean delivered) {
+        syncParticipantAwards(eventId);
+        List<String> questOrder = questRegistry.all().stream().map(TimeRoomQuestHandler::key).toList();
+        Comparator<TimeRoomAward> order = Comparator
+                .comparing((TimeRoomAward a) -> a.getTier().ordinal())
+                .thenComparing(a -> a.getQuestKey() == null ? -1 : questOrder.indexOf(a.getQuestKey()))
+                .thenComparing(a -> Objects.toString(a.getUser().getNickname(), ""));
+        if (Boolean.TRUE.equals(delivered)) {
+            order = Comparator.comparing(TimeRoomAward::getDeliveredAt, Comparator.nullsLast(Comparator.reverseOrder()));
+        }
+        return awardRepository.findByEventIdWithUser(eventId).stream()
+                .filter(a -> delivered == null || a.isDelivered() == delivered)
+                .sorted(order)
+                .map(TimeRoomAwardDto::from)
+                .toList();
     }
 
     public record TimeRoomAwardDto(
             Long id,
+            Long userId,
             String userNickname,
             String userName,
+            String tier,
             String tierLabel,
+            String prizeName,
             String questKey,
             boolean delivered,
-            LocalDateTime deliveredAt
-    ) {}
+            LocalDateTime deliveredAt,
+            String deliveryMemo
+    ) {
+        public static TimeRoomAwardDto from(TimeRoomAward a) {
+            return new TimeRoomAwardDto(
+                    a.getId(),
+                    a.getUser().getId(),
+                    a.getUser().getNickname(),
+                    a.getUser().getName(),
+                    a.getTier().name(),
+                    a.getTier().getLabel(),
+                    a.getTier().getPrizeName(),
+                    a.getQuestKey(),
+                    a.isDelivered(),
+                    a.getDeliveredAt(),
+                    a.getDeliveryMemo());
+        }
+    }
 }
