@@ -7,7 +7,6 @@ import com.vgc.entity.SnackSsgCategory;
 import com.vgc.entity.User;
 import com.vgc.repository.CatalogSyncRunRepository;
 import com.vgc.repository.SnackCatalogItemRepository;
-import com.vgc.service.ImageStorageService;
 import com.vgc.util.AppTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,7 +38,7 @@ class SnackCatalogSyncServiceTest {
     @Mock
     private SsgSnackCatalogClient client;
     @Mock
-    private ImageStorageService imageStorageService;
+    private SnackCatalogImageFiller imageFiller;
 
     @InjectMocks
     private SnackCatalogSyncService sut;
@@ -67,6 +66,7 @@ class SnackCatalogSyncServiceTest {
                 .isEqualTo("SSG에서 상품을 읽지 못했습니다. 페이지 구조가 바뀌었을 수 있습니다.");
         verify(catalogItemRepository, never()).save(any());
         verify(catalogItemRepository, never()).findByCategory(any());
+        verify(imageFiller, never()).fillMissingImagesAsync();
     }
 
     @Test
@@ -122,6 +122,7 @@ class SnackCatalogSyncServiceTest {
 
         assertThat(gone.isAvailable()).isFalse();
         assertThat(gone.isHiddenFromUsers()).isTrue();
+        verify(imageFiller).fillMissingImagesAsync();
     }
 
     @Test

@@ -8,14 +8,14 @@ import com.vgc.entity.SnackSsgCategory;
 import com.vgc.entity.User;
 import com.vgc.repository.CatalogSyncRunRepository;
 import com.vgc.repository.SnackCatalogItemRepository;
-import com.vgc.service.ImageStorageService;
 import com.vgc.util.AppTime;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.EnumMap;
 import java.util.HashSet;
@@ -32,16 +32,16 @@ public class SnackCatalogSyncService {
     private final CatalogSyncRunRepository syncRunRepository;
     private final SnackCatalogItemRepository catalogItemRepository;
     private final SsgSnackCatalogClient client;
-    private final ImageStorageService imageStorageService;
+    private final SnackCatalogImageFiller imageFiller;
 
     public SnackCatalogSyncService(CatalogSyncRunRepository syncRunRepository,
                                    SnackCatalogItemRepository catalogItemRepository,
                                    SsgSnackCatalogClient client,
-                                   ImageStorageService imageStorageService) {
+                                   SnackCatalogImageFiller imageFiller) {
         this.syncRunRepository = syncRunRepository;
         this.catalogItemRepository = catalogItemRepository;
         this.client = client;
-        this.imageStorageService = imageStorageService;
+        this.imageFiller = imageFiller;
     }
 
     @Transactional
@@ -97,7 +97,9 @@ public class SnackCatalogSyncService {
         run.setFinishedAt(AppTime.nowUtc());
         run.setItemCount(parsed.size());
         run.setErrorMessage(null);
-        return syncRunRepository.save(run);
+        CatalogSyncRun saved = syncRunRepository.save(run);
+        startImageFillAfterCommit();
+        return saved;
     }
 
     public CatalogSyncStatusResponse getStatus() {
@@ -161,25 +163,21 @@ public class SnackCatalogSyncService {
         if (!item.isHiddenLockedByAdmin()) {
             item.setHiddenFromUsers(SnackHideRules.matches(parsed.getName()));
         }
-        item.setImageUrl(resolveStoredImage(item.getImageUrl(), parsed.getImageUrl()));
+        // 이미지는 갱신 요청 밖에서 받는다(SnackCatalogImageFiller). 여기서는 SSG 원본 주소만 갱신한다.
         catalogItemRepository.save(item);
     }
 
-    private String resolveStoredImage(String existingStoredUrl, String remoteUrl) {
-        if (existingStoredUrl != null && !existingStoredUrl.isBlank()) {
-            return existingStoredUrl;
-        }
-        if (remoteUrl == null || remoteUrl.isBlank()) {
-            return null;
-        }
-        try {
-            byte[] bytes = client.getBytes(remoteUrl);
-            return imageStorageService.uploadBytes(bytes, filenameFromUrl(remoteUrl));
-        } catch (IOException | InterruptedException e) {
-            if (e instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-            }
-            return null;
+    /** 새 상품 행이 커밋된 뒤에 이미지 받기를 시작한다(비동기 스레드가 커밋 전 행을 못 보는 일 방지). */
+    private void startImageFillAfterCommit() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    imageFiller.fillMissingImagesAsync();
+                }
+            });
+        } else {
+            imageFiller.fillMissingImagesAsync();
         }
     }
 
@@ -199,13 +197,5 @@ public class SnackCatalogSyncService {
             return null;
         }
         return message.length() <= 500 ? message : message.substring(0, 500);
-    }
-
-    private static String filenameFromUrl(String url) {
-        int q = url.indexOf('?');
-        String path = q >= 0 ? url.substring(0, q) : url;
-        int slash = path.lastIndexOf('/');
-        String name = slash >= 0 ? path.substring(slash + 1) : path;
-        return name.isBlank() ? "ssg.jpg" : name;
     }
 }

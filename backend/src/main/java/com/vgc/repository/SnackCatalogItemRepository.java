@@ -16,6 +16,11 @@ public interface SnackCatalogItemRepository extends JpaRepository<SnackCatalogIt
 
     List<SnackCatalogItem> findByCategory(SnackSsgCategory category);
 
+    /** 저장 이미지가 없고 SSG 이미지 주소가 있는 판매 중 상품. 사용자에게 보이는 상품부터. */
+    @Query("select i.id from SnackCatalogItem i where i.available = true and i.imageUrl is null "
+            + "and i.ssgImageUrl is not null order by i.hiddenFromUsers asc, i.category asc, i.displayOrder asc")
+    List<Long> findIdsMissingImage();
+
     @Query("select distinct i.category from SnackCatalogItem i "
             + "where i.available = true and i.hiddenFromUsers = false")
     List<SnackSsgCategory> findVisibleCategories();
