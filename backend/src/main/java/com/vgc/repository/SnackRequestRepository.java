@@ -2,10 +2,12 @@ package com.vgc.repository;
 
 import com.vgc.entity.RequestStatus;
 import com.vgc.entity.SnackRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -38,4 +40,19 @@ public interface SnackRequestRepository extends JpaRepository<SnackRequest, Long
             + "where r.status in (com.vgc.entity.RequestStatus.PURCHASED, com.vgc.entity.RequestStatus.REJECTED) "
             + "order by coalesce(r.purchasedAt, r.rejectedAt, r.updatedAt) desc")
     List<SnackRequest> findProcessedWithItemAndUser();
+
+    /** 관리자 처리 이력·내보내기용. 상태 목록 필터, 최신 처리 순. */
+    @Query("select r from SnackRequest r join fetch r.catalogItem join fetch r.user left join fetch r.orderBatch "
+            + "where r.status in :statuses "
+            + "order by coalesce(r.purchasedAt, r.rejectedAt, r.updatedAt) desc, r.id desc")
+    List<SnackRequest> findByStatusesWithDetails(@Param("statuses") Collection<RequestStatus> statuses,
+                                                 Pageable pageable);
+
+    @Query("select r from SnackRequest r join fetch r.catalogItem join fetch r.user left join fetch r.orderBatch "
+            + "where r.id in :ids")
+    List<SnackRequest> findAllWithDetailsByIdIn(@Param("ids") Collection<Long> ids);
+
+    @Query("select r.orderBatch.id, count(r) from SnackRequest r "
+            + "where r.orderBatch.id in :batchIds group by r.orderBatch.id")
+    List<Object[]> countByOrderBatchIds(@Param("batchIds") Collection<Long> batchIds);
 }

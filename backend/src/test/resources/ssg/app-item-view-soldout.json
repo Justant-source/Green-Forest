@@ -1,0 +1,28 @@
+{
+ "cached": false,
+ "method": "itemView",
+ "res_code": "200",
+ "res_message": "성공",
+ "data": {
+  "item": {
+   "itemId": "1000781346550",
+   "itemNm": "피코크 뱅쇼 젤리 52g",
+   "siteNo": "6001",
+   "salestrNo": "2037",
+   "salestrNm": "월계점",
+   "usablInvQty": "0",
+   "itemSellTypeCd": "10",
+   "itemBuyInfo": {
+    "buy": "N",
+    "cart": "N",
+    "soldOut": "Y",
+    "unitSoldOut": "N"
+   }
+  },
+  "action": {
+   "type": "0000",
+   "message": "",
+   "url": ""
+  }
+ }
+}

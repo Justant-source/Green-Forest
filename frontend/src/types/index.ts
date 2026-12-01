@@ -155,23 +155,6 @@ export interface AdminSurveyDelivery {
   createdAt: string;
 }
 
-export interface ConversationInfo {
-  id: number;
-  otherNickname: string;
-  lastMessage: string;
-  updatedAt: string;
-  otherLeft: boolean;
-}
-
-export interface ChatMessage {
-  id: number;
-  conversationId: number;
-  senderNickname: string | null;
-  content: string;
-  systemMessage: boolean;
-  createdAt: string;
-}
-
 export interface CategoryRequestInfo {
   id: number;
   name: string;
@@ -261,6 +244,8 @@ export interface SnackRequest {
   createdAt: string;
   purchasedAt: string | null;
   rejectedAt: string | null;
+  adminMemo?: string | null;
+  adminMemoAt?: string | null;
 }
 
 export interface SupplyRequest {
@@ -301,8 +286,25 @@ export interface SnackGroupedPending {
   hiddenFromUsers: boolean;
   requesterCount: number;
   totalQty: number;
+  /** 품목 기본 주문 수량 (1..50). */
+  defaultOrderQty: number;
+  /** max(totalQty, defaultOrderQty). */
+  suggestedOrderQty: number;
+  stockStatus: SnackStockStatus;
+  stockCheckedAt: string | null;
+  ssgItemId: string;
   lines: SnackGroupedPendingLine[];
 }
+
+export type SnackStockStatus = "UNKNOWN" | "IN_STOCK" | "SOLD_OUT";
+
+export type SnackDeliveryType = "DAY" | "PARCEL" | "MIXED";
+
+export const SNACK_DELIVERY_LABELS: Record<SnackDeliveryType, string> = {
+  DAY: "주간배송",
+  PARCEL: "택배",
+  MIXED: "혼합",
+};
 
 export interface AdminSnackHistoryItem {
   id: number;
@@ -312,6 +314,7 @@ export interface AdminSnackHistoryItem {
   ssgUrl: string | null;
   quantity: number;
   status: RequestStatus;
+  rejectReason?: RequestRejectReason | null;
   rejectReasonLabel: string | null;
   rejectNote: string | null;
   createdAt: string;
@@ -320,7 +323,83 @@ export interface AdminSnackHistoryItem {
   userId: number | null;
   nickname: string | null;
   userName?: string | null;
+  adminMemo: string | null;
+  adminMemoAt: string | null;
+  orderBatchId: number | null;
+  ssgItemId: string | null;
+  stockStatus: SnackStockStatus | null;
+  stockCheckedAt: string | null;
+  /** REJECTED(OUT_OF_STOCK) 이후 IN_STOCK 으로 바뀐 품목. */
+  restockSuspected: boolean;
 }
+
+export type SnackHistoryStatusFilter = "ALL" | "PURCHASED" | "REJECTED";
+
+export type SnackBulkAction = "PURCHASE" | "REJECT" | "RESTORE_PENDING";
+
+export interface SnackOrderBatchInput {
+  ssgOrderNo?: string | null;
+  totalAmount?: number | null;
+  deliveryType?: SnackDeliveryType | null;
+  /** KST 달력 날짜 YYYY-MM-DD */
+  expectedArrivalDate?: string | null;
+  memo?: string | null;
+  items?: { catalogItemId: number; orderQty: number }[];
+}
+
+export interface SnackBulkRequest {
+  action: SnackBulkAction;
+  requestIds?: number[];
+  catalogItemIds?: number[];
+  rejectReason?: RequestRejectReason;
+  rejectNote?: string;
+  batch?: SnackOrderBatchInput;
+}
+
+export interface SnackBulkResult {
+  affected: number;
+  skipped: { requestId: number; reason: string }[];
+  batchId: number | null;
+}
+
+export interface SnackOrderBatchItem {
+  catalogItemId: number;
+  name: string;
+  imageUrl: string | null;
+  requestedQty: number;
+  orderQty: number;
+}
+
+export interface SnackOrderBatch {
+  id: number;
+  ssgOrderNo: string | null;
+  totalAmount: number | null;
+  deliveryType: SnackDeliveryType | null;
+  expectedArrivalDate: string | null;
+  memo: string | null;
+  createdAt: string;
+  createdByNickname: string | null;
+  requestCount: number;
+  items: SnackOrderBatchItem[];
+}
+
+export interface SnackStockCheckResultItem {
+  catalogItemId: number;
+  ssgItemId: string;
+  name: string;
+  stockStatus: SnackStockStatus;
+  previousStatus: SnackStockStatus;
+  changed: boolean;
+  error: string | null;
+}
+
+export interface SnackStockCheckResult {
+  checked: number;
+  results: SnackStockCheckResultItem[];
+}
+
+export type SnackExportStatus = "PENDING" | "PURCHASED" | "REJECTED" | "ALL";
+export type SnackExportFormat = "csv" | "json";
 
 export interface AdminSnackCatalogItem {
   id: number;

@@ -1,6 +1,6 @@
 ---
 title: L1 Context — frontend 경계
-last_updated: 2026-11-29
+last_updated: 2026-12-01
 ---
 
 # frontend/10-context — Next.js UI
@@ -41,4 +41,4 @@ last_updated: 2026-11-29
 
 파일: `frontend/.env.dev` (gitignore), `frontend/.env.production` (git 추적 — 빌드 필수, 삭제 금지).
 
-WebSocket: `frontend/src/lib/websocket.ts` + `frontend/src/components/ChatRoom.tsx`.
+WebSocket: `frontend/src/lib/websocket.ts` (사용처: 시간의 방 점령전 `components/timeroom/quests/Territory.tsx`). 대화방(쪽지) 기능은 2026-12-01 삭제.

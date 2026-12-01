@@ -17,6 +17,8 @@ export interface MyRequestListItem {
   createdAt: string;
   purchasedAt?: string | null;
   rejectedAt?: string | null;
+  adminMemo?: string | null;
+  adminMemoAt?: string | null;
 }
 
 interface Props {
@@ -85,6 +87,14 @@ export default function MyRequestList({
                 <div className="text-xs text-red-500 mt-0.5">
                   {item.rejectReasonLabel}
                   {item.rejectNote ? ` · ${item.rejectNote}` : ""}
+                </div>
+              )}
+              {item.adminMemo && (
+                <div className="text-xs text-gray-600 mt-1 px-2 py-1 rounded bg-gray-50 break-words">
+                  <span className="font-medium text-gray-700">관리자 메모</span> · {item.adminMemo}
+                  {item.adminMemoAt ? (
+                    <span className="text-gray-400"> ({formatKstMonthDay(item.adminMemoAt)})</span>
+                  ) : null}
                 </div>
               )}
             </div>

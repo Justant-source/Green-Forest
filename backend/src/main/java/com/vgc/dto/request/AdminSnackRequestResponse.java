@@ -20,6 +20,13 @@ public class AdminSnackRequestResponse {
     private Long userId;
     private String nickname;
     private String userName;
+    private String adminMemo;
+    private String adminMemoAt;
+    private Long orderBatchId;
+    private String ssgItemId;
+    private String stockStatus;
+    private String stockCheckedAt;
+    private boolean restockSuspected;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -53,4 +60,18 @@ public class AdminSnackRequestResponse {
     public void setNickname(String nickname) { this.nickname = nickname; }
     public String getUserName() { return userName; }
     public void setUserName(String userName) { this.userName = userName; }
+    public String getAdminMemo() { return adminMemo; }
+    public void setAdminMemo(String adminMemo) { this.adminMemo = adminMemo; }
+    public String getAdminMemoAt() { return adminMemoAt; }
+    public void setAdminMemoAt(String adminMemoAt) { this.adminMemoAt = adminMemoAt; }
+    public Long getOrderBatchId() { return orderBatchId; }
+    public void setOrderBatchId(Long orderBatchId) { this.orderBatchId = orderBatchId; }
+    public String getSsgItemId() { return ssgItemId; }
+    public void setSsgItemId(String ssgItemId) { this.ssgItemId = ssgItemId; }
+    public String getStockStatus() { return stockStatus; }
+    public void setStockStatus(String stockStatus) { this.stockStatus = stockStatus; }
+    public String getStockCheckedAt() { return stockCheckedAt; }
+    public void setStockCheckedAt(String stockCheckedAt) { this.stockCheckedAt = stockCheckedAt; }
+    public boolean isRestockSuspected() { return restockSuspected; }
+    public void setRestockSuspected(boolean restockSuspected) { this.restockSuspected = restockSuspected; }
 }

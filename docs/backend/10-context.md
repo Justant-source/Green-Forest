@@ -11,7 +11,7 @@ last_updated: 2026-12-01
 
 ## §1. 이 모듈이 하는 일
 
-사내 커뮤니티 플랫폼 **그린 포레스트**의 서버. 게시판·댓글·설문·출석·가챠·퀘스트·정원(식물)·랭킹·요청(간식·사무용품)·실시간 채팅·사진전·포토빙고를 HTTP/WebSocket으로 제공한다.
+사내 커뮤니티 플랫폼 **그린 포레스트**의 서버. 게시판·댓글·설문·출석·가챠·퀘스트·정원(식물)·랭킹·요청(간식·사무용품)·사진전·포토빙고를 HTTP/WebSocket으로 제공한다.
 
 스택 (코드 기준): Spring Boot 3.2.5, 소스 레벨 Java 17 (`backend/build.gradle`; 빌드·실행은 JDK/JRE 21 이미지 `eclipse-temurin:21` — 후속 결정 사항), Spring Security 6 + JWT, MySQL 8.0, Spring Data JPA.
 
@@ -23,7 +23,7 @@ last_updated: 2026-12-01
 
 | 액터 | 진입 | 비고 |
 |---|---|---|
-| 임직원 사용자 | `/api/**` + JWT | 회원가입·피드·채팅 |
+| 임직원 사용자 | `/api/**` + JWT | 회원가입·피드 |
 | 관리자 | `/api/admin/**` | 카테고리·이벤트·가챠·드랍·요청 |
 | Notify 폴러 | `/api/notify/**` | `NotifyTokenFilter` Bearer 토큰 |
 | STOMP 클라이언트 | `/ws` | JWT를 CONNECT 헤더로 전달 |

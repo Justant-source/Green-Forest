@@ -51,7 +51,7 @@ last_updated: 2026-12-01
 | 시스템 전체 | `docs/shared/10-context.md` | `docs/env/20-containers.md` | `docker-compose.dev.yml` |
 | 백엔드 API/컨트롤러 | `docs/backend/30-components/controller-structure.md` | `docs/backend/10-context.md` | `backend/src/main/java/com/vgc/controller/**/*.java` |
 | 스키마·마이그레이션 | `docs/backend/40-data.md` | `docs/shared/70-policy.md` | `backend/src/main/java/com/vgc/entity/**/*.java` |
-| 스케줄·채팅 | `docs/backend/60-runtime.md` | — | `backend/src/main/java/com/vgc/service/AttendanceScheduler.java` |
+| 스케줄·WebSocket | `docs/backend/60-runtime.md` | — | `backend/src/main/java/com/vgc/service/AttendanceScheduler.java` |
 | 배포·사고 규칙 | `docs/shared/70-policy.md` | `docs/backend/70-policy.md` | `docker-compose.prod.yml` |
 | 프론트 페이지 | `docs/frontend/30-components/component-tree.md` | `docs/frontend/70-policy.md` | `frontend/src/app/**/page.tsx` |
 | 원본 기획 아카이브 | `docs/shared/90-adr/0001-original-spec-archived-from-worktree.md` | — | — |

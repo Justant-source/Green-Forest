@@ -42,16 +42,16 @@ last_updated: 2026-12-01
 | 엔드포인트 | `/ws` |
 | 브로커 | `/topic` (`enableSimpleBroker`) |
 | 앱 prefix | `/app` |
-| 채팅 핸들러 | `@MessageMapping("/chat/{conversationId}")` |
+| `@MessageMapping` 핸들러 | 없음 (2026-12-01 대화방(쪽지) 기능 삭제. `/app` prefix 설정만 남음) |
+| 사용 토픽 | `/topic/time-room/{eventId}/territory` (점령전 브로드캐스트) |
 
 코드:
 
 - `backend/src/main/java/com/vgc/config/WebSocketConfig.java`
-- `backend/src/main/java/com/vgc/controller/ChatMessageController.java`
 - `frontend/src/lib/websocket.ts`
-- `frontend/src/components/ChatRoom.tsx`
+- `frontend/src/components/timeroom/quests/Territory.tsx`
 
-프론트 기본 URL: `NEXT_PUBLIC_WS_URL`, 없으면 `NEXT_PUBLIC_API_BASE_URL` 에서 유도(`…/api` → `ws(s)://…/ws`). CONNECT 는 유효한 JWT 필수, `/topic/messages/{id}` 구독은 대화 참여자만(2026-12-01).
+프론트 기본 URL: `NEXT_PUBLIC_WS_URL`, 없으면 `NEXT_PUBLIC_API_BASE_URL` 에서 유도(`…/api` → `ws(s)://…/ws`). CONNECT 는 유효한 JWT 필수, 구독은 인증 세션이면 허용(2026-12-01, 대화방 토픽 검사는 기능 삭제로 제거).
 
 ---
 

@@ -1,0 +1,29 @@
+{
+ "cached": false,
+ "method": "itemView",
+ "res_code": "200",
+ "res_message": "성공",
+ "data": {
+  "item": {
+   "itemId": "1000529666140",
+   "itemNm": "마요라 코피코 슈가프리커피캔디 75g",
+   "siteNo": "6001",
+   "salestrNo": "2037",
+   "salestrNm": "월계점",
+   "usablInvQty": "3",
+   "itemSellTypeCd": "10",
+   "itemBuyInfo": {
+    "buy": "Y",
+    "cart": "Y",
+    "soldOut": "N",
+    "unitSoldOut": "N",
+    "soldOutPass": "N"
+   }
+  },
+  "action": {
+   "type": "0000",
+   "message": "",
+   "url": ""
+  }
+ }
+}

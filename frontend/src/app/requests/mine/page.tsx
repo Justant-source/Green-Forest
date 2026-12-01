@@ -68,6 +68,8 @@ export default function MyRequestsPage() {
             createdAt: r.createdAt,
             purchasedAt: r.purchasedAt,
             rejectedAt: r.rejectedAt,
+            adminMemo: r.adminMemo,
+            adminMemoAt: r.adminMemoAt,
           }))}
           emptyText="요청한 간식이 없습니다."
           showQuantity={false}

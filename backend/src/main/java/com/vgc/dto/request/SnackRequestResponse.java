@@ -17,6 +17,8 @@ public class SnackRequestResponse {
     private String createdAt;
     private String purchasedAt;
     private String rejectedAt;
+    private String adminMemo;
+    private String adminMemoAt;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -44,4 +46,8 @@ public class SnackRequestResponse {
     public void setPurchasedAt(String purchasedAt) { this.purchasedAt = purchasedAt; }
     public String getRejectedAt() { return rejectedAt; }
     public void setRejectedAt(String rejectedAt) { this.rejectedAt = rejectedAt; }
+    public String getAdminMemo() { return adminMemo; }
+    public void setAdminMemo(String adminMemo) { this.adminMemo = adminMemo; }
+    public String getAdminMemoAt() { return adminMemoAt; }
+    public void setAdminMemoAt(String adminMemoAt) { this.adminMemoAt = adminMemoAt; }
 }

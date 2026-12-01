@@ -89,9 +89,6 @@ public class SecurityConfig {
                         // 4. 개별 포스트 조회 - 공개
                         .requestMatchers(HttpMethod.GET, "/api/posts/*").permitAll()
 
-                        // 5. 대화(쪽지) - 인증 필요
-                        .requestMatchers("/api/conversations/**").authenticated()
-
                         // 6. WebSocket - STOMP 레벨에서 JWT 인증
                         .requestMatchers("/ws/**").permitAll()
 

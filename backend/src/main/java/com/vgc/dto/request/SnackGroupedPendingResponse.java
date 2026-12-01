@@ -12,6 +12,11 @@ public class SnackGroupedPendingResponse {
     private boolean hiddenFromUsers;
     private int requesterCount;
     private int totalQty;
+    private int defaultOrderQty = 1;
+    private int suggestedOrderQty;
+    private String stockStatus;
+    private String stockCheckedAt;
+    private String ssgItemId;
     private List<Line> lines = new ArrayList<>();
 
     public Long getCatalogItemId() { return catalogItemId; }
@@ -30,6 +35,16 @@ public class SnackGroupedPendingResponse {
     public void setRequesterCount(int requesterCount) { this.requesterCount = requesterCount; }
     public int getTotalQty() { return totalQty; }
     public void setTotalQty(int totalQty) { this.totalQty = totalQty; }
+    public int getDefaultOrderQty() { return defaultOrderQty; }
+    public void setDefaultOrderQty(int defaultOrderQty) { this.defaultOrderQty = defaultOrderQty; }
+    public int getSuggestedOrderQty() { return suggestedOrderQty; }
+    public void setSuggestedOrderQty(int suggestedOrderQty) { this.suggestedOrderQty = suggestedOrderQty; }
+    public String getStockStatus() { return stockStatus; }
+    public void setStockStatus(String stockStatus) { this.stockStatus = stockStatus; }
+    public String getStockCheckedAt() { return stockCheckedAt; }
+    public void setStockCheckedAt(String stockCheckedAt) { this.stockCheckedAt = stockCheckedAt; }
+    public String getSsgItemId() { return ssgItemId; }
+    public void setSsgItemId(String ssgItemId) { this.ssgItemId = ssgItemId; }
     public List<Line> getLines() { return lines; }
     public void setLines(List<Line> lines) { this.lines = lines; }
 

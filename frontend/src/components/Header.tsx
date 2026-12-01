@@ -77,12 +77,6 @@ export default function Header() {
                 새 글
               </Link>
               <Link
-                href="/conversations"
-                className="text-sm text-gray-500 hover:text-gray-900 px-3 py-1.5 rounded-full hover:bg-gray-100 transition-colors hidden md:inline-flex"
-              >
-                대화
-              </Link>
-              <Link
                 href="/garden"
                 className="text-sm text-gray-500 hover:text-gray-900 px-3 py-1.5 rounded-full hover:bg-gray-100 transition-colors hidden md:inline-flex"
               >

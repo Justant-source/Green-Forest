@@ -22,9 +22,8 @@ last_updated: 2026-12-01
 | Attendance / Gacha | `AttendanceCheckin`, `AttendancePhrase`, `GachaPrize`, `GachaDraw`, `GachaPityStack` |
 | Event | `Event`, `PhotoBingoCell`, `PhotoBingoSubmission`, `PhotoExhibitionConfig`, `PhotoExhibitionSubmission`, `PhotoExhibitionImage`, `PhotoExhibitionVote`, `PhotoExhibitionRewardGrant` |
 | TimeRoom | `TimeRoomEntry`, `TimeRoomAttempt`, `TimeRoomBest`, `TimeRoomRankView`, `TimeRoomWish`, `TimeRoomAward`, `TimeRoomCell`, `TimeRoomCellHold` |
-| Chat | `Conversation`, `Message` |
 | System | `SystemSetting`, `Notification`, `Announcement`, `WeeklyReport`, `OutboundEvent`, `DropTransaction` |
-| Request | `SnackCatalogItem`, `SnackRequest`, `SupplyRequest`, `CatalogSyncRun` |
+| Request | `SnackCatalogItem`, `SnackRequest`, `SupplyRequest`, `CatalogSyncRun`, `SnackOrderBatch`, `SnackOrderBatchItem` (2026-12-01 주문 회차) |
 
 ---
 
@@ -32,7 +31,8 @@ last_updated: 2026-12-01
 
 - `Post` ← `Comment`, `PostLike`, `PostImage`, `Bookmark`
 - `User` ← `Notification`, `PlantGrowth`, `AttendanceCheckin`, `SnackRequest`, `SupplyRequest`
-- `SnackCatalogItem` ← `SnackRequest`
+- `SnackCatalogItem` ← `SnackRequest`, `SnackOrderBatchItem`
+- `SnackOrderBatch` ← `SnackOrderBatchItem`, `SnackRequest.orderBatch` (nullable)
 - `Event` ← 참여·빙고·사진전 엔티티
 - `Survey` ← `SurveyOption` ← `SurveyVote`
 
@@ -69,6 +69,8 @@ last_updated: 2026-12-01
 | `WishAiStatus` | `backend/src/main/java/com/vgc/entity/timeroom/WishAiStatus.java` (PENDING, GRADING, DONE, FAILED — `TimeRoomWish.aiStatus`, NULL=레거시) |
 | `RequestStatus` | PENDING, PURCHASED, REJECTED |
 | `RequestRejectReason` | OUT_OF_STOCK, POLICY, DUPLICATE, OTHER |
+| `SnackStockStatus` | UNKNOWN, IN_STOCK, SOLD_OUT (`SnackCatalogItem.stockStatus`, SSG 판매 상태 수동 조회) |
+| `SnackDeliveryType` | DAY(주간배송), PARCEL(택배), MIXED (`SnackOrderBatch.deliveryType`) |
 | `CatalogSyncStatus` | RUNNING, SUCCESS, FAIL |
 | `RequestKind` | SNACK, SUPPLY (알림 딥링크) |
 | `SnackSsgCategory` | 과자/간식 하위: SNACK, COOKIE, SAND, PIE, BABY, TRADITIONAL, ANJU, CANDY, JELLY, CHOCOLATE, CEREAL, ICE_CREAM |

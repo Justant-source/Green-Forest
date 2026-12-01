@@ -39,6 +39,8 @@ erDiagram
   users ||--o{ snack_requests : requests
   users ||--o{ supply_requests : requests
   snack_catalog_items ||--o{ snack_requests : has
+  snack_order_batches ||--o{ snack_order_batch_items : has
+  snack_order_batches ||--o{ snack_requests : groups
   surveys ||--o{ survey_options : has
   survey_options ||--o{ survey_votes : has
 ```
@@ -85,8 +87,6 @@ erDiagram
 | TimeRoomCellHold | `time_room_cell_holds` (점령전 소유 구간 원장, insert-only; 점수는 SUM) |
 | TimeRoomExclusion | `time_room_exclusions` (관리자 기록 제외. `attempt_id` NULL = 사용자 단위(TERRITORY), `revoked_at` 으로 복구) |
 | TimeRoomQuestConfirmation | `time_room_quest_confirmations` (퀘스트 1위 확정, UNIQUE(event_id, quest_key)) |
-| Conversation | `conversations` |
-| Message | `messages` |
 | PlantGrowth | `plant_growth` |
 | GrowthScoreLog | `growth_score_log` |
 | Notification | `notifications` |
@@ -98,6 +98,8 @@ erDiagram
 | BirthdayAcknowledgement | `birthday_acknowledgement` |
 | SnackCatalogItem | `snack_catalog_items` |
 | SnackRequest | `snack_requests` |
+| SnackOrderBatch | `snack_order_batches` |
+| SnackOrderBatchItem | `snack_order_batch_items` |
 | SupplyRequest | `supply_requests` |
 | CatalogSyncRun | `catalog_sync_runs` |
 
@@ -145,6 +147,8 @@ erDiagram
 | `backend/db-migrations/prod_2026_12_01_schema_hardening.sql` |
 | `backend/db-migrations/prod_2026_12_01_schema_enum_check.sql` |
 | `backend/db-migrations/prod_2026_12_01_collation_unify.sql` (선택, 마지막) |
+| `backend/db-migrations/prod_2026_12_02_snack_ordering.sql` |
+| `backend/db-migrations/prod_2026_12_02_drop_chat.sql` |
 
 **2026-12-01 SQL 실행 순서:** `schema_hardening` → `schema_enum_check` → (선택) `collation_unify`. `schema_enum_check` 의 `quest_completion_log.quest_type` 변환(한글 → `DAILY`/`WEEKLY`)은 구 백엔드와 호환되지 않으므로 **백엔드 중지 → 백업 → SQL → 신 백엔드 기동** 순서로 짧은 점검 시간에 실행한다. 같은 파일의 `users` CHECK 도 신 코드(아래)와 함께 적용한다.
 
@@ -159,6 +163,8 @@ prod 반영은 운영자가 이 SQL(또는 `SHOW CREATE TABLE` 복사본)을 **�
 - **2026-12-01 갱신 (스키마 보강):** `prod_2026_12_01_schema_hardening.sql` — 재실행 안전(information_schema 가드, 위반 시 해당 단계만 SKIP, 마지막 POSTCHECK). 내용: ① `time_room_exclusions` FK(event→events CASCADE, user→users CASCADE, attempt→time_room_attempts SET NULL) + 인덱스(created_by/revoked_by 는 감사 보존을 위해 FK 없이 인덱스만), ② `time_room_quest_confirmations` FK(event CASCADE, first_user SET NULL), ③ `time_room_wishes.event_id` FK CASCADE (from/to_user FK 의 ON DELETE 는 미변경 — 덕담 메시지 삭제 정책은 제품 결정), ④ `time_room_attempts`·`time_room_rank_views` `idempotency_key` 비유니크 인덱스 → UNIQUE (키는 `userId:키` 로 사용자별 스코프), ⑤ 중복 인덱스 6개 삭제(UNIQUE/다른 인덱스가 왼쪽 접두로 덮는 비유니크만), ⑥ `outbound_events.created_at` datetime(3) → datetime(6) — 컬럼에 `DEFAULT CURRENT_TIMESTAMP(3)` 가 있어 dev 에서 SKIP 됨(수동 결정 필요), ⑦ `users` CHECK `chk_users_total_drops_nonneg` (`total_drops >= 0`) — **보류**(스크립트에서 주석 처리): GM 차감·관리자 회수·태그 보너스 회수가 음수 잔액을 만들 수 있어 정책 결정 후 적용. FK/인덱스/CHECK 는 validate 대상이 아니라 배포 순서 무관. 엔티티가 `@Index` 로 선언한 삭제 대상 이름(`idx_users_nickname`, `idx_time_room_bests_event_user`, `idx_time_room_cells_event_idx`, `idx_time_room_entries_event_user`, `idx_time_room_wishes_event_from`)은 2026-12-01 엔티티에서 제거했다(dev 재생성 없음). 2026-12-01 dev 적용·재실행 no-op 확인. 같은 날 `prod_2026_12_01_time_room_attempt_client_info.sql`: `time_room_attempts` 에 `start_ip`·`submit_ip` varchar(64), `start_user_agent`·`submit_user_agent` varchar(300) (모두 NULL 허용) 추가 — prod 는 `validate` 라 **백엔드 배포 전에** 실행. `User` 엔티티는 `@DynamicUpdate`(변경 컬럼만 UPDATE).
 - **2026-12-01 갱신 (레거시 퀘스트 제거):** `prod_2026_12_01_drop_legacy_quest.sql` — 재실행 안전(information_schema 가드, 행/NULL 아닌 값이 있으면 SIGNAL 로 중단). 테이블 `votes`·`quest_completions`·`quests`(`target_party_id` 포함)·`event_participations` 삭제, 컬럼 `posts.quest_id`·`drop_transactions.related_quest_id`·`notifications.related_quest_id` 삭제(+인덱스 `idx_posts_quest`·`idx_drop_tx_related_quest`). `quest_completion_log`(일일/주간 퀘스트)·`survey_votes`·`photo_exhibition_votes` 는 그대로. `drop_transactions.reason_type` ENUM 의 `QUEST_COMPLETION` 과 `NotificationType.QUEST_CREATED` 값은 이력 보존을 위해 유지(미사용). 엔티티 필드를 제거한 이미지를 먼저 배포한 뒤 적용(prod `validate`).
 - **2026-12-01 (선택, 점검 시간 필요):** `prod_2026_12_01_collation_unify.sql` — unicode_ci 테이블(dev 24개, 자동 탐지)을 `utf8mb4_0900_ai_ci` 로 `CONVERT TO`. 0900 은 NO PAD(끝 공백 구분) 라 문자열 키의 끝 공백/충돌 PREFLIGHT 가 모두 0행일 때만 실행. 필수 아님.
+- **2026-12-01 갱신 (대화방 삭제):** `prod_2026_12_02_drop_chat.sql` — 대화방(쪽지) 기능 삭제(아무도 쓰지 않음). `DROP TABLE IF EXISTS messages` → `conversations`(FK 순서). 엔티티 `Conversation`·`Message` 제거. 구 이미지는 `validate` 로 `conversations` 를 요구하므로 **대화방 제거 코드가 들어간 백엔드 이미지와 함께(기동 확인 후)** 실행, 먼저 실행 금지. `mysqldump ... conversations messages` 백업 필수(명령은 파일 상단 주석). `prod_2026_12_01_tz_utc_backfill.sql`(및 ROLLBACK)이 두 테이블을 UPDATE 하므로 backfill 을 실행할 경우 그 **다음에** 실행. dev 2026-12-01 적용(백업 후 DROP, 재기동 후 `ddl update` 가 재생성하지 않음 확인; 삭제 직전 행 수 conversations 13 / messages 4).
+- **2026-12-01 갱신 (간식 주문 연동):** `prod_2026_12_02_snack_ordering.sql` — `snack_catalog_items` 에 `default_order_qty` INT NOT NULL DEFAULT 1 (CHECK 1..50), `stock_status` ENUM('UNKNOWN','IN_STOCK','SOLD_OUT') NOT NULL DEFAULT 'UNKNOWN', `stock_checked_at`·`stock_changed_at` DATETIME(6) NULL; 신규 `snack_order_batches`·`snack_order_batch_items`; `snack_requests` 에 `order_batch_id`(FK SET NULL)·`admin_memo` VARCHAR(200)·`admin_memo_at` DATETIME(6). 가드 없음(1회 실행). prod 는 `validate` 라 **백엔드 정지 → SQL → 새 이미지 기동**. dev 적용 완료. 상세 §7.
 - **2026-11-29 갱신 (덕담 읽음 확인):** `time_room_wishes.read_at DATETIME(6) NULL` 컬럼 추가 (받은 덕담 읽음 상태 추적).
 
 ---
@@ -215,6 +221,12 @@ stateDiagram-v2
 `snack_catalog_items`: UNIQUE (ssg_item_id, category). `category` ENUM 문자열(`SnackSsgCategory`) — 과자/간식 하위 12분류. name, image_url, ssg_url, display_order, available, hidden_from_users, hidden_locked_by_admin, last_seen_at.
 
 `snack_requests`: user_id, catalog_item_id, quantity(1), status, reject_reason, reject_note, pending_owner_id (PENDING일 때만 user_id). UNIQUE (catalog_item_id, pending_owner_id).
+
+간식 주문 연동 (2026-12-01, `prod_2026_12_02_snack_ordering.sql`):
+- `snack_catalog_items` + `default_order_qty`(1..50, 기본 1 — 권장 주문 수량 = max(대기 신청 합계, 이 값)), `stock_status`(UNKNOWN/IN_STOCK/SOLD_OUT, SSG 판매 상태 수동 확인 결과), `stock_checked_at`(확인 성공 시각), `stock_changed_at`(값이 바뀐 시각 — 재입고 의심 판단 `stock_changed_at > rejected_at`).
+- `snack_requests` + `order_batch_id`(→ `snack_order_batches`, ON DELETE SET NULL), `admin_memo` VARCHAR(200), `admin_memo_at`. 대기로 복구하면 `order_batch_id` 를 비운다.
+- `snack_order_batches`: ssg_order_no(≤40), total_amount, delivery_type ENUM('DAY','PARCEL','MIXED')(주간배송/택배/혼합), expected_arrival_date DATE(KST 달력 날짜), memo(≤200), created_by_user_id(FK SET NULL), created_at, updated_at.
+- `snack_order_batch_items`: batch_id(FK CASCADE), catalog_item_id, requested_qty(회차에 담긴 신청 수량 합), order_qty(실제 주문 수량). UNIQUE (batch_id, catalog_item_id).
 
 `supply_requests`: user_id, title(1–80), quantity(1–5), memo(0–300), status, reject_reason, reject_note.
 

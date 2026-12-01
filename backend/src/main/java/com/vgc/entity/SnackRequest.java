@@ -47,6 +47,17 @@ public class SnackRequest {
     @Column(name = "rejected_at")
     private LocalDateTime rejectedAt;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "order_batch_id")
+    private SnackOrderBatch orderBatch;
+
+    /** 관리자 메모. 작성 시 신청자에게 알림. */
+    @Column(name = "admin_memo", length = 200)
+    private String adminMemo;
+
+    @Column(name = "admin_memo_at")
+    private LocalDateTime adminMemoAt;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
@@ -90,6 +101,12 @@ public class SnackRequest {
     public void setPurchasedAt(LocalDateTime purchasedAt) { this.purchasedAt = purchasedAt; }
     public LocalDateTime getRejectedAt() { return rejectedAt; }
     public void setRejectedAt(LocalDateTime rejectedAt) { this.rejectedAt = rejectedAt; }
+    public SnackOrderBatch getOrderBatch() { return orderBatch; }
+    public void setOrderBatch(SnackOrderBatch orderBatch) { this.orderBatch = orderBatch; }
+    public String getAdminMemo() { return adminMemo; }
+    public void setAdminMemo(String adminMemo) { this.adminMemo = adminMemo; }
+    public LocalDateTime getAdminMemoAt() { return adminMemoAt; }
+    public void setAdminMemoAt(LocalDateTime adminMemoAt) { this.adminMemoAt = adminMemoAt; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }

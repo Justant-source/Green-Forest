@@ -6,14 +6,13 @@ import {
   adminGetCatalogSyncStatus,
   adminGetGroupedSnackRequests,
   adminListSnackCatalog,
+  adminBulkSnackRequests,
   adminListSnackHistory,
+  adminListSnackOrderBatches,
   adminListSupplyHistory,
   adminListSupplyRequests,
-  adminPurchaseSnackItem,
-  adminPurchaseSnackRequest,
   adminPurchaseSupplyRequest,
   adminRejectPurchasedSnackRequest,
-  adminRejectSnackItem,
   adminRejectSnackRequest,
   adminRejectSupplyRequest,
   adminSetSnackVisibility,
@@ -28,12 +27,18 @@ import {
   CatalogSyncStatusInfo,
   RequestRejectReason,
   SnackGroupedPending,
+  SnackHistoryStatusFilter,
+  SnackOrderBatch,
   SnackSsgCategory,
   SNACK_SSG_CATEGORIES,
 } from "@/types";
 import { formatKstDateTime } from "@/lib/datetime";
 import SnackCategoryTabs from "@/components/requests/SnackCategoryTabs";
 import SsgItemImageLink from "@/components/requests/SsgItemImageLink";
+import SnackPendingView from "@/components/admin/snack/SnackPendingView";
+import SnackHistoryView from "@/components/admin/snack/SnackHistoryView";
+import SnackBatchesView from "@/components/admin/snack/SnackBatchesView";
+import { describeBulkResult } from "@/components/admin/snack/snackUi";
 
 const REJECT_CHIPS: { code: RequestRejectReason; label: string }[] = [
   { code: "OUT_OF_STOCK", label: "재고부족" },
@@ -43,10 +48,10 @@ const REJECT_CHIPS: { code: RequestRejectReason; label: string }[] = [
 ];
 
 type Subview = "snack" | "supply" | "catalog";
-type QueueView = "pending" | "history";
+type QueueView = "pending" | "history" | "batches";
 type RejectTarget =
   | { kind: "snack"; id: number }
-  | { kind: "snackAll"; catalogItemId: number }
+  | { kind: "snackBulk"; requestIds: number[]; catalogItemIds: number[]; onDone: () => void }
   | { kind: "snackPurchased"; id: number }
   | { kind: "supply"; id: number }
   | null;
@@ -56,6 +61,8 @@ export default function RequestAdminPanel() {
   const [queueView, setQueueView] = useState<QueueView>("pending");
   const [grouped, setGrouped] = useState<SnackGroupedPending[]>([]);
   const [snackHistory, setSnackHistory] = useState<AdminSnackHistoryItem[]>([]);
+  const [snackHistoryStatus, setSnackHistoryStatus] = useState<SnackHistoryStatusFilter>("ALL");
+  const [batches, setBatches] = useState<SnackOrderBatch[]>([]);
   const [supplies, setSupplies] = useState<AdminSupplyRequest[]>([]);
   const [supplyHistory, setSupplyHistory] = useState<AdminSupplyRequest[]>([]);
   const [catalog, setCatalog] = useState<AdminSnackCatalogItem[]>([]);
@@ -69,6 +76,7 @@ export default function RequestAdminPanel() {
   const [rejectNote, setRejectNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const loadGrouped = useCallback(async () => {
     setGrouped(await adminGetGroupedSnackRequests());
@@ -79,7 +87,11 @@ export default function RequestAdminPanel() {
   }, []);
 
   const loadSnackHistory = useCallback(async () => {
-    setSnackHistory(await adminListSnackHistory());
+    setSnackHistory(await adminListSnackHistory(snackHistoryStatus));
+  }, [snackHistoryStatus]);
+
+  const loadBatches = useCallback(async () => {
+    setBatches(await adminListSnackOrderBatches(50));
   }, []);
 
   const loadSupplyHistory = useCallback(async () => {
@@ -109,18 +121,19 @@ export default function RequestAdminPanel() {
       try {
         if (sub === "snack") {
           if (queueView === "pending") await loadGrouped();
-          else await loadSnackHistory();
+          else if (queueView === "history") await loadSnackHistory();
+          else await loadBatches();
         }
         if (sub === "supply") {
           if (queueView === "pending") await loadSupplies();
-          else await loadSupplyHistory();
+          else if (queueView === "history") await loadSupplyHistory();
         }
         if (sub === "catalog") await loadSync();
       } catch (e) {
         setError(e instanceof Error ? e.message : "불러오기 실패");
       }
     })();
-  }, [sub, queueView, loadGrouped, loadSnackHistory, loadSupplies, loadSupplyHistory, loadSync, loadCatalog]);
+  }, [sub, queueView, loadGrouped, loadSnackHistory, loadBatches, loadSupplies, loadSupplyHistory, loadSync, loadCatalog]);
 
   useEffect(() => {
     if (sub !== "catalog") return;
@@ -135,10 +148,15 @@ export default function RequestAdminPanel() {
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       await fn();
       if (sub === "snack") {
-        await (queueView === "pending" ? loadGrouped() : loadSnackHistory());
+        await (queueView === "pending"
+          ? loadGrouped()
+          : queueView === "history"
+            ? loadSnackHistory()
+            : loadBatches());
       }
       if (sub === "supply") {
         await (queueView === "pending" ? loadSupplies() : loadSupplyHistory());
@@ -163,8 +181,16 @@ export default function RequestAdminPanel() {
         await adminRejectSnackRequest(rejectTarget.id, rejectReason, note);
       } else if (rejectTarget.kind === "snackPurchased") {
         await adminRejectPurchasedSnackRequest(rejectTarget.id, rejectReason, note);
-      } else if (rejectTarget.kind === "snackAll") {
-        await adminRejectSnackItem(rejectTarget.catalogItemId, rejectReason, note);
+      } else if (rejectTarget.kind === "snackBulk") {
+        const r = await adminBulkSnackRequests({
+          action: "REJECT",
+          requestIds: rejectTarget.requestIds,
+          catalogItemIds: rejectTarget.catalogItemIds,
+          rejectReason,
+          rejectNote: note,
+        });
+        rejectTarget.onDone();
+        setNotice(describeBulkResult("일괄 거절", r));
       } else {
         await adminRejectSupplyRequest(rejectTarget.id, rejectReason, note);
       }
@@ -187,7 +213,10 @@ export default function RequestAdminPanel() {
           <button
             key={t.key}
             type="button"
-            onClick={() => setSub(t.key)}
+            onClick={() => {
+              setSub(t.key);
+              if (t.key !== "snack" && queueView === "batches") setQueueView("pending");
+            }}
             className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px ${
               sub === t.key
                 ? "border-forest-500 text-forest-500"
@@ -219,156 +248,66 @@ export default function RequestAdminPanel() {
           >
             이력
           </button>
+          {sub === "snack" && (
+            <button
+              type="button"
+              onClick={() => setQueueView("batches")}
+              className={`px-3 py-1.5 rounded-full text-xs font-medium ${
+                queueView === "batches" ? "bg-forest-500 text-white" : "bg-gray-100 text-gray-600"
+              }`}
+            >
+              주문 회차
+            </button>
+          )}
         </div>
       )}
 
       {error && <div className="mb-3 text-sm text-red-500 whitespace-pre-wrap">{error}</div>}
 
-      {sub === "snack" && queueView === "pending" && (
-        <div className="space-y-3">
-          {grouped.length === 0 ? (
-            <div className="text-center py-12 text-gray-400 text-sm">대기 중인 간식 요청이 없습니다.</div>
-          ) : (
-            grouped.map((g) => (
-              <div key={g.catalogItemId} className="bg-white border rounded-xl p-4">
-                <div className="flex gap-3">
-                  <SsgItemImageLink
-                    href={g.ssgUrl}
-                    className="w-16 h-16 rounded-lg bg-gray-100 overflow-hidden shrink-0 block"
-                  >
-                    {g.imageUrl ? (
-                      <img src={toMediaUrl(g.imageUrl, "sm")} alt={g.name} className="w-full h-full object-cover" />
-                    ) : null}
-                  </SsgItemImageLink>
-                  <div className="flex-1 min-w-0">
-                    <div className="font-medium text-gray-800">{g.name}</div>
-                    <a
-                      href={g.ssgUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs text-forest-500"
-                    >
-                      SSG에서 보기
-                    </a>
-                    <div className="text-sm text-gray-500 mt-1">신청 {g.requesterCount}명</div>
-                  </div>
-                  <div className="flex flex-col gap-1 shrink-0">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        if (!confirm("이 상품의 대기 요청을 모두 구매 완료할까요?")) return;
-                        run(() => adminPurchaseSnackItem(g.catalogItemId));
-                      }}
-                      className="px-3 py-1.5 text-xs font-medium bg-forest-500 text-white rounded-lg disabled:opacity-50"
-                    >
-                      모두 구매 완료
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => setRejectTarget({ kind: "snackAll", catalogItemId: g.catalogItemId })}
-                      className="px-3 py-1.5 text-xs font-medium text-red-500 border border-red-200 rounded-lg disabled:opacity-50"
-                    >
-                      모두 거절
-                    </button>
-                  </div>
-                </div>
-                <div className="mt-3 overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="text-left text-gray-400 border-b">
-                        <th className="py-2 pr-2">닉네임</th>
-                        <th className="py-2 pr-2">시각</th>
-                        <th className="py-2">처리</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {g.lines.map((line) => (
-                        <tr key={line.id} className="border-b border-gray-50">
-                          <td className="py-2 pr-2">{nickWithName(line.nickname, line.userName)}</td>
-                          <td className="py-2 pr-2 text-xs text-gray-500 whitespace-nowrap">
-                            {formatKstDateTime(line.createdAt)}
-                          </td>
-                          <td className="py-2 whitespace-nowrap">
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => run(() => adminPurchaseSnackRequest(line.id))}
-                              className="text-xs text-forest-500 mr-2"
-                            >
-                              구매 완료
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => setRejectTarget({ kind: "snack", id: line.id })}
-                              className="text-xs text-red-500"
-                            >
-                              거절
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            ))
-          )}
+      {notice && (
+        <div className="mb-3 text-sm text-forest-700 bg-forest-50 rounded-lg px-3 py-2 whitespace-pre-wrap flex gap-2">
+          <span className="flex-1">{notice}</span>
+          <button type="button" onClick={() => setNotice(null)} className="text-xs text-gray-400 shrink-0">
+            닫기
+          </button>
         </div>
       )}
 
+      {sub === "snack" && queueView === "pending" && (
+        <SnackPendingView
+          grouped={grouped}
+          busy={busy}
+          run={run}
+          onRejectOne={(id) => setRejectTarget({ kind: "snack", id })}
+          onRejectBulk={(sel, onDone) =>
+            setRejectTarget({ kind: "snackBulk", ...sel, onDone })
+          }
+          setError={setError}
+          setNotice={setNotice}
+        />
+      )}
+
       {sub === "snack" && queueView === "history" && (
-        <div className="overflow-x-auto">
-          {snackHistory.length === 0 ? (
-            <div className="text-center py-12 text-gray-400 text-sm">처리된 간식 이력이 없습니다.</div>
-          ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-gray-400 border-b">
-                  <th className="py-2 pr-2">처리</th>
-                  <th className="py-2 pr-2">상태</th>
-                  <th className="py-2 pr-2">닉네임</th>
-                  <th className="py-2 pr-2">상품</th>
-                  <th className="py-2 pr-2">사유</th>
-                  <th className="py-2"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {snackHistory.map((row) => (
-                  <tr key={row.id} className="border-b border-gray-50">
-                    <td className="py-2 pr-2 whitespace-nowrap text-xs text-gray-500">
-                      {formatKstDateTime(row.purchasedAt || row.rejectedAt || row.createdAt)}
-                    </td>
-                    <td className="py-2 pr-2 whitespace-nowrap">
-                      {row.status === "PURCHASED" ? "구매 완료" : "거절"}
-                    </td>
-                    <td className="py-2 pr-2">{nickWithName(row.nickname, row.userName)}</td>
-                    <td className="py-2 pr-2">{row.name}</td>
-                    <td className="py-2 pr-2 text-xs text-gray-500">
-                      {row.status === "REJECTED"
-                        ? `${row.rejectReasonLabel || ""}${row.rejectNote ? ` · ${row.rejectNote}` : ""}`
-                        : "—"}
-                    </td>
-                    <td className="py-2 whitespace-nowrap">
-                      {row.status === "PURCHASED" && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => setRejectTarget({ kind: "snackPurchased", id: row.id })}
-                          className="text-xs text-red-500"
-                        >
-                          거절로 변경
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
+        <SnackHistoryView
+          rows={snackHistory}
+          status={snackHistoryStatus}
+          onStatusChange={setSnackHistoryStatus}
+          busy={busy}
+          run={run}
+          onRejectPurchased={(id) => setRejectTarget({ kind: "snackPurchased", id })}
+          setError={setError}
+          setNotice={setNotice}
+        />
+      )}
+
+      {sub === "snack" && queueView === "batches" && (
+        <SnackBatchesView
+          batches={batches}
+          busy={busy}
+          run={run}
+          setError={setError}
+          setNotice={setNotice}
+        />
       )}
 
       {sub === "supply" && queueView === "pending" && (
@@ -582,7 +521,11 @@ export default function RequestAdminPanel() {
         <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-4">
           <div className="bg-white rounded-xl p-4 w-full max-w-sm space-y-3">
             <h3 className="font-semibold">
-              {rejectTarget.kind === "snackPurchased" ? "구매 완료를 거절로 변경" : "거절 사유"}
+              {rejectTarget.kind === "snackPurchased"
+                ? "구매 완료를 거절로 변경"
+                : rejectTarget.kind === "snackBulk"
+                  ? "일괄 거절 사유"
+                  : "거절 사유"}
             </h3>
             <div className="flex flex-wrap gap-2">
               {REJECT_CHIPS.map((c) => (

@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { Comment } from "@/types";
-import { getComments, addComment, updateComment, deleteComment, startConversation } from "@/lib/api";
+import { getComments, addComment, updateComment, deleteComment } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -108,20 +108,6 @@ function CommentItem({
         <div className="flex items-center justify-between mb-2">
           {comment.deleted ? (
             <span className="font-medium text-sm text-gray-400"></span>
-          ) : isLoggedIn && nickname !== comment.authorName ? (
-            <button
-              onClick={async () => {
-                try {
-                  const res = await startConversation(comment.authorName);
-                  window.location.href = `/conversations/${res.conversationId}`;
-                } catch {
-                  alert("대화를 시작할 수 없습니다.");
-                }
-              }}
-              className="font-medium text-sm text-gray-900 hover:text-forest-500 transition-colors cursor-pointer"
-            >
-              {comment.authorName}
-            </button>
           ) : (
             <span className="font-medium text-sm text-gray-900">{comment.authorName}</span>
           )}

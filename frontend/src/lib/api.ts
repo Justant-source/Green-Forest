@@ -1,6 +1,6 @@
 import {
   Post, Comment, PageResponse, CategoryInfo, CategoryRequestInfo,
-  ConversationInfo, ChatMessage, User, Notification,
+  User, Notification,
   LeaderboardEntry, PartyMember, DropTransaction,
   AdminUser, AdminParty, AdminStats, AdminPost, AdminPostPage,
   AttendanceCheckinInfo, TodayBoard, AttendanceMonth, AttendancePhrase,
@@ -11,6 +11,8 @@ import {
   SnackCatalogCard, SnackRequest, SupplyRequest, AdminSupplyRequest,
   SnackGroupedPending, AdminSnackCatalogItem, AdminSnackHistoryItem, CatalogSyncStatusInfo,
   RequestRejectReason, SnackSsgCategory, SnackSsgCategoryInfo,
+  SnackHistoryStatusFilter, SnackBulkRequest, SnackBulkResult, SnackOrderBatch,
+  SnackOrderBatchInput, SnackStockCheckResult, SnackExportStatus, SnackExportFormat,
 } from "@/types";
 import { getToken, logout } from "@/lib/auth";
 
@@ -435,54 +437,6 @@ export async function markAllNotificationsAsRead(): Promise<void> {
     method: "PUT",
     headers: authHeaders(),
   });
-}
-
-// ========== 대화(쪽지) ==========
-
-export async function startConversation(nickname: string): Promise<{ conversationId: number }> {
-  const res = await fetch(`${BASE_URL}/conversations`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...authHeaders() },
-    body: JSON.stringify({ nickname }),
-  });
-  if (!res.ok) throw new Error("Failed to start conversation");
-  return res.json();
-}
-
-export async function getConversations(): Promise<ConversationInfo[]> {
-  const res = await fetch(`${BASE_URL}/conversations`, {
-    headers: authHeaders(),
-    cache: "no-store",
-  });
-  if (!res.ok) throw new Error("Failed to fetch conversations");
-  return res.json();
-}
-
-export async function getConversationMessages(conversationId: number): Promise<ChatMessage[]> {
-  const res = await fetch(`${BASE_URL}/conversations/${conversationId}/messages`, {
-    headers: authHeaders(),
-    cache: "no-store",
-  });
-  if (!res.ok) throw new Error("Failed to fetch messages");
-  return res.json();
-}
-
-export async function sendChatMessage(conversationId: number, content: string): Promise<ChatMessage> {
-  const res = await fetch(`${BASE_URL}/conversations/${conversationId}/messages`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...authHeaders() },
-    body: JSON.stringify({ content }),
-  });
-  if (!res.ok) throw new Error("Failed to send message");
-  return res.json();
-}
-
-export async function leaveConversation(conversationId: number): Promise<void> {
-  const res = await fetch(`${BASE_URL}/conversations/${conversationId}/leave`, {
-    method: "POST",
-    headers: authHeaders(),
-  });
-  if (!res.ok) throw new Error("Failed to leave conversation");
 }
 
 // ========== 관리자 ==========
@@ -1539,8 +1493,11 @@ export async function adminGetGroupedSnackRequests(): Promise<SnackGroupedPendin
   return res.json();
 }
 
-export async function adminListSnackHistory(): Promise<AdminSnackHistoryItem[]> {
-  const res = await fetch(`${BASE_URL}/admin/requests/snacks/history`, {
+export async function adminListSnackHistory(
+  status: SnackHistoryStatusFilter = "ALL"
+): Promise<AdminSnackHistoryItem[]> {
+  const qs = new URLSearchParams({ status });
+  const res = await fetch(`${BASE_URL}/admin/requests/snacks/history?${qs.toString()}`, {
     headers: authHeaders(),
     cache: "no-store",
   });
@@ -1549,6 +1506,163 @@ export async function adminListSnackHistory(): Promise<AdminSnackHistoryItem[]> 
     throw new Error(await res.text());
   }
   return res.json();
+}
+
+/** 서버 에러 본문 `{"message": "..."}` 이면 message 만, 아니면 본문 그대로. */
+async function responseErrorText(res: Response): Promise<string> {
+  const text = await res.text().catch(() => "");
+  try {
+    const data = JSON.parse(text);
+    if (data && typeof data.message === "string" && data.message) return data.message;
+  } catch {
+    /* not json */
+  }
+  return text || `요청 실패 (${res.status})`;
+}
+
+export async function adminSetSnackDefaultOrderQty(
+  catalogItemId: number,
+  defaultOrderQty: number
+): Promise<void> {
+  const res = await fetch(
+    `${BASE_URL}/admin/requests/catalog/${catalogItemId}/default-order-qty`,
+    {
+      method: "PATCH",
+      headers: authHeaders(),
+      body: JSON.stringify({ defaultOrderQty }),
+    }
+  );
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error(await responseErrorText(res));
+  }
+}
+
+export async function adminBulkSnackRequests(body: SnackBulkRequest): Promise<SnackBulkResult> {
+  const res = await fetch(`${BASE_URL}/admin/requests/snacks/bulk`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error(await responseErrorText(res));
+  }
+  return res.json();
+}
+
+/** memo 가 비어 있고 notify=false 면 서버가 메모를 지운다. */
+export async function adminSetSnackMemo(id: number, memo: string, notify: boolean): Promise<void> {
+  const res = await fetch(`${BASE_URL}/admin/requests/snacks/${id}/memo`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({ memo, notify }),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error(await responseErrorText(res));
+  }
+}
+
+/** REJECTED 신청을 대기 또는 구매 완료로 되돌린다. */
+export async function adminRestoreSnackRequest(
+  id: number,
+  target: "PENDING" | "PURCHASED",
+  memo?: string
+): Promise<void> {
+  const res = await fetch(`${BASE_URL}/admin/requests/snacks/${id}/restore`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(memo ? { target, memo } : { target }),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error(await responseErrorText(res));
+  }
+}
+
+export async function adminListSnackOrderBatches(limit = 50): Promise<SnackOrderBatch[]> {
+  const res = await fetch(`${BASE_URL}/admin/requests/snacks/batches?limit=${limit}`, {
+    headers: authHeaders(),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error(await responseErrorText(res));
+  }
+  return res.json();
+}
+
+export async function adminUpdateSnackOrderBatch(
+  id: number,
+  body: SnackOrderBatchInput
+): Promise<void> {
+  const res = await fetch(`${BASE_URL}/admin/requests/snacks/batches/${id}`, {
+    method: "PATCH",
+    headers: authHeaders(),
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error(await responseErrorText(res));
+  }
+}
+
+export async function adminCheckSnackStock(
+  catalogItemIds?: number[]
+): Promise<SnackStockCheckResult> {
+  const res = await fetch(`${BASE_URL}/admin/requests/catalog/stock-check`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({ catalogItemIds: catalogItemIds ?? [] }),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error(await responseErrorText(res));
+  }
+  return res.json();
+}
+
+function filenameFromDisposition(header: string | null): string | null {
+  if (!header) return null;
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (star) {
+    try {
+      return decodeURIComponent(star[1].trim());
+    } catch {
+      /* fall through */
+    }
+  }
+  const plain = /filename="?([^";]+)"?/i.exec(header);
+  return plain ? plain[1].trim() : null;
+}
+
+/** 간식 신청 내보내기. 인증 헤더가 필요해 fetch → blob → 임시 링크로 저장한다. */
+export async function adminDownloadSnackExport(
+  status: SnackExportStatus,
+  format: SnackExportFormat
+): Promise<void> {
+  const qs = new URLSearchParams({ status, format });
+  const res = await fetch(`${BASE_URL}/admin/requests/snacks/export?${qs.toString()}`, {
+    headers: authHeaders(),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error(await responseErrorText(res));
+  }
+  const blob = await res.blob();
+  const filename =
+    filenameFromDisposition(res.headers.get("Content-Disposition")) ||
+    `snack-requests-${status.toLowerCase()}.${format}`;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export async function adminPurchaseSnackItem(catalogItemId: number): Promise<{ updated: number }> {

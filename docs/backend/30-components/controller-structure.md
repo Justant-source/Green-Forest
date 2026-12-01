@@ -5,7 +5,7 @@ last_updated: 2026-12-01
 
 # backend/30-components/controller-structure
 
-> `@RestController` / `@Controller` 개수와 HTTP 매핑 합계는 **코드가 정본**. 2026-12-01 `*Controller.java` 실측 36파일, HTTP 매핑 **234** (레거시 `QuestController` 5개·`AdminController` `/quests` 3개 삭제 반영) (TimeRoom 4컨트롤러 31개 — 2026-12-01 `POST .../flip` 추가, 2026-11-30 덕담 AI 채점 관리자 4개 + 덕담 점수 조회 1개 추가 반영).
+> `@RestController` / `@Controller` 개수와 HTTP 매핑 합계는 **코드가 정본**. 2026-12-01 `*Controller.java` 실측 35파일, HTTP 매핑 **238** (대화방(쪽지) 삭제: `ConversationController` 5개 제거·STOMP 전용 `ChatMessageController` 제거 반영) (간식 주문 연동 `AdminRequestController` 8개 + `AdminSnackStockController` 1개 추가 반영) (레거시 `QuestController` 5개·`AdminController` `/quests` 3개 삭제 반영) (TimeRoom 4컨트롤러 31개 — 2026-12-01 `POST .../flip` 추가, 2026-11-30 덕담 AI 채점 관리자 4개 + 덕담 점수 조회 1개 추가 반영).
 > 계획서 스냅샷의 199는 코드와 불일치 — **코드가 정본**.
 
 ---
@@ -14,14 +14,14 @@ last_updated: 2026-12-01
 
 | 메서드 | 건수 |
 |---|---|
-| GET | 101 |
-| POST | 60 |
+| GET | 99 |
+| POST | 57 |
 | PUT | 19 |
 | DELETE | 18 |
 | PATCH | 20 |
-| **합계** | **218** |
+| **합계** | **213** |
 
-`ChatMessageController`는 HTTP 매핑이 없고 STOMP `@MessageMapping`만 쓴다.
+STOMP `@MessageMapping` 컨트롤러는 없다(2026-12-01 대화방 기능 삭제로 `ChatMessageController` 제거). `/app` 앱 prefix 설정(`WebSocketConfig`)은 남아 있으나 현재 처리 대상이 없다. 서버→클라이언트 브로드캐스트(`/topic/time-room/...`)만 쓴다.
 
 ---
 
@@ -41,7 +41,6 @@ flowchart TB
     CategoryController
     ProfileController
     NotificationController
-    ConversationController
     PlantGrowthController
     LeaderboardController
     PlazaController
@@ -62,6 +61,7 @@ flowchart TB
     PhotoBingoAdminController
     PhotoExhibitionAdminController
     AdminRequestController
+    AdminSnackStockController
     TimeRoomAdminController
   end
   subgraph event["/api/events & /api/time-room"]
@@ -71,9 +71,6 @@ flowchart TB
     TimeRoomController
     TimeRoomWishController
     TimeRoomTerritoryController
-  end
-  subgraph ws["STOMP"]
-    ChatMessageController
   end
 ```
 
@@ -91,7 +88,6 @@ flowchart TB
 | `CategoryController` | `/api/categories` |
 | `ProfileController` | `/api/profile` |
 | `NotificationController` | `/api/notifications` |
-| `ConversationController` | `/api/conversations` |
 | `PlantGrowthController` | `/api/plant` |
 | `LeaderboardController` | `/api/leaderboard` |
 | `PlazaController` | `/api/plaza` |
@@ -110,6 +106,7 @@ flowchart TB
 | `PhotoBingoAdminController` | `/api/admin/events/{eventId}` |
 | `PhotoExhibitionAdminController` | `/api/admin/events/{eventId}/photo-exhibition` |
 | `AdminRequestController` | `/api/admin/requests` |
+| `AdminSnackStockController` | `/api/admin/requests` (`/catalog/stock-check`) |
 | `TimeRoomAdminController` | `/api/admin/time-room/{eventId}` |
 | `TimeRoomSuspicionController` | `/api/admin/time-room/{eventId}/suspicion` |
 | `EventController` | `/api/events` |
@@ -118,7 +115,6 @@ flowchart TB
 | `TimeRoomController` | `/api/time-room` |
 | `TimeRoomWishController` | `/api/time-room/{eventId}/wishes` |
 | `TimeRoomTerritoryController` | `/api/time-room/{eventId}/territory` |
-| `ChatMessageController` | (없음) `/app/chat/{conversationId}` |
 
 경로 권위: 각 파일의 `@RequestMapping`.
 
@@ -181,8 +177,30 @@ Idempotency-Key 범위: 사용자별 스코프.
 관리자 화면 닉네임(실명) 표기를 위해 `GachaController` `/admin/draws`, `AdminController` `/gacha/deliveries`, `AdminRequestController` 간식·비품 목록 응답에 `userName`(실명)이 포함된다.
 
 `AdminRequestController` 카탈로그: `GET /api/admin/requests/catalog/categories`(12분류 전부), `GET /api/admin/requests/catalog?category=`, `PATCH /api/admin/requests/catalog/{id}/visibility`, `PATCH /api/admin/requests/catalog/categories/{category}/visibility`, `POST /api/admin/requests/catalog/sync`(관리자 버튼만, 쿨다운 없음).
+
+`AdminSnackStockController` SSG 판매 상태 확인: `POST /api/admin/requests/catalog/stock-check` body `{ "catalogItemIds": [..] }`(선택, 최대 60개 · 초과 400). 비면 대상 = PENDING 신청 품목 ∪ 최근 60일 `OUT_OF_STOCK` 거절 품목(앞 60개). 실행 중이면 409.
+응답 `{ checked, results:[{ catalogItemId, ssgItemId, name, stockStatus, previousStatus, changed, error }] }`. `checked` 는 시도한 품목 수, `stockStatus` 는 확인 후 저장된 값(판정 실패면 기존 값 그대로 + `error`).
+판정(`SnackStockCheckService` → `SsgItemStockParser`):
+1. 앱 상품 API `POST https://m.apps.ssg.com/appApi/itemView.ssg`(쿠키 없음, 본문 `{common:{…,viewSiteNo:"6005"}, params:{itemId, dispSiteNo:"6005", siteNo:"6005"}}`, m.ssg.com JS 번들 `fetchItemView` 형식). `data.item.itemBuyInfo.soldOut` 또는 `unitSoldOut` 이 `"Y"` → `SOLD_OUT`, `soldOut:"N"` 이고 `buy`/`cart` 중 하나가 `"Y"` → `IN_STOCK`. `res_code≠200`(없는 itemId 는 602)·필드 없음·품절 표시 없이 구매 불가 → 판정 불가.
+2. 1이 판정 불가면 품목 분류의 m.ssg.com 테마 목록 1페이지(실행당 분류별 1회)의 상품 JSON: `soldOutMessage` 비어 있지 않음 또는 `isDisableCartButton:true` → `SOLD_OUT`, `soldOutMessage:""`+`isDisableCartButton:false` → `IN_STOCK`.
+상품 상세 HTML(`itemView.ssg`)은 서버 IP 에서 Akamai 403 이라 쓰지 않는다. 둘 다 판정 불가면 `error` 로 보고하고 저장하지 않는다. 요청 간 400ms. 판정 성공 시 `stock_checked_at=now`, 값이 바뀌면 `stock_changed_at=now`.
+한계: 비로그인 기본 영업점(응답의 `salestrNo`, 예: 이마트 월계점·산본점) 기준이다. `params.salestrNo` 를 넣어도 무시되어 특정 배송지(수원 삼성로129)·쓱배송 영업점 취급 여부는 판정하지 못한다.
 이력: `GET /api/admin/requests/snacks/history`, `GET /api/admin/requests/supplies/history`.
 구매 완료 → 거절 변경: `POST /api/admin/requests/snacks/{id}/reject-purchased` (body: `reason`, `note`; PURCHASED만 허용, 사용자에게 거절 알림).
+
+**간식 주문 연동 (2026-12-01, `AdminRequestController` · `SnackRequestService` · `SnackRequestExportService`)** — 8개 매핑 추가, 기존 품목/건별 구매·거절 엔드포인트는 그대로.
+- `GET /snacks/grouped` 그룹에 `defaultOrderQty`, `suggestedOrderQty`(= max(totalQty, defaultOrderQty)), `stockStatus`(UNKNOWN/IN_STOCK/SOLD_OUT), `stockCheckedAt`(ISO Z|null), `ssgItemId` 추가.
+- `PATCH /catalog/{catalogItemId}/default-order-qty` body `{ defaultOrderQty: 1..50 }` → 204, 범위 밖 400.
+- `POST /snacks/bulk` body `{ action: PURCHASE|REJECT|RESTORE_PENDING, requestIds?, catalogItemIds?(품목의 PENDING 전부, RESTORE_PENDING 에선 무시), rejectReason(REJECT 필수), rejectNote, batch? }` → `{ affected, skipped:[{requestId, reason}], batchId|null }`. 한 트랜잭션. PURCHASE/REJECT 는 PENDING 만(아니면 skipped "대기 중인 신청이 아니에요"), RESTORE_PENDING 은 REJECTED 만(같은 사용자·품목 PENDING 이 있거나 같은 요청 안에서 중복이면 skipped "이미 대기 중인 신청이 있어요"). 없는 id 는 skipped "요청을 찾을 수 없습니다.". 대상 0개(두 목록 모두 빈 값) 400, `requestIds`/`catalogItemIds`/최종 대상 각각 500건 초과 400. 알림은 기존 구매 완료/거절, 복구는 "간식 신청 다시 대기". PURCHASE + `batch` 이고 처리 건이 1개 이상이면 주문 회차 생성: 품목별 `requestedQty` = 이번에 처리한 신청 수량 합, `orderQty` = `batch.items[]` 지정값(1..999) 없으면 max(requestedQty, defaultOrderQty). batch 필드 검증(주문번호 ≤40, 금액 ≥0, 날짜 `YYYY-MM-DD`, 메모 ≤200)은 상태 변경 전에 한다.
+- `POST /snacks/{id}/memo` body `{ memo(trim, ≤200), notify(기본 true) }` → 204. 상태 무관 `admin_memo`/`admin_memo_at` 저장, notify 면 신청자에게 "간식 신청 메모" / "<상품명> · <메모>" (REQUEST, SNACK). 빈 메모 + notify=false 는 메모 삭제, 빈 메모 + notify=true 는 400.
+- `POST /snacks/{id}/restore` body `{ target: PENDING|PURCHASED, memo? }` → 204. 출발 상태 REJECTED 만(아니면 409). PENDING: 거절 정보·구매 시각·회차 연결을 비우고 대기로, uk 충돌 409 "이미 대기 중인 신청이 있어요", 알림 "간식 신청 다시 대기". PURCHASED: 구매 완료 처리 + 거절 정보 삭제, 기존 구매 완료 알림. memo 가 있으면 `admin_memo` 저장 + 알림 본문 뒤에 " · <메모>".
+- `GET /snacks/history?status=PURCHASED|REJECTED|ALL`(기본 ALL, 그 외 400) 최신 처리 순 최대 500건. 응답에 `adminMemo`, `adminMemoAt`, `orderBatchId`, `ssgItemId`, `stockStatus`, `stockCheckedAt`, `restockSuspected`(REJECTED · OUT_OF_STOCK · 품목 IN_STOCK · `stock_changed_at > rejected_at`) 추가.
+- `GET /snacks/batches?limit=50`(1..200) 최신순 `[{ id, ssgOrderNo, totalAmount, deliveryType, expectedArrivalDate(KST 날짜), memo, createdAt, createdByNickname, requestCount, items:[{catalogItemId, name, imageUrl, requestedQty, orderQty}] }]`.
+- `PATCH /snacks/batches/{id}` 같은 필드 부분 수정(null = 유지, 문자열 빈 값 = 비움, `items[].orderQty` 는 회차에 있는 품목만 — 없으면 400) → 204.
+- `POST /snacks/batches/{id}/attach` body `{ requestIds }` → bulk 와 같은 응답. PURCHASED 이고 아직 회차가 없는 신청만 연결(다른 회차에 연결된 신청은 skipped, 이동 없음). 품목 `requestedQty` 를 더하고 `orderQty` 는 권장 수량 미만이면 올린다.
+- `GET /snacks/export?status=PENDING|PURCHASED|REJECTED|ALL&format=csv|json`(기본 PENDING, csv; 최대 5000행). CSV: UTF-8 BOM, CRLF, 헤더 `requestId,status,catalogItemId,ssgItemId,itemName,quantity,userId,nickname,createdAtKst,purchasedAtKst,rejectedAtKst,rejectReason,rejectNote,adminMemo,orderBatchId,ssgOrderNo,stockStatus,ssgUrl`, 시각 KST `yyyy-MM-dd HH:mm`. `=`,`+`,`-`,`@`(및 탭/CR)로 시작하는 칸은 앞에 `'`. `Content-Disposition: attachment; filename="snack-requests-<STATUS>-<yyyyMMdd-HHmm KST>.csv"`. json: 같은 열의 객체 배열, 시각 키는 `createdAt`/`purchasedAt`/`rejectedAt`(ISO Z), 파일명 `.json`.
+
+`RequestController` `GET /api/requests/snacks/mine` 응답(`SnackRequestResponse`)에 `adminMemo`, `adminMemoAt` 추가.
 
 ---
 
@@ -200,7 +218,7 @@ Idempotency-Key 범위: 사용자별 스코프.
 - `/api/bot/**`: `BotTokenFilter` 종전 동작 유지(기본값 `CHANGEME`). fail-closed 전환은 polling 소비자 수정 후로 보류.
 - `GET /api/users/{id}`: 타인 조회는 공개 필드만(id·nickname·name·식물·직업·속성·난이도·파티·totalDrops·createdAt). 이메일·전화·주소·생일·role 제외. `GET /api/users/me` 는 전체.
 - `GET /api/auth/find-id`: IP 당 10분 5회, 로그인 실패: IP 당 10분 10회. 초과 시 429 `{"message": ...}`. IP 는 `CF-Connecting-IP` → `X-Real-IP` → `X-Forwarded-For` 마지막 홉 → remoteAddr (`security/ClientIp`).
-- STOMP: 유효한 JWT 없는 CONNECT 거부, 인증 없는 SUBSCRIBE/SEND 거부, `/topic/messages/{conversationId}` 는 대화 참여자만 (`config/StompSubscriptionGuard`).
+- STOMP: 유효한 JWT 없는 CONNECT 거부, 인증 없는 SUBSCRIBE/SEND 거부 (`config/StompSubscriptionGuard`). 대화방 토픽 `/topic/messages/{id}` 참여자 검사는 2026-12-01 대화방 기능 삭제와 함께 제거.
 - 오류 응답: `com.vgc` 코드가 던진 메시지만 그대로 노출, 그 외(DataAccess·NPE 등)는 "서버 오류가 발생했습니다". `server.error.include-message=never`.
 
 **시간의 방 미니게임.**
