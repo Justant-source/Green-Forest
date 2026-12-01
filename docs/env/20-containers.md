@@ -88,7 +88,7 @@ docker compose -p green-forest-dev -f docker-compose.dev.yml --env-file .env.dev
 docker compose -p green-forest-prod -f docker-compose.prod.yml --env-file .env.prod up -d
 ```
 
-compose가 넘기는 변수 예: `DB_PASSWORD`, `JWT_SECRET`, `ADMIN_PASSWORD`, `CORS_ORIGINS`, `NOTIFY_API_TOKEN`, `BOT_TOKEN`(봇 API 토큰. compose `BOT_TOKEN: ${BOT_TOKEN:-}`, `.env.dev`/`.env.prod` 에 값 설정. Spring relaxed binding 으로 `bot.token` 에 매핑. 비어 있으면 `/api/bot/**` 거부 — prod 는 실제 값 필수, 값은 문서·저장소에 쓰지 않는다). dev 백엔드 전용 `TIME_ROOM_OPEN_ALL=true`(시간의 방 퀘스트 오픈 시각 제한 해제, 모든 퀘스트 즉시 오픈 — prod 미설정). 덕담 AI 채점 (dev·prod 백엔드 공통): `WISH_AI_ENABLED`(기본 `true`, `false` 면 채점 큐·스케줄러 no-op, 덕담은 PENDING 150점 유지), `LLM_GATEWAY_URL`(기본 `http://againspring-llm:8090`, 게이트웨이 `/v1/invoke`). 프론트는 `frontend/.env.dev` / prod build args `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_IMAGE_BASE_URL`.
+compose가 넘기는 변수 예: `DB_PASSWORD`, `JWT_SECRET`, `ADMIN_PASSWORD`, `CORS_ORIGINS`, `NOTIFY_API_TOKEN`. dev 백엔드 전용 `TIME_ROOM_OPEN_ALL=true`(시간의 방 퀘스트 오픈 시각 제한 해제, 모든 퀘스트 즉시 오픈 — prod 미설정). 덕담 AI 채점 (dev·prod 백엔드 공통): `WISH_AI_ENABLED`(기본 `true`, `false` 면 채점 큐·스케줄러 no-op, 덕담은 PENDING 150점 유지), `LLM_GATEWAY_URL`(기본 `http://againspring-llm:8090`, 게이트웨이 `/v1/invoke`). 프론트는 `frontend/.env.dev` / prod build args `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_IMAGE_BASE_URL`.
 
 ---
 

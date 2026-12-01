@@ -140,10 +140,10 @@ public class AttendanceService {
         return getTodayBoard(AppTime::isoUtc);
     }
 
-    /** /api/bot 용: 시각 문자열을 KST 벽시계 + "+09:00" 으로 낸다. */
+    /** /api/bot 용: 2026-12-01 이전과 같은 KST 벽시계 문자열(오프셋 없음). polling 소비자 호환. */
     @Transactional(readOnly = true)
     public Map<String, Object> getTodayBoardForBot() {
-        return getTodayBoard(AppTime::isoKstOffset);
+        return getTodayBoard(AppTime::legacyKstWall);
     }
 
     private Map<String, Object> getTodayBoard(java.util.function.Function<LocalDateTime, String> fmt) {
@@ -268,7 +268,7 @@ public class AttendanceService {
             Map<String, Object> p = new LinkedHashMap<>();
             p.put("userId", c.getUser().getId());
             p.put("nickname", c.getUser().getNickname());
-            p.put("checkinAt", AppTime.isoKstOffset(c.getCheckinAt()));
+            p.put("checkinAt", AppTime.legacyKstWall(c.getCheckinAt()));
             p.put("message", c.getMessage());
             p.put("isWinner", c.isWinner());
             return p;
@@ -278,10 +278,10 @@ public class AttendanceService {
         attendancePayload.put("date", date.toString());
         attendancePayload.put("winnerId", winner.getUser().getId());
         attendancePayload.put("winnerNickname", winner.getUser().getNickname());
-        attendancePayload.put("winnerCheckinAt", AppTime.isoKstOffset(winner.getCheckinAt()));
+        attendancePayload.put("winnerCheckinAt", AppTime.legacyKstWall(winner.getCheckinAt()));
         attendancePayload.put("winnerMessage", winner.getMessage());
         attendancePayload.put("totalCheckins", checkins.size());
-        attendancePayload.put("drawnAt", AppTime.isoKstOffset(AppTime.nowUtc())); // 외부 소비자: KST 벽시계 + 09:00
+        attendancePayload.put("drawnAt", AppTime.legacyKstWall(AppTime.nowUtc())); // 외부 소비자 호환: KST 벽시계, 오프셋 없음
         attendancePayload.put("participants", participants);
         outboundEventService.publish("ATTENDANCE_WINNER", attendancePayload);
         plantGrowthService.onAttendanceDrawWin(winner.getUser().getId(), winner.getId());

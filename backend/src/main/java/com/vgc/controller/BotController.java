@@ -51,7 +51,7 @@ public class BotController {
         winnerInfo.put("nickname", w.getUser().getNickname());
         winnerInfo.put("email", w.getUser().getEmail());
         winnerInfo.put("plantName", w.getUser().getPlantName());
-        winnerInfo.put("checkinAt", AppTime.isoKstOffset(w.getCheckinAt()));
+        winnerInfo.put("checkinAt", AppTime.legacyKstWall(w.getCheckinAt()));
         winnerInfo.put("message", w.getMessage());
 
         Map<String, Object> result = new LinkedHashMap<>();

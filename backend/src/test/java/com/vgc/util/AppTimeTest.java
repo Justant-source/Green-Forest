@@ -65,10 +65,12 @@ class AppTimeTest {
     }
 
     @Test
-    void isoKstOffsetKeepsKstWallAndSuffix() {
-        assertEquals("2026-12-01T11:00:00+09:00", AppTime.isoKstOffset(LocalDateTime.of(2026, 12, 1, 2, 0)));
-        assertEquals("2026-12-01T11:00:00.038+09:00", AppTime.isoKstOffset(LocalDateTime.of(2026, 12, 1, 2, 0, 0, 38_000_000)));
-        assertNull(AppTime.isoKstOffset(null));
+    void legacyStringsKeepPre20261201Format() {
+        assertEquals("2026-12-01T11:00", AppTime.legacyKstWall(LocalDateTime.of(2026, 12, 1, 2, 0, 0)));
+        assertEquals("2026-12-01T11:00:00.038", AppTime.legacyKstWall(LocalDateTime.of(2026, 12, 1, 2, 0, 0, 38_000_000)));
+        assertEquals("2026-12-01T02:00:00.038", AppTime.legacyUtcWall(LocalDateTime.of(2026, 12, 1, 2, 0, 0, 38_000_000)));
+        assertNull(AppTime.legacyKstWall(null));
+        assertNull(AppTime.legacyUtcWall(null));
     }
 
     @Test

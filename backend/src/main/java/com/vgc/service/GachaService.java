@@ -166,7 +166,7 @@ public class GachaService {
             gachaPayload.put("rngValue", BigDecimal.ZERO.setScale(5, RoundingMode.HALF_UP));
             gachaPayload.put("dropsSpent", DRAW_COST);
             gachaPayload.put("remainingStock", prize.getRemainingStock());
-            gachaPayload.put("drawnAt", AppTime.isoKstOffset(saved.getCreatedAt() != null
+            gachaPayload.put("drawnAt", AppTime.legacyUtcWall(saved.getCreatedAt() != null
                     ? saved.getCreatedAt()
                     : AppTime.nowUtc()));
             gachaPayload.put("guaranteed", true);
@@ -283,7 +283,7 @@ public class GachaService {
             gachaPayload.put("rngValue", rng);
             gachaPayload.put("dropsSpent", DRAW_COST);
             gachaPayload.put("remainingStock", prize.getRemainingStock());
-            gachaPayload.put("drawnAt", AppTime.isoKstOffset(saved.getCreatedAt() != null
+            gachaPayload.put("drawnAt", AppTime.legacyUtcWall(saved.getCreatedAt() != null
                     ? saved.getCreatedAt()
                     : AppTime.nowUtc()));
             gachaPayload.put("todayDrawNumber", todayCount + 1);

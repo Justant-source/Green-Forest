@@ -47,7 +47,6 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS}
       UPLOAD_PATH: /app/uploads
       NOTIFY_API_TOKEN: ${NOTIFY_API_TOKEN}
-      BOT_TOKEN: ${BOT_TOKEN:-}
       TIME_ROOM_OPEN_ALL: "true"
       WISH_AI_ENABLED: ${WISH_AI_ENABLED:-true}
       LLM_GATEWAY_URL: ${LLM_GATEWAY_URL:-http://againspring-llm:8090}

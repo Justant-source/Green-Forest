@@ -197,7 +197,7 @@ Idempotency-Key 범위: 사용자별 스코프.
 
 **권한.**
 - `/api/admin/**` 는 `SecurityConfig` 에서 `hasRole("ADMIN")`. `JwtAuthenticationFilter` 가 요청마다 `users.role` 을 읽어 `ROLE_ADMIN` 을 부여한다. 비관리자는 403. `AdminController` 의 출석·뽑기 관리 메서드에도 `getAdminUser` 를 추가했다.
-- `/api/bot/**`: `bot.token`(env `BOT_TOKEN`) 이 비어 있으면 전부 401(기본값 `CHANGEME` 제거, 상수 시간 비교).
+- `/api/bot/**`: `BotTokenFilter` 종전 동작 유지(기본값 `CHANGEME`). fail-closed 전환은 polling 소비자 수정 후로 보류.
 - `GET /api/users/{id}`: 타인 조회는 공개 필드만(id·nickname·name·식물·직업·속성·난이도·파티·totalDrops·createdAt). 이메일·전화·주소·생일·role 제외. `GET /api/users/me` 는 전체.
 - `GET /api/auth/find-id`: IP 당 10분 5회, 로그인 실패: IP 당 10분 10회. 초과 시 429 `{"message": ...}`. IP 는 `CF-Connecting-IP` → `X-Real-IP` → `X-Forwarded-For` 마지막 홉 → remoteAddr (`security/ClientIp`).
 - STOMP: 유효한 JWT 없는 CONNECT 거부, 인증 없는 SUBSCRIBE/SEND 거부, `/topic/messages/{conversationId}` 는 대화 참여자만 (`config/StompSubscriptionGuard`).

@@ -271,14 +271,14 @@ prod 수작업 SQL 파일명: `prod_2026_09_08_requests.sql`, `prod_2026_09_08_s
 | `kstDayRangeUtc(date)`, `todayKstDayRangeUtc()`, `kstDateSpanRangeUtc(first,last)`, `kstMonthRangeUtc(ym)` | KST 일/주/월 경계를 UTC `[start,end)` 로. 예: 2026-12-01(KST) = `[2026-11-30T15:00, 2026-12-01T15:00)` |
 | `toKstWall`, `fromKstWall`, `toEpochMs`, `fromEpochMs` | 변환 |
 | `isoUtc(ldt)` | `2026-12-01T02:00:00.123Z` |
-| `isoKstOffset(ldt)` | 봇·outbound 용 `2026-12-01T11:00:00+09:00` |
+| `legacyKstWall(ldt)` / `legacyUtcWall(ldt)` | 외부 polling 소비자 호환용. 2026-12-01 이전과 같은 오프셋 없는 문자열 |
 | `parseToUtc(text)` | 오프셋(`Z`, `+09:00`) 있으면 UTC 로 환산, 없는 값은 UTC 로 해석 |
 
 ### JSON 계약
 
 - 출력: 전역 Jackson 모듈(`config/JacksonTimeConfig`)이 모든 `LocalDateTime` 을 `...Z`(밀리초 3자리) 로 직렬화한다. HTTP 와 STOMP 가 같은 ObjectMapper 를 쓴다. 손으로 만든 문자열은 `AppTime.isoUtc`. epoch ms 와 `LocalDate` 필드는 불변.
 - 입력: 오프셋 포함 ISO 는 UTC 로 환산, 오프셋 없는 값은 UTC 로 해석. 프론트는 항상 오프셋을 붙인다.
-- 예외: `/api/bot/**` 응답과 `outbound_events.payload` 안의 시각 문자열은 KST 벽시계 + `+09:00` 접미사. 기존 payload 행은 재작성하지 않는다. `/api/notify/events` 의 `createdAt` 은 `Z` 규칙.
+- 예외(외부 polling 소비자 미수정): `/api/bot/**` 응답, `outbound_events.payload` 안의 시각, `/api/notify/events` 의 `createdAt` 은 2026-12-01 이전 형식을 유지한다(오프셋 없음. 출석 시각·`ATTENDANCE_WINNER.drawnAt` 은 KST 벽시계, `GACHA_WIN.drawnAt`·`createdAt` 은 UTC 벽시계). 소비자를 고치기 전에는 바꾸지 않는다.
 - `new ObjectMapper()` 로 만든 blob 매퍼(시간의 방 `start_payload`, 소원 AI 판정, 설문 등)는 의도적으로 전역 모듈을 쓰지 않는다. 저장된 JSON 이 그대로 읽히게 하기 위함이다. 이 blob 에는 epoch ms 만 넣고 `LocalDateTime` 을 직접 넣지 않는다.
 
 ### 기존 데이터 백필 (1회성)

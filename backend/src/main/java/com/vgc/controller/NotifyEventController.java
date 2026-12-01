@@ -40,7 +40,7 @@ public class NotifyEventController {
             m.put("id", e.getId());
             m.put("eventType", e.getEventType());
             m.put("payload", e.getPayload());
-            m.put("createdAt", AppTime.isoUtc(e.getCreatedAt()));
+            m.put("createdAt", AppTime.legacyUtcWall(e.getCreatedAt()));
             return m;
         }).collect(Collectors.toList());
     }

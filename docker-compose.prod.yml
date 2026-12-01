@@ -40,7 +40,6 @@ services:
       CORS_ORIGINS: https://green-office.uk,https://www.green-office.uk
       UPLOAD_PATH: /app/uploads
       NOTIFY_API_TOKEN: ${NOTIFY_API_TOKEN}
-      BOT_TOKEN: ${BOT_TOKEN:-}
       WISH_AI_ENABLED: ${WISH_AI_ENABLED:-true}
       LLM_GATEWAY_URL: ${LLM_GATEWAY_URL:-http://againspring-llm:8090}
     volumes:

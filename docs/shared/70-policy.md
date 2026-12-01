@@ -79,7 +79,7 @@ docker compose -p green-forest-prod -f docker-compose.prod.yml --env-file .env.p
 
 - **봇 사용은 사후에 nginx 로그로만 탐지.** 이벤트 중 실시간 탐지·기록 수단이 없었고, 유일한 포렌식 자료인 nginx prod 접근 로그는 컨테이너 stdout(json-file)뿐이라 컨테이너 재생성 시 사라진다. 조치: compose 로그 로테이션(nginx 50m×10, 그 외 20m×5) 추가. nginx 로그 bind-mount 는 제안 상태(미적용). Cloudflare Tunnel 뒤라 `$remote_addr` 는 터널 IP — 실제 클라이언트는 `CF-Connecting-IP`/`X-Forwarded-For` 헤더.
 - **prod 에 WebSocket URL 이 설정된 적이 없어 점령전이 폴링으로 동작했다.** 배포 체크리스트에 실시간 경로 확인을 넣는다 (`docs/backend/60-runtime.md`, `docs/frontend/70-policy.md`).
-- **봇 토큰 기본값이 prod 에서 통했다.** 코드는 2026-12-01 수정(`bot.token` 이 비어 있으면 `/api/bot/**` 거부). **prod 는 배포 전/동시에 실제 `BOT_TOKEN` 환경변수(`.env.prod`)를 설정해야 한다** — 미설정이면 봇 엔드포인트는 닫힌 채로 유지된다. 값은 문서·저장소에 쓰지 않는다.
+- **봇 토큰 기본값(`CHANGEME`)이 prod 에서 통한다.** 2026-12-01 fail-closed 수정을 넣었다가 같은 날 되돌렸다(소유자 결정: polling 소비자 미수정). `BotTokenFilter` 는 종전 동작 그대로다. 소비자 수정 후 다시 닫을 것.
 - 같은 날 백업은 같은 호스트 14일 보관뿐이었다 → `scripts/backup-prod.sh` 에 gzip 무결성/최소 크기 검사와 선택적 오프호스트 복사(`BACKUP_REMOTE_TARGET`) 추가.
 
 ---

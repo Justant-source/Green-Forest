@@ -109,12 +109,20 @@ public final class AppTime {
     }
 
     /**
-     * 외부 소비자(/api/bot, outbound payload)용. UTC 벽시계를 KST 벽시계로 바꿔 {@code +09:00} 을 붙인다.
-     * 예: {@code 2026-12-01T11:00:00+09:00}.
+     * 외부 polling 소비자(/api/bot, outbound payload) 호환용. 2026-12-01 이전과 같은 문자열:
+     * KST 벽시계, 오프셋 없음 ({@code LocalDateTime.toString()} 형식). 소비자 수정 전까지 형식 변경 금지.
      */
-    public static String isoKstOffset(LocalDateTime utcWall) {
+    public static String legacyKstWall(LocalDateTime utcWall) {
         if (utcWall == null) return null;
-        return DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(toKstWall(utcWall)) + "+09:00";
+        return toKstWall(utcWall).toString();
+    }
+
+    /**
+     * 외부 polling 소비자(/api/notify/events createdAt, GACHA_WIN drawnAt) 호환용. 2026-12-01 이전과 같은 문자열:
+     * UTC 벽시계, 오프셋 없음. 소비자 수정 전까지 형식 변경 금지.
+     */
+    public static String legacyUtcWall(LocalDateTime utcWall) {
+        return utcWall == null ? null : utcWall.toString();
     }
 
     /** 요청 값 파싱: 오프셋(Z, +09:00)이 있으면 UTC 로 변환, 없는 naive 값은 UTC 로 해석한다. */
