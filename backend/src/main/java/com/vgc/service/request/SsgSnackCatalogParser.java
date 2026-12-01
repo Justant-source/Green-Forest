@@ -25,6 +25,13 @@ public class SsgSnackCatalogParser {
     /** m.ssg.com 테마 HTML: soldOutMessage 가 비어 있지 않으면 품절. */
     private static final Pattern SOLD_OUT_MESSAGE = stringField("soldOutMessage");
 
+    /** frontapi 목록: shppTypeTxt="쓱-배송"(이마트 주간배송), shppTypeCd="10". */
+    private static final Pattern SHPP_TYPE_TXT = stringField("shppTypeTxt");
+    private static final Pattern SHPP_TYPE_CD = stringField("shppTypeCd");
+    /** m.ssg.com 테마 HTML: itemFeatureList 에 {"type":"주간배송"} 이 있으면 쓱 주간배송. */
+    private static final Pattern FEATURE_LIST = Pattern.compile("\"itemFeatureList\"\\s*:\\s*\\[([^\\]]*)\\]");
+    static final String WEEKDAY_SITE_NO = "6001";
+
     public List<SsgParsedItem> parse(String html) {
         if (html == null || html.isBlank()) {
             return List.of();
@@ -63,10 +70,31 @@ public class SsgSnackCatalogParser {
                     break;
                 }
             }
-            parsed.setSoldOut(soldOut(html.substring(idStart, regionEnd)));
+            String region = html.substring(idStart, regionEnd);
+            if (!isWeekdayDelivery(region)) {
+                continue;
+            }
+            parsed.setSoldOut(soldOut(region));
             byId.put(itemId, parsed);
         }
         return new ArrayList<>(byId.values());
+    }
+
+    /** 쓱 주간배송 상품인지. 배송 유형 필드가 없으면 판단 불가라 true(유지). 택배 등 다른 유형이면 false. */
+    static boolean isWeekdayDelivery(String region) {
+        String txt = firstField(SHPP_TYPE_TXT, region);
+        if (txt != null && !txt.isBlank()) {
+            return txt.contains("쓱");
+        }
+        String cd = firstField(SHPP_TYPE_CD, region);
+        if (cd != null && !cd.isBlank()) {
+            return "10".equals(cd);
+        }
+        Matcher feature = FEATURE_LIST.matcher(region);
+        if (feature.find()) {
+            return feature.group(1).contains("주간배송");
+        }
+        return true;
     }
 
     static Boolean soldOut(String region) {
@@ -119,7 +147,7 @@ public class SsgSnackCatalogParser {
     }
 
     static String itemViewUrl(String itemId) {
-        return ORIGIN + "/item/itemView.ssg?itemId=" + itemId;
+        return ORIGIN + "/item/itemView.ssg?itemId=" + itemId + "&siteNo=" + WEEKDAY_SITE_NO;
     }
 
     private static String absolutize(String url) {

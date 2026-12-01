@@ -26,7 +26,7 @@ class SsgSnackCatalogParserTest {
         assertThat(items.get(0).getSsgItemId()).isEqualTo("1000018629198");
         assertThat(items.get(0).getName()).isEqualTo("농심 자갈치90g");
         assertThat(items.get(0).getSsgUrl())
-                .isEqualTo("https://www.ssg.com/item/itemView.ssg?itemId=1000018629198");
+                .isEqualTo("https://www.ssg.com/item/itemView.ssg?itemId=1000018629198&siteNo=6001");
         assertThat(items.get(0).getImageUrl())
                 .isEqualTo("https://item.ssgcdn.com/98/91/86/item/1000018629198_i1_1200.jpg");
         assertThat(SnackHideRules.matches(items.get(0).getName())).isFalse();
@@ -34,7 +34,7 @@ class SsgSnackCatalogParserTest {
         assertThat(items.get(1).getSsgItemId()).isEqualTo("100002");
         assertThat(items.get(1).getName()).isEqualTo("하겐다즈 아이스크림");
         assertThat(items.get(1).getSsgUrl())
-                .isEqualTo("https://www.ssg.com/item/itemView.ssg?itemId=100002");
+                .isEqualTo("https://www.ssg.com/item/itemView.ssg?itemId=100002&siteNo=6001");
     }
 
     @Test
@@ -76,7 +76,7 @@ class SsgSnackCatalogParserTest {
         assertThat(items).hasSize(1);
         assertThat(items.get(0).getName()).isEqualTo("예감 치즈그라탕 204g");
         assertThat(items.get(0).getSsgUrl())
-                .isEqualTo("https://www.ssg.com/item/itemView.ssg?itemId=1000036235321");
+                .isEqualTo("https://www.ssg.com/item/itemView.ssg?itemId=1000036235321&siteNo=6001");
         assertThat(items.get(0).getImageUrl()).isEqualTo("https://sitem.ssgcdn.com/x.jpg");
     }
 
@@ -87,12 +87,27 @@ class SsgSnackCatalogParserTest {
         List<SsgParsedItem> items = parser.parse(html);
         assertThat(items).hasSize(1);
         assertThat(items.get(0).getSsgUrl())
-                .isEqualTo("https://www.ssg.com/item/itemView.ssg?itemId=1000036235321");
+                .isEqualTo("https://www.ssg.com/item/itemView.ssg?itemId=1000036235321&siteNo=6001");
     }
 
     @Test
     void itemId_없는_블록은_건너뛴다() {
         String html = "{\"itemNm\":\"없는거\",\"itemLnkd\":\"/x\"}";
         assertThat(parser.parse(html)).isEmpty();
+    }
+
+    @Test
+    void API_쓱배송이_아닌_상품은_제외한다() {
+        String html = "{\"item\":{\"itemId\":\"1\",\"itemNm\":\"주간\",\"shppTypeCd\":\"10\",\"shppTypeTxt\":\"쓱-배송\"}},"
+                + "{\"item\":{\"itemId\":\"2\",\"itemNm\":\"택배\",\"shppTypeCd\":\"20\",\"shppTypeTxt\":\"택배배송\"}},"
+                + "{\"item\":{\"itemId\":\"3\",\"itemNm\":\"유형없음\"}}";
+        assertThat(parser.parse(html)).extracting(SsgParsedItem::getSsgItemId).containsExactly("1", "3");
+    }
+
+    @Test
+    void HTML_itemFeatureList에_주간배송이_없으면_제외한다() {
+        String html = "{\"itemId\":\"1\",\"itemNm\":\"주간\",\"itemFeatureList\":[{\"type\":\"주간배송\",\"text\":\"주간배송\"}]},"
+                + "{\"itemId\":\"2\",\"itemNm\":\"택배\",\"itemFeatureList\":[{\"type\":\"배송비\",\"text\":\"무료배송\"}]}";
+        assertThat(parser.parse(html)).extracting(SsgParsedItem::getSsgItemId).containsExactly("1");
     }
 }
