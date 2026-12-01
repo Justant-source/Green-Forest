@@ -58,8 +58,8 @@ public class TimeRoomWishServiceTest {
         event.setTitle("Test Event");
         event.setType(EventType.TIME_ROOM);
         event.setStatus(EventStatus.ACTIVE);
-        event.setStartAt(LocalDateTime.now());
-        event.setEndAt(LocalDateTime.now().plusHours(1));
+        event.setStartAt(LocalDateTime.now(java.time.ZoneOffset.UTC).minusMinutes(1)); // 서비스가 KST 기준으로 시작/종료를 검사한다
+        event.setEndAt(LocalDateTime.now(java.time.ZoneOffset.UTC).plusHours(1));
         event.setCreatedBy(userRepository.findAll().get(0));
         event.setCreatedAt(LocalDateTime.now());
         event.setUpdatedAt(LocalDateTime.now());

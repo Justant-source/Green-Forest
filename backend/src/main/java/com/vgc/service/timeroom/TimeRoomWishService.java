@@ -1,5 +1,6 @@
 package com.vgc.service.timeroom;
 
+import com.vgc.util.AppTime;
 import com.vgc.entity.User;
 import com.vgc.entity.event.Event;
 import com.vgc.entity.event.EventStatus;
@@ -71,6 +72,15 @@ public class TimeRoomWishService {
         if (event.getStatus() != EventStatus.ACTIVE) {
             throw new IllegalArgumentException("Event is not ACTIVE");
         }
+        // 상태(ACTIVE)만으로는 부족하다: EventScheduler 가 ENDED 로 바꾸기 전 틈이나 endAt 연장/수정 직후에도
+        // 시각 기준으로 막는다(점령전 claimCell 과 같은 게이트). 시각은 UTC 벽시계.
+        LocalDateTime nowUtc = AppTime.nowUtc();
+        if (event.getEndAt() != null && !nowUtc.isBefore(event.getEndAt())) {
+            throw new IllegalArgumentException("Event has ended");
+        }
+        if (event.getStartAt() != null && nowUtc.isBefore(event.getStartAt())) {
+            throw new IllegalArgumentException("Event has not started");
+        }
 
         // 1.5. from_user 로드 (락은 0단계에서 확보)
         User fromUser = userRepository.findById(fromUserId)
@@ -117,7 +127,7 @@ public class TimeRoomWishService {
         }
 
         // 7. 덕담 저장 및 점수 반영 (from_user 락 내에서 보호)
-        LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
+        LocalDateTime now = AppTime.nowUtc();
         TimeRoomWish wish = new TimeRoomWish(eventId, fromUser, toUser, trimmedMessage, now);
         wish.setAiStatus(WishAiStatus.PENDING);
 
@@ -212,7 +222,7 @@ public class TimeRoomWishService {
         }
 
         // 읽음 처리
-        LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
+        LocalDateTime now = AppTime.nowUtc();
         wish.setReadAt(now);
         return wishRepository.save(wish);
     }
@@ -228,7 +238,7 @@ public class TimeRoomWishService {
 
         List<TimeRoomWish> unreadWishes = wishRepository.findUnreadByEventIdAndToUserId(eventId, toUserId);
 
-        LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
+        LocalDateTime now = AppTime.nowUtc();
         for (TimeRoomWish wish : unreadWishes) {
             wish.setReadAt(now);
         }
@@ -296,8 +306,11 @@ public class TimeRoomWishService {
         if (openHour == null) {
             return; // 오픈 시간이 없으면 항상 열림
         }
-        LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
+        LocalDateTime now = AppTime.nowUtc();
         LocalDateTime openAt = TimeRoomPolicy.questOpenAt(event.getEndAt(), "GOOD_WORDS");
+        if (openAt == null) {
+            return; // OPEN_ALL 등으로 오픈 시각이 없으면 항상 열림
+        }
         if (now.isBefore(openAt)) {
             throw new IllegalArgumentException(String.format("아직 열리지 않은 퀘스트예요. %02d시에 열려요.", openHour));
         }

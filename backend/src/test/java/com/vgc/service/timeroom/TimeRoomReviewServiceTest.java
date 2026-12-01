@@ -292,7 +292,7 @@ class TimeRoomReviewServiceTest {
     void territoryExclusion_rescoresWithoutExcludedUser() {
         givenBests("TERRITORY", best(1, "TERRITORY", 1000, t(1)), best(2, "TERRITORY", 600, t(2)));
         givenExclusions(new TimeRoomExclusion(EVENT_ID, "TERRITORY", 1L, null, "test", 99L, LocalDateTime.now()));
-        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(event(LocalDateTime.now(KST).minusHours(1))));
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(event(LocalDateTime.now(java.time.ZoneOffset.UTC).minusHours(1))));
         when(holdRepository.sumMillisByUser(eq(EVENT_ID), any())).thenReturn(List.of(
                 new Object[]{1L, 1000L}, new Object[]{2L, 500L}));
 
@@ -362,7 +362,7 @@ class TimeRoomReviewServiceTest {
     @Test
     void addExclusion_onlyParticipantAwards_allowed() {
         when(entityManager.find(eq(Event.class), eq(EVENT_ID), any(jakarta.persistence.LockModeType.class)))
-                .thenReturn(event(LocalDateTime.now(KST).minusHours(1)));
+                .thenReturn(event(LocalDateTime.now(java.time.ZoneOffset.UTC).minusHours(1)));
         when(awardRepository.countByEventId(EVENT_ID)).thenReturn(30L); // 3등(참여)만 있음
         when(awardRepository.countByEventIdAndTierIn(eq(EVENT_ID), any())).thenReturn(0L);
         when(userRepository.findById(1L)).thenReturn(java.util.Optional.of(user(1)));
@@ -376,7 +376,7 @@ class TimeRoomReviewServiceTest {
     @Test
     void addExclusion_rankedAwardsFinalized_409() {
         when(entityManager.find(eq(Event.class), eq(EVENT_ID), any(jakarta.persistence.LockModeType.class)))
-                .thenReturn(event(LocalDateTime.now(KST).minusHours(1)));
+                .thenReturn(event(LocalDateTime.now(java.time.ZoneOffset.UTC).minusHours(1)));
         when(awardRepository.countByEventIdAndTierIn(eq(EVENT_ID), any())).thenReturn(1L);
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
@@ -386,7 +386,7 @@ class TimeRoomReviewServiceTest {
 
     @Test
     void confirm_beforeEventEnd_409() {
-        when(entityManager.find(eq(Event.class), eq(EVENT_ID), any(jakarta.persistence.LockModeType.class))).thenReturn(event(LocalDateTime.now(KST).plusDays(1)));
+        when(entityManager.find(eq(Event.class), eq(EVENT_ID), any(jakarta.persistence.LockModeType.class))).thenReturn(event(LocalDateTime.now(java.time.ZoneOffset.UTC).plusDays(1)));
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
                 () -> service.confirm(EVENT_ID, 99L, "STOP_WATCH"));
         assertEquals(HttpStatus.CONFLICT, e.getStatusCode());

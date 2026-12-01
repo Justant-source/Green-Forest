@@ -1,5 +1,6 @@
 package com.vgc.controller;
 
+import com.vgc.util.AppTime;
 import com.vgc.dto.request.SnackCatalogCardResponse;
 import com.vgc.dto.request.SnackCreateRequest;
 import com.vgc.dto.request.SnackQuantityRequest;
@@ -178,6 +179,6 @@ public class RequestController {
     }
 
     private static String iso(java.time.LocalDateTime value) {
-        return value == null ? null : value.toString();
+        return AppTime.isoUtc(value);
     }
 }

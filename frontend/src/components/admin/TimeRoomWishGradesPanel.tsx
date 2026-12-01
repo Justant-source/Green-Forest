@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { nickWithName } from "@/lib/displayName";
+import { formatKstDateTime } from "@/lib/datetime";
 import { BASE_URL, authHeaders } from "@/lib/events/api";
 
 /* ───────── 타입 (백엔드 계약: /admin/time-room/{eventId}/wishes/...) ───────── */
@@ -90,8 +91,7 @@ const CRITERIA: { key: "episode" | "specific" | "impact" | "tailoredWish"; label
 
 function fmtDate(iso: string | null | undefined): string {
   if (!iso) return "-";
-  const d = new Date(iso);
-  return isNaN(d.getTime()) ? iso : d.toLocaleString("ko-KR");
+  return formatKstDateTime(iso) || iso;
 }
 
 /** 비-2xx 응답의 message를 우선 사용. 본문이 없거나 파싱 실패 시 fallback. */
@@ -182,8 +182,16 @@ export default function TimeRoomWishGradesPanel({ eventId }: { eventId: number }
       return `감사 #${item.wishId} 재채점을 요청했습니다.`;
     });
 
-  const regradeOutstanding = () =>
-    runAction("all", async () => {
+  const regradeOutstanding = () => {
+    const sm = data?.summary;
+    const n = sm ? sm.pending + sm.grading + sm.failed : 0;
+    if (
+      !window.confirm(
+        `미채점·실패 감사 ${n}건을 모두 재채점합니다. 건마다 LLM 호출 비용이 발생합니다.\n\n계속하시겠습니까?`
+      )
+    )
+      return Promise.resolve();
+    return runAction("all", async () => {
       const r = await call<{ queued: number }>(
         `${base}/regrade-outstanding`,
         { method: "POST" },
@@ -191,6 +199,7 @@ export default function TimeRoomWishGradesPanel({ eventId }: { eventId: number }
       );
       return `미채점 감사 ${r?.queued ?? 0}건을 재채점 큐에 넣었습니다.`;
     });
+  };
 
   const saveOverride = (item: GradeItem) => {
     const raw = (overrideInput[item.wishId] ?? (item.overrideBonus == null ? "" : String(item.overrideBonus))).trim();

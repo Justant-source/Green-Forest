@@ -2,6 +2,8 @@ package com.vgc.controller;
 
 import com.vgc.dto.AuthRequest;
 import com.vgc.dto.AuthResponse;
+import com.vgc.security.ClientIp;
+import com.vgc.security.SlidingWindowLimiter;
 import com.vgc.service.ActivityLogService;
 import com.vgc.service.AuthService;
 import com.vgc.service.SystemSettingService;
@@ -33,8 +35,21 @@ public class AuthController {
         return Map.of("open", systemSettingService.isRegistrationOpen());
     }
 
+    // 아이디 찾기 5회/10분, 로그인 실패 10회/10분 (IP 당, 인메모리)
+    private static final long WINDOW_MS = 10 * 60 * 1000L;
+    private final SlidingWindowLimiter findIdLimiter = new SlidingWindowLimiter(5, WINDOW_MS);
+    private final SlidingWindowLimiter loginFailLimiter = new SlidingWindowLimiter(10, WINDOW_MS);
+
+    private static ResponseEntity<?> tooMany() {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .body(Map.of("message", "요청이 너무 많습니다. 잠시 후 다시 시도해주세요."));
+    }
+
     @GetMapping("/find-id")
-    public ResponseEntity<?> findId(@RequestParam String name) {
+    public ResponseEntity<?> findId(@RequestParam String name, HttpServletRequest httpRequest) {
+        if (!findIdLimiter.tryAcquire(getClientIp(httpRequest))) {
+            return tooMany();
+        }
         try {
             List<Map<String, String>> results = authService.findLoginIdsByName(name);
             return ResponseEntity.ok(Map.of("results", results));
@@ -61,11 +76,15 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody AuthRequest request, HttpServletRequest httpRequest) {
         String ip = getClientIp(httpRequest);
+        if (loginFailLimiter.isBlocked(ip)) {
+            return tooMany();
+        }
         try {
             AuthResponse response = authService.login(request.getEmail(), request.getPassword());
             activityLogService.logLogin(request.getEmail(), ip);
             return ResponseEntity.ok(response);
         } catch (RuntimeException e) {
+            loginFailLimiter.record(ip);
             activityLogService.logLoginFailed(request.getEmail(), ip);
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("message", "아이디 또는 비밀번호를 확인해주세요."));
@@ -73,10 +92,6 @@ public class AuthController {
     }
 
     private String getClientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
+        return ClientIp.of(request);
     }
 }

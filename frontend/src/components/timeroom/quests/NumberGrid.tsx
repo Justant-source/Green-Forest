@@ -29,7 +29,9 @@ export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRa
   const [error, setError] = useState<string | null>(null);
 
   const startRef = useRef(0);
-  const tapsRef = useRef<number[]>([]);
+  // 터치한 칸 번호(0..24, 화면 배치 위치)와 터치 시각(게임 시작 기준 ms). 서버가 저장된 배치로 숫자를 판정한다.
+  const cellsRef = useRef<number[]>([]);
+  const tapTimesRef = useRef<number[]>([]);
   const inputsRef = useRef<InputEntry[]>([]);
   const finalMsRef = useRef(0);
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -45,7 +47,8 @@ export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRa
   }, []);
 
   const beginPlay = () => {
-    tapsRef.current = [];
+    cellsRef.current = [];
+    tapTimesRef.current = [];
     inputsRef.current = [];
     startRef.current = performance.now();
     setNextNum(1);
@@ -82,7 +85,8 @@ export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRa
     setError(null);
     try {
       const res = await onSubmit({
-        taps: tapsRef.current,
+        cells: cellsRef.current,
+        tapTimes: tapTimesRef.current,
         completed: true,
         clientElapsedMs: ms,
         inputs: inputsRef.current,
@@ -99,7 +103,8 @@ export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRa
   const handleCellClick = (num: number, idx: number, e: SyntheticEvent) => {
     if (phase === "playing") pushInput(inputsRef.current, startRef.current, e);
     if (phase !== "playing" || num < nextNum) return;
-    tapsRef.current.push(num);
+    cellsRef.current.push(idx);
+    tapTimesRef.current.push(Math.round(performance.now() - startRef.current));
 
     if (num !== nextNum) {
       setWrong((w) => w + 1);
@@ -160,7 +165,7 @@ export default function NumberGrid({ attempt, onSubmit, onClose, onRestart, onRa
     );
   }
 
-  if (phase === "error" && tapsRef.current.length < 25) {
+  if (phase === "error" && cellsRef.current.length < 25) {
     return (
       <div className="flex flex-col items-center py-4">
         <QuestHeader title="시간의 숫자판" />

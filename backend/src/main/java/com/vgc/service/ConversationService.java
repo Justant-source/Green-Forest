@@ -1,5 +1,6 @@
 package com.vgc.service;
 
+import com.vgc.util.AppTime;
 import com.vgc.dto.ConversationResponse;
 import com.vgc.dto.MessageResponse;
 import com.vgc.entity.Conversation;
@@ -102,7 +103,7 @@ public class ConversationService {
         message.setSystemMessage(false);
         messageRepository.save(message);
 
-        conv.setUpdatedAt(LocalDateTime.now());
+        conv.setUpdatedAt(AppTime.nowUtc());
         conversationRepository.save(conv);
 
         return MessageResponse.from(message);
@@ -130,7 +131,7 @@ public class ConversationService {
             conv.setUser2Left(true);
         }
 
-        conv.setUpdatedAt(LocalDateTime.now());
+        conv.setUpdatedAt(AppTime.nowUtc());
         conversationRepository.save(conv);
 
         // 양쪽 다 나갔으면 전체 삭제

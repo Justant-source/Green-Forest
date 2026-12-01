@@ -1,11 +1,11 @@
 ---
 title: L3 — 컨트롤러 분류 · HTTP 매핑
-last_updated: 2026-11-30
+last_updated: 2026-12-01
 ---
 
 # backend/30-components/controller-structure
 
-> `@RestController` / `@Controller` 개수와 HTTP 매핑 합계는 **코드가 정본**. 2026-11-30 `*Controller.java` 실측 36파일, HTTP 매핑 **234** (TimeRoom 4컨트롤러 30개, 2026-11-30 덕담 AI 채점 관리자 4개 + 덕담 점수 조회 1개 추가 반영).
+> `@RestController` / `@Controller` 개수와 HTTP 매핑 합계는 **코드가 정본**. 2026-12-01 `*Controller.java` 실측 36파일, HTTP 매핑 **234** (레거시 `QuestController` 5개·`AdminController` `/quests` 3개 삭제 반영) (TimeRoom 4컨트롤러 31개 — 2026-12-01 `POST .../flip` 추가, 2026-11-30 덕담 AI 채점 관리자 4개 + 덕담 점수 조회 1개 추가 반영).
 > 계획서 스냅샷의 199는 코드와 불일치 — **코드가 정본**.
 
 ---
@@ -42,7 +42,6 @@ flowchart TB
     ProfileController
     NotificationController
     ConversationController
-    QuestController
     PlantGrowthController
     LeaderboardController
     PlazaController
@@ -93,7 +92,6 @@ flowchart TB
 | `ProfileController` | `/api/profile` |
 | `NotificationController` | `/api/notifications` |
 | `ConversationController` | `/api/conversations` |
-| `QuestController` | `/api/quests` |
 | `PlantGrowthController` | `/api/plant` |
 | `LeaderboardController` | `/api/leaderboard` |
 | `PlazaController` | `/api/plaza` |
@@ -128,7 +126,7 @@ flowchart TB
 
 **시간의 방 (TimeRoom) — 4개 컨트롤러, 25개 엔드포인트.**
 
-`TimeRoomController` `/api/time-room` (인증 필수): 회원 참여 엔드포인트 7개.
+`TimeRoomController` `/api/time-room` (인증 필수): 회원 참여 엔드포인트 8개 (2026-12-01 `flip` 추가, 아래 "2026-12-01 보안·공정성 보강").
 - `POST /{eventId}/enter` — 참가 등록 (사용자-이벤트 UNIQUE).
 - `GET /{eventId}/state` — 현재 상태 조회. 퀘스트별 `locked`·`openAtMs`(오픈 시각: `TimeRoomPolicy.questOpenAt` = 종료 시각 1초 전 날짜의 09/11/13/15/17시 KST — 기억 카드 09·스톱워치 11·숫자 그리드 13·감사(GOOD_WORDS) 15·점령전(TERRITORY) 17, 2026-11-30 감사↔점령전 교체. 퀘스트 목록·랭킹 탭 순서도 이 순서(`TimeRoomQuestRegistry.FIXED_ORDER`). TIME_ROOM 생성·연장 시 오픈 시각이 [startAt, endAt) 밖이면 400). 잠긴 퀘스트는 title `???`로 마스킹. 관리자(ADMIN)는 잠금 면제. 재도전 비용은 전 퀘스트 10💧. `nextAttemptCost`는 시작(begin) 전 미제출 시도가 있으면 0.
 - `POST /{eventId}/quests/{key}/attempts` — 퀘스트 시작. Idempotency-Key 헤더 선택 사항. 비용 차감 (`UserRepository.deductDrops`, 원자적). 오픈 전 퀘스트(시작·제출·덕담·점령)는 403 "아직 열리지 않은 퀘스트예요. HH시에 열려요.". 사용자 행 `SELECT ... FOR UPDATE` 직렬화. 5초 이내 재요청은 같은 시도 반환, 시작(begin) 전 미제출 시도는 무과금으로 새 문제를 다시 발급(같은 attemptId), 시작 후 이탈한 시도는 사용한 것으로 센다.
@@ -149,7 +147,7 @@ flowchart TB
 
 `TimeRoomTerritoryController` `/api/time-room/{eventId}/territory` (인증 필수): 시간 조각 점령전(`TERRITORY`) 엔드포인트 2개. 응답의 시각은 모두 epoch ms.
 - `GET /` — 5x5 보드(칸 소유자 id·닉네임·잠금 만료) + 내 보유 칸 수·누적 보유 시간(`myHoldMs`)·쿨다운·실시간 내 점수(`myScore`, 종료 전 1위 999·종료 후 `scoreFinal=true` 이면 1000) (클라이언트가 `myHoldMs` 기준으로 보간). `onlineCount` = 최근 10초 안에 보드를 조회(또는 점령)한 사용자 수(나 포함, 백엔드 메모리 전용 — 재시작 시 10초 안에 다시 참). 프론트 2초 폴링이 접속 신호. 순위는 응답·push에 포함하지 않으며, 다른 퀘스트와 같이 랭킹 목록(`GET /ranking`)으로 조회하며 1~3위 점수만 `/ranking/top`(10💧, 1분간 공개)으로 확인한다.
-- `POST /claim` — 칸 점령 `{cell:0..24}`. 사용자 행 FOR UPDATE → 칸 행 FOR UPDATE 순으로 직렬화(READ_COMMITTED). 잠금 10초·쿨다운 3초·최대 4칸. 400(내 칸/종료)·403(미입장)·409(잠금/쿨다운/최대/DB 잠금 경합). 커밋 후 `/topic/time-room/{eventId}/territory` 로 공개 보드를 push(150ms 합치기). 운영 환경은 `NEXT_PUBLIC_WS_URL` 미설정이라 클라이언트 2초 폴링이 주 채널. 본문의 선택 필드 `trusted`(클릭 `isTrusted`)는 동작에 영향 없이 의심 리포트 메모리 카운터에만 쓰인다.
+- `POST /claim` — 칸 점령 `{cell:0..24}`. 사용자 행 FOR UPDATE → 칸 행 FOR UPDATE 순으로 직렬화(READ_COMMITTED). 잠금 10초·쿨다운 3초·최대 4칸. 400(내 칸/종료)·403(미입장)·409(잠금/쿨다운/최대/DB 잠금 경합). 커밋 후 `/topic/time-room/{eventId}/territory` 로 공개 보드를 push(150ms 합치기). 2026-11-30 이벤트 당시 운영은 `NEXT_PUBLIC_WS_URL` 미설정으로 2초 폴링이 주 채널이었다(2026-12-01 부터 프론트가 API 기본 URL 에서 `wss://…/ws` 를 유도). 본문의 선택 필드 `trusted`(클릭 `isTrusted`)는 클라이언트 자기 신고라 약한 신호로만 쓰고, 서버가 관측한 IP·User-Agent 수·호출 간격 변동계수·종료 후 호출 수를 의심 리포트에 함께 싣는다(메모리 카운터, 임계 초과 시 WARN 로그).
 
 `TimeRoomAdminController` `/api/admin/time-room/{eventId}` (관리자): 시상 관리 엔드포인트 9개 + 봇 검토 5개 + 덕담 AI 채점 4개(아래 `/wishes/...`).
 - `GET /wishes/grades` — 덕담 채점 현황. `{enabled, summary:{pending,grading,done,failed,total}, items:[wishId, fromUser·toUser 이름, message, aiStatus, aiAttempts, aiBonus, overrideBonus, effectiveBonus, points, gradedAt, detail(Verdict JSON)]}`. status NULL 은 pending 으로 집계.
@@ -194,3 +192,26 @@ Idempotency-Key 범위: 사용자별 스코프.
 
 코드: `backend/src/main/java/com/vgc/security/NotifyTokenFilter.java`
 등록: `backend/src/main/java/com/vgc/config/SecurityConfig.java`
+
+## 2026-12-01 보안·공정성 보강
+
+**권한.**
+- `/api/admin/**` 는 `SecurityConfig` 에서 `hasRole("ADMIN")`. `JwtAuthenticationFilter` 가 요청마다 `users.role` 을 읽어 `ROLE_ADMIN` 을 부여한다. 비관리자는 403. `AdminController` 의 출석·뽑기 관리 메서드에도 `getAdminUser` 를 추가했다.
+- `/api/bot/**`: `bot.token`(env `BOT_TOKEN`) 이 비어 있으면 전부 401(기본값 `CHANGEME` 제거, 상수 시간 비교).
+- `GET /api/users/{id}`: 타인 조회는 공개 필드만(id·nickname·name·식물·직업·속성·난이도·파티·totalDrops·createdAt). 이메일·전화·주소·생일·role 제외. `GET /api/users/me` 는 전체.
+- `GET /api/auth/find-id`: IP 당 10분 5회, 로그인 실패: IP 당 10분 10회. 초과 시 429 `{"message": ...}`. IP 는 `CF-Connecting-IP` → `X-Real-IP` → `X-Forwarded-For` 마지막 홉 → remoteAddr (`security/ClientIp`).
+- STOMP: 유효한 JWT 없는 CONNECT 거부, 인증 없는 SUBSCRIBE/SEND 거부, `/topic/messages/{conversationId}` 는 대화 참여자만 (`config/StompSubscriptionGuard`).
+- 오류 응답: `com.vgc` 코드가 던진 메시지만 그대로 노출, 그 외(DataAccess·NPE 등)는 "서버 오류가 발생했습니다". `server.error.include-message=never`.
+
+**시간의 방 미니게임.**
+- `POST /api/time-room/{eventId}/quests/{key}/attempts/{attemptId}/flip` `{index:0..15, seq}` → `{index, symbol, seq, matched}`. 기억 카드 배치는 시작 payload 에 없다(`cardCount` 만). 점수는 서버 뒤집기 기록(`_flips`)으로 계산. `seq` = 지금까지 기록된 뒤집기 수(0부터), 같은 `seq`·같은 카드 재전송은 중복 기록하지 않는다. 409: 시작 전·제출 후·이미 열린 카드·순서 불일치.
+- 숫자판 제출: `{cells:[칸 위치 0..24 …], tapTimes:[ms …], clientElapsedMs}`. 서버가 `layout` 으로 숫자를 복원한다. 탭 간격 중앙값 80ms 미만 또는 25탭 2.5초 미만이면 0점(`IMPOSSIBLE_TAP_TIMING`). 예전 `taps` 계약은 새 시도에서 0점.
+- 경과시간: 클라이언트 값은 서버 값보다 최대 1000ms(스톱워치 400ms) 빠를 때만 채택.
+- 시작: begin 후 미제출 시도가 180초 안이면 새 시작 409. begin 전 미제출 시도 재입장은 무료이되 기존 payload 재사용. `Idempotency-Key` 는 사용자·이벤트·퀘스트 단위로 스코프.
+- 시도 행에 `start_ip`·`start_user_agent`·`submit_ip`·`submit_user_agent` 저장.
+- `TIME_ROOM_OPEN_ALL` 은 `dev` 프로필에서만 적용.
+- 감사(GOOD_WORDS) 전송은 `startAt`~`endAt` 밖이면 거부. 점령은 칸 잠금 뒤 `endAt` 을 다시 확인.
+- 시상 확정(`finalize`): 점수 동기화를 트랜잭션 밖에서 먼저 수행. 기존 수상 행이 기대 집합과 같으면 그대로 반환, 부분집합이면 누락분만 추가, 다르면 409(force 필요).
+
+**물방울.** 잔액 증감은 전부 원자적 UPDATE(`UserRepository.addDrops`/`deductDrops`/`adjustDropsClamped`). 뽑기·선물은 잔액 부족 시 400. `User` 는 `@DynamicUpdate`.
+

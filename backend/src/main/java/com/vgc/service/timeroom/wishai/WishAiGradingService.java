@@ -1,8 +1,8 @@
 package com.vgc.service.timeroom.wishai;
 
+import com.vgc.util.AppTime;
 import com.vgc.entity.User;
 import com.vgc.entity.timeroom.TimeRoomWish;
-import com.vgc.entity.timeroom.WishAiStatus;
 import com.vgc.repository.UserRepository;
 import com.vgc.repository.timeroom.TimeRoomWishRepository;
 import com.vgc.service.timeroom.TimeRoomScoreService;
@@ -20,12 +20,10 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
 
 /**
  * 시간의 방 덕담 AI 채점.
@@ -36,7 +34,6 @@ import java.util.function.Consumer;
 @Service
 public class WishAiGradingService {
     private static final Logger log = LoggerFactory.getLogger(WishAiGradingService.class);
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final String QUEST_KEY = "GOOD_WORDS";
 
     private final TimeRoomWishRepository wishRepository;
@@ -116,33 +113,34 @@ public class WishAiGradingService {
         if (!enabled) {
             return;
         }
-        Integer claimed = tx.execute(s -> wishRepository.claimForGrading(wishId, nowKst()));
+        Integer claimed = tx.execute(s -> wishRepository.claimForGrading(wishId, nowUtc()));
         if (claimed == null || claimed != 1) {
             log.debug("wish-ai 선점 실패, 건너뜀: wishId={}", wishId);
             return;
         }
 
+        GradeContext ctx = null;
         try {
-            String prompt = readTx.execute(s -> buildPrompt(wishId));
-            String text = gateway.invoke(prompt, "wish-" + wishId);
+            // 선점 토큰(ai_attempts, ai_claimed_at)을 DB 에서 읽어 둔다. 결과 저장은 이 토큰이 그대로일 때만 반영(compare-and-set).
+            ctx = readTx.execute(s -> buildContext(wishId));
+            // 게이트웨이 호출은 DB 트랜잭션 밖(위 readTx 는 이미 끝남)에서 수행한다.
+            String text = gateway.invoke(ctx.prompt(), "wish-" + wishId);
             WishAiVerdict verdict = WishAiResponseParser.parse(text);
             int bonus = WishAiScoring.bonusOf(verdict);
             String detail = verdict.toJson(model, WishAiPromptBuilder.PROMPT_VERSION);
-            LocalDateTime now = nowKst();
-            updateAndRecompute(wishId, w -> {
-                w.setAiStatus(WishAiStatus.DONE);
-                w.setAiBonus(bonus);
-                w.setAiDetail(detail);
-                w.setAiGradedAt(now);
-            });
-            log.info("wish-ai 채점 완료: wishId={}, bonus={}", wishId, bonus);
+            LocalDateTime now = nowUtc();
+            if (completeGrading(ctx, bonus, detail, now)) {
+                log.info("wish-ai 채점 완료: wishId={}, bonus={}", wishId, bonus);
+            } else {
+                log.info("wish-ai 낡은 채점 결과 폐기(더 새로운 선점/재채점 있음): wishId={}", wishId);
+            }
         } catch (LlmGatewayException e) {
             log.warn("wish-ai 게이트웨이 실패: wishId={}, errorType={}, status={}",
                     wishId, e.getErrorType(), e.getHttpStatus());
-            markFailed(wishId);
+            markFailed(wishId, ctx);
         } catch (RuntimeException e) {
             log.warn("wish-ai 채점 실패: wishId={}, type={}", wishId, e.getClass().getSimpleName());
-            markFailed(wishId);
+            markFailed(wishId, ctx);
         }
     }
 
@@ -185,7 +183,21 @@ public class WishAiGradingService {
         if (bonus != null && (bonus < 0 || bonus > WishAiScoring.MAX_BONUS)) {
             throw new IllegalArgumentException("override bonus must be 0-" + WishAiScoring.MAX_BONUS + " or null");
         }
-        if (!updateAndRecompute(wishId, w -> w.setAiOverrideBonus(bonus))) {
+        Boolean found = tx.execute(s -> {
+            TimeRoomWish w = wishRepository.findById(wishId).orElse(null);
+            if (w == null) {
+                return false;
+            }
+            Long eventId = w.getEventId();
+            Long fromUserId = w.getFromUser().getId();
+            Long toUserId = w.getToUser() == null ? null : w.getToUser().getId();
+            lockUsersInIdOrder(fromUserId, toUserId);
+            // 이 컬럼만 갱신한다(엔티티 전체 저장 금지): 진행 중인 채점/재채점 결과를 덮어쓰지 않도록.
+            wishRepository.updateOverrideBonus(wishId, bonus);
+            recomputePair(eventId, fromUserId, toUserId);
+            return true;
+        });
+        if (!Boolean.TRUE.equals(found)) {
             throw new IllegalArgumentException("Wish not found");
         }
     }
@@ -205,7 +217,7 @@ public class WishAiGradingService {
         List<TimeRoomWish> sent = wishRepository.findByEventIdAndFromUserIdOrderByCreatedAtAsc(eventId, userId);
         List<TimeRoomWish> received = wishRepository.findByEventIdAndToUserId(eventId, userId);
         int score = WishAiScoring.questScore(sent, received);
-        scoreService.setScoreUncapped(eventId, user, QUEST_KEY, score, nowKst());
+        scoreService.setScoreUncapped(eventId, user, QUEST_KEY, score, nowUtc());
     }
 
     /** 보낸 사람·받는 사람 행을 id 오름차순으로 잠그고 두 사람 점수를 모두 다시 계산한다. */
@@ -234,7 +246,7 @@ public class WishAiGradingService {
         if (!enabled) {
             return;
         }
-        LocalDateTime now = nowKst();
+        LocalDateTime now = nowUtc();
         List<Long> ids = wishRepository.findIdsToGrade(
                 now.minusMinutes(2), now.minusMinutes(10), maxAttempts, PageRequest.of(0, 10));
         ids.forEach(this::requestGrading);
@@ -245,8 +257,8 @@ public class WishAiGradingService {
         executor.shutdown();
     }
 
-    /** 읽기 트랜잭션: 덕담과 같은 보낸 사람의 앞선 덕담으로 프롬프트 생성. */
-    private String buildPrompt(Long wishId) {
+    /** 읽기 트랜잭션: 덕담과 같은 보낸 사람의 앞선 덕담으로 프롬프트 생성 + 선점 토큰 읽기. */
+    private GradeContext buildContext(Long wishId) {
         TimeRoomWish target = wishRepository.findById(wishId)
                 .orElseThrow(() -> new IllegalStateException("wish not found"));
         List<TimeRoomWish> previous = wishRepository
@@ -254,43 +266,55 @@ public class WishAiGradingService {
                 .stream()
                 .filter(w -> w.getId() < wishId)
                 .toList();
-        return promptBuilder.build(target, previous);
+        return new GradeContext(wishId, promptBuilder.build(target, previous), target.getEventId(),
+                target.getFromUser().getId(), target.getToUser() == null ? null : target.getToUser().getId(),
+                target.getAiAttempts(), target.getAiClaimedAt());
     }
 
     /**
-     * 덕담 갱신 + 점수 재계산을 한 트랜잭션에서. 보낸·받는 사람 행 잠금(id 순) → 덕담 갱신 → 두 사람 재계산.
-     * @return 덕담이 존재하면 true
+     * 채점 결과 반영 + 점수 재계산을 한 트랜잭션에서. 보낸·받는 사람 행 잠금(id 순) → 조건부 UPDATE(CAS) → 두 사람 재계산.
+     * CAS 는 ai_override_bonus 를 건드리지 않고, 선점 토큰이 바뀌었으면(더 새로운 채점) 0행이라 결과를 버린다.
+     * @return 반영됐으면 true
      */
-    private boolean updateAndRecompute(Long wishId, Consumer<TimeRoomWish> mutator) {
-        Boolean found = tx.execute(s -> {
-            TimeRoomWish w = wishRepository.findById(wishId).orElse(null);
-            if (w == null) {
+    private boolean completeGrading(GradeContext ctx, int bonus, String detail, LocalDateTime gradedAt) {
+        Boolean applied = tx.execute(s -> {
+            lockUsersInIdOrder(ctx.fromUserId(), ctx.toUserId());
+            if (wishRepository.completeGrading(ctx.wishId(), bonus, detail, gradedAt, ctx.attempts(), ctx.claimedAt()) != 1) {
                 return false;
             }
-            Long eventId = w.getEventId();
-            Long fromUserId = w.getFromUser().getId();
-            Long toUserId = w.getToUser() == null ? null : w.getToUser().getId();
-            lockUsersInIdOrder(fromUserId, toUserId);
-            mutator.accept(w);
-            wishRepository.save(w);
-            recomputePair(eventId, fromUserId, toUserId);
+            recomputePair(ctx.eventId(), ctx.fromUserId(), ctx.toUserId());
             return true;
         });
-        return Boolean.TRUE.equals(found);
+        return Boolean.TRUE.equals(applied);
     }
 
-    private void markFailed(Long wishId) {
+    private void markFailed(Long wishId, GradeContext ctx) {
+        if (ctx == null) {
+            // 토큰을 못 읽었으면 조건부 갱신을 할 수 없다. GRADING 으로 남아 10분 뒤 스케줄러가 회수한다.
+            log.warn("wish-ai FAILED 기록 생략(선점 토큰 없음, 회수 대기): wishId={}", wishId);
+            return;
+        }
         try {
-            updateAndRecompute(wishId, w -> w.setAiStatus(WishAiStatus.FAILED));
+            tx.executeWithoutResult(s -> {
+                lockUsersInIdOrder(ctx.fromUserId(), ctx.toUserId());
+                if (wishRepository.failGrading(ctx.wishId(), ctx.attempts(), ctx.claimedAt()) == 1) {
+                    recomputePair(ctx.eventId(), ctx.fromUserId(), ctx.toUserId());
+                }
+            });
         } catch (RuntimeException e) {
             log.error("wish-ai FAILED 기록 실패: wishId={}, type={}", wishId, e.getClass().getSimpleName());
         }
     }
 
-    private static LocalDateTime nowKst() {
-        return LocalDateTime.now(SEOUL);
+    private static LocalDateTime nowUtc() {
+        return AppTime.nowUtc();
     }
 
     private record Owner(Long eventId, Long fromUserId, Long toUserId) {
+    }
+
+    /** 채점 1회의 입력 + 선점 토큰(attempts, claimedAt). */
+    private record GradeContext(Long wishId, String prompt, Long eventId, Long fromUserId, Long toUserId,
+                                Integer attempts, LocalDateTime claimedAt) {
     }
 }

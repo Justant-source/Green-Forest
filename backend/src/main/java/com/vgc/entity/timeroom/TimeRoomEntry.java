@@ -6,7 +6,6 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "time_room_entries", indexes = {
-    @Index(name = "idx_time_room_entries_event_user", columnList = "event_id, user_id"),
     @Index(name = "idx_time_room_entries_entered_at", columnList = "entered_at")
 }, uniqueConstraints = {
     @UniqueConstraint(name = "uk_time_room_entries_event_user", columnNames = {"event_id", "user_id"})

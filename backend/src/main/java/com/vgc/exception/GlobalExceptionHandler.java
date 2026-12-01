@@ -53,7 +53,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(RuntimeException.class)
     public ResponseEntity<Map<String, String>> handleRuntime(RuntimeException e) {
         activityLogService.logSystemError("RUNTIME_ERROR", e.getMessage(), e);
-        String message = e.getMessage() != null ? e.getMessage() : "서버 오류가 발생했습니다";
+        String message = isUserFacingMessage(e) ? e.getMessage() : "서버 오류가 발생했습니다";
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(Map.of("message", message));
     }
@@ -63,5 +63,23 @@ public class GlobalExceptionHandler {
         activityLogService.logSystemError("UNHANDLED_ERROR", e.getMessage(), e);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(Map.of("message", "서버 오류가 발생했습니다"));
+    }
+
+    /**
+     * com.vgc 코드가 의도적으로 던진 사용자 메시지(RuntimeException("한글 메시지") 등)만 노출한다.
+     * 프레임워크/JDBC/NPE/ClassCast 등의 메시지는 내부 정보(SQL, 클래스명 등)를 담을 수 있어 일반 문구로 대체.
+     */
+    static boolean isUserFacingMessage(RuntimeException e) {
+        String msg = e.getMessage();
+        if (msg == null || msg.isBlank()) return false;
+        Class<?> type = e.getClass();
+        boolean allowedType = type.getName().startsWith("com.vgc.")
+                || type == RuntimeException.class
+                || type == IllegalArgumentException.class
+                || type == IllegalStateException.class
+                || type == UnsupportedOperationException.class;
+        if (!allowedType) return false;
+        StackTraceElement[] trace = e.getStackTrace();
+        return trace.length > 0 && trace[0].getClassName().startsWith("com.vgc.");
     }
 }

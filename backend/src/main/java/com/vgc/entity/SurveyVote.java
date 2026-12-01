@@ -1,5 +1,6 @@
 package com.vgc.entity;
 
+import com.vgc.util.AppTime;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -28,7 +29,7 @@ public class SurveyVote {
 
     @PrePersist
     void prePersist() {
-        if (createdAt == null) createdAt = LocalDateTime.now();
+        if (createdAt == null) createdAt = AppTime.nowUtc();
     }
 
     public Long getId() { return id; }

@@ -17,6 +17,11 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
 
   backend:
     build: ./backend
@@ -24,6 +29,7 @@ services:
     # 외부 포트 미노출 — nginx를 통해서만 접근
     environment:
       SPRING_PROFILES_ACTIVE: prod
+      TZ: UTC
       DB_HOST: mysql
       DB_PORT: 3306
       DB_NAME: vgc_db
@@ -34,6 +40,7 @@ services:
       CORS_ORIGINS: https://green-office.uk,https://www.green-office.uk
       UPLOAD_PATH: /app/uploads
       NOTIFY_API_TOKEN: ${NOTIFY_API_TOKEN}
+      BOT_TOKEN: ${BOT_TOKEN:-}
       WISH_AI_ENABLED: ${WISH_AI_ENABLED:-true}
       LLM_GATEWAY_URL: ${LLM_GATEWAY_URL:-http://againspring-llm:8090}
     volumes:
@@ -46,6 +53,11 @@ services:
       - default
       - againspring
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
 
   frontend:
     build:
@@ -58,6 +70,11 @@ services:
     depends_on:
       - backend
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
 
   nginx:
     image: nginx:alpine
@@ -70,6 +87,11 @@ services:
       - backend
       - frontend
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "10"
 
 networks:
   default: {}

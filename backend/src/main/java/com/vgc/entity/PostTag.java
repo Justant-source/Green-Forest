@@ -1,5 +1,6 @@
 package com.vgc.entity;
 
+import com.vgc.util.AppTime;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -30,7 +31,7 @@ public class PostTag {
 
     @PrePersist
     protected void onCreate() {
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = AppTime.nowUtc();
     }
 
     // Getters and setters

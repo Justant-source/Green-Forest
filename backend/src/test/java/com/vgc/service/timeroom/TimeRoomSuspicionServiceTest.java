@@ -284,6 +284,52 @@ class TimeRoomSuspicionServiceTest {
         assertEquals(0, svc.snapshot(3L, 99L).claimCalls());
     }
 
+    @Test
+    void serverSignals_countDistinctIpsAndAgents_andAfterEnd() {
+        TimeRoomSuspicionService svc = new TimeRoomSuspicionService(null, null, null);
+        svc.recordClaimCall(3L, 42L, false, "1.1.1.1", "UA-A", false);
+        svc.recordClaimCall(3L, 42L, false, "1.1.1.1", "UA-A", false);
+        svc.recordClaimCall(3L, 42L, false, "2.2.2.2", "UA-B", true);
+        svc.recordClaimCall(3L, 42L, true, "3.3.3.3", "UA-C", true);
+
+        TimeRoomSuspicionService.ServerSignals sig = svc.serverSignals(3L, 42L);
+        assertEquals(3, sig.distinctIps());
+        assertEquals(3, sig.distinctUserAgents());
+        assertEquals(2, sig.afterEndClaims());
+        assertEquals(4, svc.snapshot(3L, 42L).claimCalls());
+        assertEquals(1, svc.snapshot(3L, 42L).untrustedClaims()); // 클라이언트 보고값은 별도 집계
+        assertEquals(0, svc.serverSignals(3L, 99L).distinctIps());
+    }
+
+    @Test
+    void serverSignals_distinctValuesAreBounded() {
+        TimeRoomSuspicionService svc = new TimeRoomSuspicionService(null, null, null);
+        for (int i = 0; i < 500; i++) {
+            svc.recordClaimCall(3L, 42L, false, "10.0.0." + i, "UA-" + i + "-" + "x".repeat(400), false);
+        }
+        TimeRoomSuspicionService.ServerSignals sig = svc.serverSignals(3L, 42L);
+        assertEquals(TimeRoomSuspicionService.MAX_DISTINCT_PER_USER, sig.distinctIps());
+        assertEquals(TimeRoomSuspicionService.MAX_DISTINCT_PER_USER, sig.distinctUserAgents());
+        assertEquals(TimeRoomSuspicionService.CLAIM_WINDOW, sig.callSamples()); // 링 버퍼 상한
+    }
+
+    @Test
+    void counters_mapIsBounded_whenFlooded() {
+        TimeRoomSuspicionService svc = new TimeRoomSuspicionService(null, null, null);
+        int over = TimeRoomSuspicionService.MAX_COUNTERS + 50;
+        for (int i = 0; i < over; i++) svc.recordBoardGet((long) i, 1L);
+        // 상한 이후의 새 키는 기록되지 않는다(메모리 무한 증가 방지)
+        assertEquals(0, svc.snapshot((long) (over - 1), 1L).boardGets());
+        assertEquals(1, svc.snapshot(0L, 1L).boardGets());
+    }
+
+    @Test
+    void untrustedClaimIsOnlyMediumNow() {
+        assertEquals("MEDIUM", TimeRoomSuspicionService.CODE_LEVEL.get("TR_UNTRUSTED_CLAIM"));
+        assertTrue(TimeRoomSuspicionService.reasonOf("TR_UNTRUSTED_CLAIM", Map.of("untrustedClaims", 2)).contains("클라이언트 보고"));
+        assertTrue(TimeRoomSuspicionService.reasonOf("TR_AFTER_END_CLAIMS", Map.of("afterEndClaims", 5)).contains("서버 관측"));
+    }
+
     // ===== 공통 =====
 
     @Test

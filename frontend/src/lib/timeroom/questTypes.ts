@@ -24,3 +24,8 @@ export interface QuestRunnerProps {
   retryCost?: number;
   myDrops?: number;
 }
+
+/** 게임 화면이 결과를 직접 보여주고, 관리자 리뷰 대상이 되는 퀘스트 키(덕담 제외). */
+export const PLAYABLE_QUEST_KEYS = ["MEMORY_CARDS", "STOP_WATCH", "NUMBER_GRID", "TERRITORY"] as const;
+/** 전체 퀘스트 키(허브 카드 순서 = 선물 상자 테마 순서). */
+export const QUEST_KEYS = [...PLAYABLE_QUEST_KEYS, "GOOD_WORDS"] as const;

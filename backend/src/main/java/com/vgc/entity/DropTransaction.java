@@ -1,5 +1,6 @@
 package com.vgc.entity;
 
+import com.vgc.util.AppTime;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -8,8 +9,7 @@ import java.time.LocalDateTime;
     @Index(name = "idx_drop_tx_user_created", columnList = "user_id, created_at DESC"),
     @Index(name = "idx_drop_tx_user_reason", columnList = "user_id, reason_type"),
     @Index(name = "idx_drop_tx_created", columnList = "created_at DESC"),
-    @Index(name = "idx_drop_tx_related_post", columnList = "related_post_id"),
-    @Index(name = "idx_drop_tx_related_quest", columnList = "related_quest_id")
+    @Index(name = "idx_drop_tx_related_post", columnList = "related_post_id")
 })
 public class DropTransaction {
     @Id
@@ -33,15 +33,12 @@ public class DropTransaction {
     @Column(name = "related_post_id")
     private Long relatedPostId;
 
-    @Column(name = "related_quest_id")
-    private Long relatedQuestId;
-
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
     @PrePersist
     protected void onCreate() {
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = AppTime.nowUtc();
     }
 
     // Getters and setters
@@ -57,8 +54,6 @@ public class DropTransaction {
     public void setReasonDetail(String reasonDetail) { this.reasonDetail = reasonDetail; }
     public Long getRelatedPostId() { return relatedPostId; }
     public void setRelatedPostId(Long relatedPostId) { this.relatedPostId = relatedPostId; }
-    public Long getRelatedQuestId() { return relatedQuestId; }
-    public void setRelatedQuestId(Long relatedQuestId) { this.relatedQuestId = relatedQuestId; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 }

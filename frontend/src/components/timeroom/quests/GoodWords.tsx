@@ -6,6 +6,7 @@ import { xmasBtn, xmasBtnSize, xmasNotice, xmasListItem, xmasBadge } from "../ch
 import { useParams } from "next/navigation";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
 import { getToken } from "@/lib/auth";
+import { formatKstMonthDayTime } from "@/lib/datetime";
 import { QuestHeader, QuestStatBar, QuestActions } from "./common";
 
 interface WishTarget {
@@ -60,15 +61,10 @@ async function handle<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-// 덕담 대상 호칭: 기본 "실명 님", 직함이 있는 분은 "실명 직함님"
-const TITLE_BY_NAME: Record<string, string> = {
-  이윤수: "팀장",
-};
-
+// 덕담 대상 호칭: "실명 님". 직함은 백엔드 대상 목록(WishTargetResponse)에 해당 필드가 생기면 그 값을 쓴다.
 function targetLabel(t: { name: string | null; nickname: string }): string {
   const name = t.name || t.nickname;
-  const title = TITLE_BY_NAME[name];
-  return title ? `${name} ${title}님` : `${name} 님`;
+  return `${name} 님`;
 }
 
 function countNonWhitespace(str: string): number {
@@ -138,6 +134,12 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
 
   // AI 채점 폴링: 마지막 전송(또는 진입 시 대기 덕담 발견)부터 5분간, 대기 덕담이 있을 때만
   const pollDeadlineRef = useRef(0);
+  const sendSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (sendSuccessTimerRef.current) clearTimeout(sendSuccessTimerRef.current);
+    };
+  }, []);
   const [pollRound, setPollRound] = useState(0);
 
   const maxWishes = 5;
@@ -346,7 +348,8 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
       setMessage("");
       setSelectedTargetId(null);
       setSendSuccess(true);
-      setTimeout(() => setSendSuccess(false), 3000);
+      if (sendSuccessTimerRef.current) clearTimeout(sendSuccessTimerRef.current);
+      sendSuccessTimerRef.current = setTimeout(() => setSendSuccess(false), 3000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "감사 전송에 실패했습니다.");
     } finally {
@@ -545,12 +548,7 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
                     <div className="text-gray-700 mb-2 whitespace-pre-wrap break-words">{w.message}</div>
                     <div className="flex items-end justify-between">
                       <span className="text-xs text-gray-500">
-                        {new Date(w.createdAt).toLocaleString("ko-KR", {
-                          month: "2-digit",
-                          day: "2-digit",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
+                        {formatKstMonthDayTime(w.createdAt)}
                       </span>
                       <WishScoreStatus wish={w} />
                     </div>
@@ -587,12 +585,7 @@ export default function GoodWords({ attempt, onClose }: QuestRunnerProps) {
                           </div>
                           <div className="text-sm text-gray-600 mt-1 line-clamp-1">{w.message}</div>
                           <div className="text-xs text-gray-500 mt-1">
-                            {new Date(w.createdAt).toLocaleString("ko-KR", {
-                              month: "2-digit",
-                              day: "2-digit",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
+                            {formatKstMonthDayTime(w.createdAt)}
                           </div>
                         </div>
                         <span className="ml-2 text-gray-400">{expandedWishId === w.id ? "▼" : "▶"}</span>

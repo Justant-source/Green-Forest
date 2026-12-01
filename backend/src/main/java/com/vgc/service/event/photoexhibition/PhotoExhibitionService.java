@@ -1,5 +1,6 @@
 package com.vgc.service.event.photoexhibition;
 
+import com.vgc.util.AppTime;
 import com.vgc.dto.event.photoexhibition.PhotoExhibitionPreviewResponse;
 import com.vgc.entity.NotificationType;
 import com.vgc.entity.Post;
@@ -19,7 +20,6 @@ import com.vgc.repository.CommentRepository;
 import com.vgc.repository.PostLikeRepository;
 import com.vgc.repository.PostRepository;
 import com.vgc.repository.PostTagRepository;
-import com.vgc.repository.QuestCompletionRepository;
 import com.vgc.repository.event.EventRepository;
 import com.vgc.repository.event.photoexhibition.PhotoExhibitionConfigRepository;
 import com.vgc.repository.event.photoexhibition.PhotoExhibitionRewardGrantRepository;
@@ -30,7 +30,6 @@ import com.vgc.service.ImageStorageService;
 import com.vgc.service.NotificationService;
 import java.io.IOException;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -60,7 +59,6 @@ public class PhotoExhibitionService {
     private final PostLikeRepository postLikes;
     private final CommentRepository comments;
     private final PostTagRepository postTags;
-    private final QuestCompletionRepository questCompletions;
     private final DropService drops;
     private final NotificationService notifications;
 
@@ -76,7 +74,6 @@ public class PhotoExhibitionService {
             PostLikeRepository l,
             CommentRepository cm,
             PostTagRepository pt,
-            QuestCompletionRepository qc,
             DropService d,
             NotificationService n) {
         events = e;
@@ -90,7 +87,6 @@ public class PhotoExhibitionService {
         postLikes = l;
         comments = cm;
         postTags = pt;
-        questCompletions = qc;
         drops = d;
         notifications = n;
     }
@@ -116,7 +112,7 @@ public class PhotoExhibitionService {
     }
 
     private LocalDateTime now() {
-        return LocalDateTime.now(ZoneId.of("Asia/Seoul"));
+        return AppTime.nowUtc();
     }
 
     private boolean submissionOpen(PhotoExhibitionConfig c) {
@@ -141,7 +137,7 @@ public class PhotoExhibitionService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "출품 마감 후에만 투표를 시작할 수 있습니다.");
         }
         if (n.isBefore(c.getReviewEnd())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "투표는 " + c.getReviewEnd() + " 이후부터 시작할 수 있습니다.");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "투표는 " + AppTime.toKstWall(c.getReviewEnd()) + " (KST) 이후부터 시작할 수 있습니다.");
         }
         if (c.getVotingStartedAt() != null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 투표가 시작되었습니다.");
@@ -365,7 +361,7 @@ public class PhotoExhibitionService {
         votes.flush();
         sync(s, false);
         notifications.createNotification(
-                s.getUser(), NotificationType.EVENT_REWARD, "전시회 출품 제외", reason, null, null);
+                s.getUser(), NotificationType.EVENT_REWARD, "전시회 출품 제외", reason, null);
         return s;
     }
 
@@ -548,7 +544,6 @@ public class PhotoExhibitionService {
                 NotificationType.EVENT_REWARD,
                 "전시회 보상",
                 event.getTitle() + " 투표 보상 추가 — 💧" + extra,
-                null,
                 null);
     }
 
@@ -565,7 +560,6 @@ public class PhotoExhibitionService {
                 NotificationType.EVENT_REWARD,
                 "전시회 결과",
                 memo + (amount > 0 ? " — 💧" + amount : ""),
-                null,
                 null);
     }
 
@@ -599,7 +593,6 @@ public class PhotoExhibitionService {
 
     private void deleteGeneratedPost(Post post) {
         Long id = post.getId();
-        questCompletions.deleteByPostId(id);
         postTags.deleteByPostId(id);
         bookmarks.deleteByPostId(id);
         postLikes.deleteByPostId(id);

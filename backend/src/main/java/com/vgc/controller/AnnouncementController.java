@@ -1,5 +1,6 @@
 package com.vgc.controller;
 
+import com.vgc.util.AppTime;
 import com.vgc.entity.Announcement;
 import com.vgc.dto.AnnouncementResponse;
 import com.vgc.repository.AnnouncementRepository;
@@ -20,14 +21,14 @@ public class AnnouncementController {
 
     @GetMapping("/active")
     public ResponseEntity<AnnouncementResponse> getActive() {
-        return announcementRepository.findActiveVisible(LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"))).stream().findFirst()
+        return announcementRepository.findActiveVisible(AppTime.nowUtc()).stream().findFirst()
                 .map(AnnouncementResponse::from).map(ResponseEntity::ok)
                 .orElse(ResponseEntity.noContent().build());
     }
 
     @GetMapping("/active-list")
     public ResponseEntity<List<AnnouncementResponse>> getActiveList() {
-        List<AnnouncementResponse> list = announcementRepository.findActiveVisible(LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"))).stream().map(AnnouncementResponse::from).toList();
+        List<AnnouncementResponse> list = announcementRepository.findActiveVisible(AppTime.nowUtc()).stream().map(AnnouncementResponse::from).toList();
         return ResponseEntity.ok(list);
     }
 }

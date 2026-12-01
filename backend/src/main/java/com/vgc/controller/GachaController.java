@@ -1,5 +1,6 @@
 package com.vgc.controller;
 
+import com.vgc.util.AppTime;
 import com.vgc.entity.GachaDraw;
 import com.vgc.entity.User;
 import com.vgc.repository.UserRepository;
@@ -94,8 +95,8 @@ public class GachaController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "30") int size) {
         User admin = getUser(authentication);
-        LocalDateTime fromDt = (from != null && !from.isBlank()) ? LocalDate.parse(from).atStartOfDay() : null;
-        LocalDateTime toDt   = (to   != null && !to.isBlank())   ? LocalDate.parse(to).atTime(23, 59, 59) : null;
+        LocalDateTime fromDt = (from != null && !from.isBlank()) ? AppTime.kstDayRangeUtc(LocalDate.parse(from))[0] : null;
+        LocalDateTime toDt   = (to   != null && !to.isBlank())   ? AppTime.kstDayRangeUtc(LocalDate.parse(to))[1].minusSeconds(1) : null;
         return ResponseEntity.ok(gachaService.getAdminDrawHistory(nickname, fromDt, toDt, prizeId, winnerOnly, page, size, admin));
     }
 

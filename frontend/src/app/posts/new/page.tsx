@@ -2,8 +2,8 @@
 
 import { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { createPost, getCategories, getQuests, searchUsers } from "@/lib/api";
-import { CategoryInfo, Quest } from "@/types";
+import { createPost, getCategories, searchUsers } from "@/lib/api";
+import { CategoryInfo } from "@/types";
 import { useAuth } from "@/context/AuthContext";
 import { compressImage } from "@/lib/imageCompression";
 import SurveyCreateForm from "@/components/SurveyCreateForm";
@@ -24,8 +24,6 @@ function NewPostPageInner() {
   const [tagSuggestions, setTagSuggestions] = useState<{ id: number; name: string; nickname: string }[]>([]);
   const [tagError, setTagError] = useState("");
   const [anonymous, setAnonymous] = useState(false);
-  const [questId, setQuestId] = useState<number | null>(null);
-  const [quests, setQuests] = useState<Quest[]>([]);
   const [categorySelected, setCategorySelected] = useState(false);
 
   useEffect(() => {
@@ -55,10 +53,6 @@ function NewPostPageInner() {
           }
         }
       })
-      .catch(console.error);
-
-    getQuests()
-      .then(setQuests)
       .catch(console.error);
   }, [searchParams]);
 
@@ -137,9 +131,6 @@ function NewPostPageInner() {
       if (taggedList.length > 0) {
         formData.append("taggedNicknames", taggedList.map(t => t.nickname).join(","));
       }
-      if (category === "퀘스트" && questId) {
-        formData.append("questId", String(questId));
-      }
       imageFiles.forEach((file) => {
         formData.append("images", file);
       });
@@ -157,7 +148,6 @@ function NewPostPageInner() {
 
   if (!isLoggedIn) return null;
 
-  const activeQuests = quests.filter((q) => q.active);
 
   const getRewardHint = (catName: string): string => {
     if (catName === "긍정문구") return "+10 물방울 / 일 1회";
@@ -278,26 +268,6 @@ function NewPostPageInner() {
               required
             />
           </div>
-
-          {category === "퀘스트" && activeQuests.length > 0 && (
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                퀘스트 선택
-              </label>
-              <select
-                value={questId ?? ""}
-                onChange={(e) => setQuestId(e.target.value ? Number(e.target.value) : null)}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-forest-500"
-              >
-                <option value="">퀘스트를 선택하세요</option>
-                {activeQuests.map((q) => (
-                  <option key={q.id} value={q.id}>
-                    {q.title} (+{q.rewardDrops} 물방울)
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
 
           {category === "동료칭찬" && (
             <div>

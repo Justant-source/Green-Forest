@@ -1,5 +1,6 @@
 package com.vgc.service;
 
+import com.vgc.util.AppTime;
 import com.vgc.dto.WeeklyReportDto;
 import com.vgc.entity.Party;
 import com.vgc.entity.User;
@@ -38,8 +39,9 @@ public class WeeklyReportService {
 
         // 해당 주차가 이미 생성됐는지 확인
         List<User> allUsers = userRepository.findAll();
-        LocalDateTime startDateTime = weekStart.atStartOfDay();
-        LocalDateTime endDateTime = weekEnd.plus(1, ChronoUnit.DAYS).atStartOfDay();
+        LocalDateTime[] weekRange = AppTime.kstDateSpanRangeUtc(weekStart, weekEnd); // KST 월~일 → UTC 범위
+        LocalDateTime startDateTime = weekRange[0];
+        LocalDateTime endDateTime = weekRange[1];
 
         for (User user : allUsers) {
             if (weeklyReportRepository.existsByUserIdAndWeekStart(user.getId(), weekStart)) {

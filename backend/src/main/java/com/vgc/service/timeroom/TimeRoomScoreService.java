@@ -3,7 +3,6 @@ package com.vgc.service.timeroom;
 import com.vgc.entity.User;
 import com.vgc.entity.timeroom.TimeRoomBest;
 import com.vgc.repository.timeroom.TimeRoomBestRepository;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
@@ -13,7 +12,7 @@ import java.time.LocalDateTime;
  * 최고점만 유지. 최고점과 같은 점수를 다시 내면 achievedAt 을 새 시각으로 갱신(recordScore).
  * 순위 동점은 achievedAt 이 최근인 사람이 위 — 나중에 같은 점수를 낸 사람이 1위를 가져간다.
  * 최고점 갱신 시: best 행 FOR UPDATE로 로드 → 갱신.
- * unique 위반 시 1회 재시도 (동시 insert 경합).
+ * 신규 행은 INSERT IGNORE 후 FOR UPDATE 재조회(동시 insert 경합에도 트랜잭션이 rollback-only 가 되지 않음).
  */
 @Service
 public class TimeRoomScoreService {
@@ -43,39 +42,23 @@ public class TimeRoomScoreService {
     }
 
     private void overwriteScore(Long eventId, User user, String questKey, int score, LocalDateTime at) {
-
-        // best 행 FOR UPDATE로 조회
-        var best = bestRepository.findForUpdateByEventIdAndUserIdAndQuestKey(eventId, user.getId(), questKey);
-
-        if (best.isEmpty()) {
-            // 신규 기록
-            try {
-                TimeRoomBest newBest = new TimeRoomBest(eventId, user, questKey, score, at, 1);
-                bestRepository.save(newBest);
-            } catch (DataIntegrityViolationException e) {
-                // 동시 insert 경합 → 1회 재시도
-                var retry = bestRepository.findForUpdateByEventIdAndUserIdAndQuestKey(eventId, user.getId(), questKey);
-                if (retry.isPresent()) {
-                    TimeRoomBest existing = retry.get();
-                    if (score != existing.getBestScore()) {
-                        existing.setBestScore(score);
-                        existing.setAchievedAt(at);
-                    }
-                    existing.setAttempts(existing.getAttempts() + 1);
-                    bestRepository.save(existing);
-                } else {
-                    throw e;
-                }
-            }
-        } else {
-            TimeRoomBest existing = best.get();
-            if (score != existing.getBestScore()) {
-                existing.setBestScore(score);
-                existing.setAchievedAt(at);
-            }
-            existing.setAttempts(existing.getAttempts() + 1);
+        // lock-then-upsert: 행이 없으면 INSERT IGNORE 로 만든 뒤(경합이 나도 예외 없음) FOR UPDATE 로 다시 읽는다.
+        // attempts 는 올리지 않는다: setScore 는 점령전(15초마다 동기화)·감사처럼 "시도" 개념이 없는 퀘스트용이다.
+        TimeRoomBest existing = lockOrCreate(eventId, user, questKey, score, at);
+        if (score != existing.getBestScore()) {
+            existing.setBestScore(score);
+            existing.setAchievedAt(at);
             bestRepository.save(existing);
         }
+    }
+
+    /** best 행 FOR UPDATE 조회. 없으면 INSERT IGNORE(attempts=0) 후 다시 잠금 조회. */
+    private TimeRoomBest lockOrCreate(Long eventId, User user, String questKey, int score, LocalDateTime at) {
+        var found = bestRepository.findForUpdateByEventIdAndUserIdAndQuestKey(eventId, user.getId(), questKey);
+        if (found.isPresent()) return found.get();
+        bestRepository.insertIgnore(eventId, user.getId(), questKey, score, at);
+        return bestRepository.findForUpdateByEventIdAndUserIdAndQuestKey(eventId, user.getId(), questKey)
+            .orElseThrow(() -> new IllegalStateException("time_room_bests 행 생성 실패"));
     }
 
     /**
@@ -86,51 +69,20 @@ public class TimeRoomScoreService {
     public boolean recordScore(Long eventId, User user, String questKey, int score, LocalDateTime at) {
         score = Math.max(0, Math.min(score, TimeRoomPolicy.MAX_SCORE));
 
-        // best 행 FOR UPDATE로 조회 (동시성 보장)
-        var best = bestRepository.findForUpdateByEventIdAndUserIdAndQuestKey(eventId, user.getId(), questKey);
-
-        if (best.isEmpty()) {
-            // 신규 기록 시도
-            try {
-                TimeRoomBest newBest = new TimeRoomBest(eventId, user, questKey, score, at, 1);
-                bestRepository.save(newBest);
-                return score > 0;
-            } catch (DataIntegrityViolationException e) {
-                // 동시 insert 경합 → 1회 재시도
-                var retry = bestRepository.findForUpdateByEventIdAndUserIdAndQuestKey(eventId, user.getId(), questKey);
-                if (retry.isPresent()) {
-                    TimeRoomBest existing = retry.get();
-                    if (score > existing.getBestScore()) {
-                        existing.setBestScore(score);
-                        existing.setAchievedAt(at);
-                        existing.setAttempts(existing.getAttempts() + 1);
-                        bestRepository.save(existing);
-                        return true;
-                    } else {
-                        if (score == existing.getBestScore() && score > 0) existing.setAchievedAt(at); // 동점 재달성
-                        existing.setAttempts(existing.getAttempts() + 1);
-                        bestRepository.save(existing);
-                        return false;
-                    }
-                }
-                throw e;
-            }
-        } else {
-            TimeRoomBest existing = best.get();
-            if (score > existing.getBestScore()) {
-                // 최고점 갱신
-                existing.setBestScore(score);
-                existing.setAchievedAt(at);
-                existing.setAttempts(existing.getAttempts() + 1);
-                bestRepository.save(existing);
-                return true;
-            } else {
-                // 최고점 미갱신. 최고점과 같은 점수를 다시 내면 달성 시각을 지금으로 → 동점자 중 맨 위
-                if (score == existing.getBestScore() && score > 0) existing.setAchievedAt(at);
-                existing.setAttempts(existing.getAttempts() + 1);
-                bestRepository.save(existing);
-                return false;
-            }
+        // best 행 FOR UPDATE로 조회 (동시성 보장). 없으면 score 0 으로 만든 뒤 아래 로직으로 갱신(신규 기록 = score>0 이면 개선).
+        TimeRoomBest existing = lockOrCreate(eventId, user, questKey, 0, at);
+        boolean improved = false;
+        if (score > existing.getBestScore()) {
+            // 최고점 갱신
+            existing.setBestScore(score);
+            existing.setAchievedAt(at);
+            improved = true;
+        } else if (score == existing.getBestScore() && score > 0) {
+            // 최고점 미갱신. 최고점과 같은 점수를 다시 내면 달성 시각을 지금으로 → 동점자 중 맨 위
+            existing.setAchievedAt(at);
         }
+        existing.setAttempts(existing.getAttempts() + 1);
+        bestRepository.save(existing);
+        return improved;
     }
 }

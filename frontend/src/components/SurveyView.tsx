@@ -8,7 +8,7 @@ import { useAuth } from "@/context/AuthContext";
 import { SurveyVoteDetail } from "@/types";
 import SurveyShippingConfirmModal from "./SurveyShippingConfirmModal";
 import { useRouter } from "next/navigation";
-import { formatNaiveDateTime } from "@/lib/datetime";
+import { formatKstDateTime } from "@/lib/datetime";
 
 export default function SurveyView({ postId, onImageSelect }: { postId: number; onImageSelect?: (url: string) => void }) {
   const { isLoggedIn, isAdmin, authLoaded } = useAuth();
@@ -175,7 +175,7 @@ export default function SurveyView({ postId, onImageSelect }: { postId: number; 
             </button>
           )}
           <span>
-            {survey.closed ? "종료됨" : `~ ${formatNaiveDateTime(survey.closesAt)}`}
+            {survey.closed ? "종료됨" : `~ ${formatKstDateTime(survey.closesAt)}`}
           </span>
         </div>
       </div>

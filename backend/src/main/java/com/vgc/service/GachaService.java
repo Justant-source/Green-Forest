@@ -1,5 +1,6 @@
 package com.vgc.service;
 
+import com.vgc.util.AppTime;
 import com.vgc.dto.AdminCreatePrizeRequest;
 import com.vgc.dto.AdminUpdatePrizeRequest;
 import com.vgc.dto.GachaStatsDto;
@@ -31,7 +32,6 @@ public class GachaService {
     private static final BigDecimal DROP_CASH_VALUE = new BigDecimal("20");
     private static final BigDecimal MAX_EV_MULTIPLIER = new BigDecimal("1.50");
     private static final BigDecimal MIN_EV_MULTIPLIER = new BigDecimal("1.00");
-    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final SecureRandom secureRandom = new SecureRandom();
 
     private static final int MAX_PITY_STACKS = 100;
@@ -105,9 +105,9 @@ public class GachaService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "재고가 없습니다");
         }
 
-        ZonedDateTime kstNow = ZonedDateTime.now(KST);
-        LocalDateTime todayStart = kstNow.toLocalDate().atStartOfDay();
-        LocalDateTime todayEnd = todayStart.plusDays(1);
+        LocalDateTime[] todayRange = AppTime.todayKstDayRangeUtc();
+        LocalDateTime todayStart = todayRange[0];
+        LocalDateTime todayEnd = todayRange[1];
 
         // 보장 상품 처리 (별도 로직)
         if (prize.isGuaranteed()) {
@@ -149,7 +149,7 @@ public class GachaService {
                 notificationService.createNotification(user, NotificationType.DROP_AWARD,
                         "🎊 뽑기 당첨!",
                         "[" + prize.getName() + "] 당첨되었습니다! 관리자에게 문의하세요.",
-                        null, null);
+                        null);
             } catch (Exception ignored) {}
 
             // Outbox publish (plantGrowth 제외)
@@ -166,9 +166,9 @@ public class GachaService {
             gachaPayload.put("rngValue", BigDecimal.ZERO.setScale(5, RoundingMode.HALF_UP));
             gachaPayload.put("dropsSpent", DRAW_COST);
             gachaPayload.put("remainingStock", prize.getRemainingStock());
-            gachaPayload.put("drawnAt", saved.getCreatedAt() != null
-                    ? saved.getCreatedAt().toString()
-                    : LocalDateTime.now(KST).toString());
+            gachaPayload.put("drawnAt", AppTime.isoKstOffset(saved.getCreatedAt() != null
+                    ? saved.getCreatedAt()
+                    : AppTime.nowUtc()));
             gachaPayload.put("guaranteed", true);
             outboundEventService.publish("GACHA_WIN", gachaPayload);
 
@@ -192,7 +192,8 @@ public class GachaService {
         }
 
         // 일반 뽑기 처리
-        User user = userRepository.findById(userId)
+        // 사용자 행 비관적 락 (동시 뽑기 이중 차감·일일 횟수 우회 방지). 최종 차감도 deductForGacha 의 조건부 UPDATE 가 보장
+        User user = userRepository.findForUpdateById(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "사용자를 찾을 수 없습니다"));
 
         // 검증
@@ -264,7 +265,7 @@ public class GachaService {
                 notificationService.createNotification(user, NotificationType.DROP_AWARD,
                         "🎊 뽑기 당첨!",
                         "[" + prize.getName() + "] 당첨되었습니다! 관리자에게 문의하세요.",
-                        null, null);
+                        null);
             } catch (Exception ignored) {}
 
             // 사내망 polling 용 outbox publish
@@ -282,9 +283,9 @@ public class GachaService {
             gachaPayload.put("rngValue", rng);
             gachaPayload.put("dropsSpent", DRAW_COST);
             gachaPayload.put("remainingStock", prize.getRemainingStock());
-            gachaPayload.put("drawnAt", saved.getCreatedAt() != null
-                    ? saved.getCreatedAt().toString()
-                    : LocalDateTime.now(KST).toString());
+            gachaPayload.put("drawnAt", AppTime.isoKstOffset(saved.getCreatedAt() != null
+                    ? saved.getCreatedAt()
+                    : AppTime.nowUtc()));
             gachaPayload.put("todayDrawNumber", todayCount + 1);
             gachaPayload.put("dailyDrawLimit", DAILY_DRAW_LIMIT);
             outboundEventService.publish("GACHA_WIN", gachaPayload);
@@ -398,7 +399,7 @@ public class GachaService {
                     m.put("userNickname", d.getUser().getNickname());
                     m.put("prizeName", d.getPrizeName());
                     m.put("probability", d.getWinProbability());
-                    m.put("createdAt", d.getCreatedAt().toString());
+                    m.put("createdAt", AppTime.isoUtc(d.getCreatedAt()));
                     return m;
                 }).collect(Collectors.toList());
     }
@@ -406,9 +407,9 @@ public class GachaService {
     @Transactional(readOnly = true)
     public Map<String, Object> getRemainingDrawsToday(Long userId) {
         User user = userRepository.findById(userId).orElseThrow();
-        ZonedDateTime kstNow = ZonedDateTime.now(KST);
-        LocalDateTime todayStart = kstNow.toLocalDate().atStartOfDay();
-        LocalDateTime todayEnd = todayStart.plusDays(1);
+        LocalDateTime[] todayRange = AppTime.todayKstDayRangeUtc();
+        LocalDateTime todayStart = todayRange[0];
+        LocalDateTime todayEnd = todayRange[1];
         // 일반 뽑기만 카운트 (보장 제외)
         long usedToday = drawRepository.countByUserIdAndCreatedAtBetweenAndPrizeGuaranteedFalse(userId, todayStart, todayEnd);
         boolean isAdmin = "ADMIN".equals(user.getRole());
@@ -496,7 +497,7 @@ public class GachaService {
         GachaDraw draw = drawRepository.findById(drawId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "기록 없음"));
         draw.setDeliveryStatus(GachaDeliveryStatus.DELIVERED);
-        draw.setDeliveredAt(LocalDateTime.now(KST));
+        draw.setDeliveredAt(AppTime.nowUtc());
         draw.setDeliveredBy(adminId);
         draw.setDeliveryMemo(memo);
         GachaDraw saved = drawRepository.save(draw);
@@ -516,9 +517,9 @@ public class GachaService {
     @Transactional(readOnly = true)
     public GachaStatsDto getStats(Long userId) {
         // 오늘 일반 뽑기 횟수 (보장 제외)
-        ZonedDateTime kstNow = ZonedDateTime.now(KST);
-        LocalDateTime todayStart = kstNow.toLocalDate().atStartOfDay();
-        LocalDateTime todayEnd = todayStart.plusDays(1);
+        LocalDateTime[] todayRange = AppTime.todayKstDayRangeUtc();
+        LocalDateTime todayStart = todayRange[0];
+        LocalDateTime todayEnd = todayRange[1];
         long todayCount = drawRepository.countByUserIdAndCreatedAtBetweenAndPrizeGuaranteedFalse(userId, todayStart, todayEnd);
         User statUser = userRepository.findById(userId).orElseThrow();
         boolean isAdmin = "ADMIN".equals(statUser.getRole());
@@ -586,7 +587,7 @@ public class GachaService {
             m.put("rngValue", d.getRngValue());
             m.put("isWinner", d.isWinner());
             m.put("deliveryStatus", d.getDeliveryStatus().name());
-            m.put("createdAt", d.getCreatedAt().toString());
+            m.put("createdAt", AppTime.isoUtc(d.getCreatedAt()));
             return m;
         }).collect(Collectors.toList());
 
@@ -707,8 +708,7 @@ public class GachaService {
                 .setScale(5, RoundingMode.HALF_UP);
 
         // 활동 보너스
-        ZonedDateTime kstNow = ZonedDateTime.now(KST);
-        LocalDate todayKST = kstNow.toLocalDate();
+        LocalDate todayKST = AppTime.todayKst();
         int totalWeights = 0;
         List<Map<String, Object>> factors = new ArrayList<>();
 
@@ -733,12 +733,10 @@ public class GachaService {
         }
 
         // 오늘 게시글 작성 (weight 1, survey 제외)
-        // JDBC(serverTimezone=Asia/Seoul)는 LocalDateTime을 UTC로 해석 후 KST로 +9h 변환해서 저장함.
-        // 쿼리 파라미터도 동일하게 +9h 변환되므로, KST 자정을 UTC 기준 LocalDateTime으로 넘겨야
-        // MySQL에서 KST 00:00~24:00 범위로 조회됨.
-        LocalDateTime todayStart = ZonedDateTime.of(todayKST, LocalTime.MIDNIGHT, KST)
-                .withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
-        LocalDateTime todayEnd = todayStart.plusDays(1);
+        // 오늘(KST) 경계를 UTC 벽시계 범위로 (DB 는 UTC)
+        LocalDateTime[] postRange = AppTime.kstDayRangeUtc(todayKST);
+        LocalDateTime todayStart = postRange[0];
+        LocalDateTime todayEnd = postRange[1];
         if (postRepository.existsByAuthorIdAndCategoryNotAndCreatedAtBetween(userId, "survey", todayStart, todayEnd)) {
             totalWeights += 1;
             Map<String, Object> f = new LinkedHashMap<>();

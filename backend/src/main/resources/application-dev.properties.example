@@ -2,7 +2,7 @@
 # 직접 실행 시: 아래 값을 직접 채우거나 환경변수로 주입
 # Docker 실행 시: docker-compose.dev.yml의 environment 또는 .env.dev 사용
 
-spring.datasource.url=jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3308}/${DB_NAME:vgc_db_dev}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul
+spring.datasource.url=jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3308}/${DB_NAME:vgc_db_dev}?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
 spring.datasource.username=${DB_USERNAME:root}
 spring.datasource.password=${DB_PASSWORD}
 

@@ -196,14 +196,26 @@ class StopWatchQuestHandlerTest {
     }
 
     @Test
-    void score_uses_client_elapsed_when_client_is_within_3s_faster_and_begun() {
-        // server 10.100s, client 7.200s -> 오차 2800ms -> 520점
+    void score_uses_client_elapsed_when_client_is_within_400ms_faster_and_begun() {
+        // server 10.100s, client 9.700s (정확히 -400ms 경계) -> 오차 300ms -> 사용
         LocalDateTime start = LocalDateTime.now();
         LocalDateTime serverEnd = start.plusSeconds(10).plusNanos(100_000_000L);
 
-        int score = handler.score(ctxWithBegun(start, serverEnd, Boolean.TRUE), clientElapsed(7200L));
+        int score = handler.score(ctxWithBegun(start, serverEnd, Boolean.TRUE), clientElapsed(9700L));
 
-        assertThat(score).isEqualTo(520);
+        assertThat(score).isEqualTo(StopWatchQuestHandler.calculateScore(300.0));
+    }
+
+    @Test
+    void client_more_than_400ms_faster_falls_back_to_server() {
+        // server 11.500s, client 10.000s (1.5초 빠름: 예전 3000ms 허용폭이면 1000점이던 우회) -> 서버 11.5초 사용
+        LocalDateTime start = LocalDateTime.now();
+        LocalDateTime serverEnd = start.plusSeconds(11).plusNanos(500_000_000L);
+
+        int score = handler.score(ctxWithBegun(start, serverEnd, Boolean.TRUE), clientElapsed(10000L));
+
+        assertThat(score).isEqualTo(StopWatchQuestHandler.calculateScore(1500.0));
+        assertThat(score).isLessThan(1000);
     }
 
     @Test
@@ -219,7 +231,7 @@ class StopWatchQuestHandlerTest {
 
     @Test
     void begun_implausibly_fast_client_falls_back_to_server_nonzero() {
-        // server 10.100s, begun, client 5.000s (server보다 5.1s 빠름 -> 허용 3s 초과) -> server 933
+        // server 10.100s, begun, client 5.000s (server보다 5.1s 빠름 -> 허용 400ms 초과) -> server 933
         LocalDateTime start = LocalDateTime.now();
         LocalDateTime serverEnd = start.plusSeconds(10).plusNanos(100_000_000L);
 

@@ -1,5 +1,6 @@
 package com.vgc.controller.timeroom;
 
+import com.vgc.util.AppTime;
 import com.vgc.entity.User;
 import com.vgc.entity.timeroom.TimeRoomAward;
 import com.vgc.entity.timeroom.TimeRoomAwardTier;
@@ -174,7 +175,7 @@ public class TimeRoomAdminController {
                         e.getUser().getId(),
                         e.getUser().getNickname(),
                         e.getUser().getName(),
-                        e.getEnteredAt().toString()
+                        AppTime.isoUtc(e.getEnteredAt())
                 ))
                 .toList();
     }
@@ -196,7 +197,7 @@ public class TimeRoomAdminController {
             return new EntryAddResponse(true, "이미 참가한 사용자입니다.");
         }
 
-        TimeRoomEntry entry = new TimeRoomEntry(eventId, user, java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul")));
+        TimeRoomEntry entry = new TimeRoomEntry(eventId, user, AppTime.nowUtc());
         entryRepository.save(entry);
 
         return new EntryAddResponse(false, "참가자가 추가되었습니다.");

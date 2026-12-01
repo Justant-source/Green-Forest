@@ -93,7 +93,8 @@ function TimeRoomPageContent() {
               setLoading(true);
               timeRoomState(eventId)
                 .then(setState)
-                .catch((err) => setError(err?.message ?? "재로드 실패"));
+                .catch((err) => setError(err?.message ?? "재로드 실패"))
+                .finally(() => setLoading(false));
             }}
             className="text-red-600 underline text-sm hover:text-red-800"
           >

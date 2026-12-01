@@ -6,6 +6,15 @@ import Link from "next/link";
 import { login, findLoginIdsByName } from "@/lib/auth";
 import { useAuth } from "@/context/AuthContext";
 
+/** 로그인 후 돌아갈 곳. 같은 사이트의 상대 경로(단일 "/" 시작)만 허용한다. */
+function safeRedirectTarget(): string {
+  if (typeof window === "undefined") return "/";
+  const raw = new URLSearchParams(window.location.search).get("redirect");
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) return "/";
+  if (/[\u0000-\u001f\\]/.test(raw)) return "/";
+  return raw;
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const { refresh } = useAuth();
@@ -29,7 +38,7 @@ export default function LoginPage() {
     try {
       await login(email, password);
       refresh();
-      router.push("/");
+      router.push(safeRedirectTarget());
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "로그인에 실패했습니다.");
     } finally {

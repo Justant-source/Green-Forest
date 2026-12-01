@@ -64,58 +64,78 @@ class WishAiGradingServiceTest {
         return wish;
     }
 
-    @Test
-    void success_marksDone_bonusApplied_andRecomputesScore() {
+    private static final LocalDateTime CLAIMED_AT = LocalDateTime.of(2026, 11, 30, 10, 5);
+
+    /** 선점 직후 상태: GRADING, attempts=1, claimedAt 고정 (채점 결과 저장은 이 토큰으로 compare-and-set). */
+    private TimeRoomWish givenClaimedWish() {
         TimeRoomWish wish = givenWish();
+        wish.setAiStatus(WishAiStatus.GRADING);
+        wish.setAiAttempts(1);
+        wish.setAiClaimedAt(CLAIMED_AT);
         when(wishRepository.claimForGrading(eq(WISH_ID), any())).thenReturn(1);
         when(promptBuilder.build(eq(wish), anyList())).thenReturn("PROMPT");
-        when(gateway.invoke("PROMPT", "wish-" + WISH_ID)).thenReturn(PASS_JSON);
-
-        service(true).gradeNow(WISH_ID);
-
-        assertEquals(WishAiStatus.DONE, wish.getAiStatus());
-        assertEquals(40, wish.getAiBonus());
-        assertNotNull(wish.getAiDetail());
-        assertTrue(wish.getAiDetail().contains("\"promptVersion\""));
-        assertNotNull(wish.getAiGradedAt());
-        // 150 + 40 = 190
-        verify(scoreService).setScoreUncapped(eq(EVENT_ID), eq(user), eq("GOOD_WORDS"), eq(190), any());
-        // 받는 사람: 받은 덕담 190 / 20 = 9.5 → 10
-        verify(scoreService).setScoreUncapped(eq(EVENT_ID), eq(recipient), eq("GOOD_WORDS"), eq(10), any());
-        // 데드락 방지: 두 사용자 행을 id 오름차순으로 잠금 (from=7 → to=8)
-        org.mockito.InOrder order = inOrder(userRepository);
-        order.verify(userRepository).lockRowById(FROM_USER_ID);
-        order.verify(userRepository).lockRowById(TO_USER_ID);
-        verify(wishRepository).save(wish);
+        return wish;
     }
 
     @Test
-    void gatewayFailure_marksFailed_keepsBaseScore() {
-        TimeRoomWish wish = givenWish();
-        when(wishRepository.claimForGrading(eq(WISH_ID), any())).thenReturn(1);
-        when(promptBuilder.build(eq(wish), anyList())).thenReturn("PROMPT");
-        when(gateway.invoke(anyString(), anyString()))
-                .thenThrow(new LlmGatewayException("CAPACITY", 429, "capacity"));
+    void success_writesConditionally_andRecomputesScore() {
+        givenClaimedWish();
+        when(gateway.invoke("PROMPT", "wish-" + WISH_ID)).thenReturn(PASS_JSON);
+        when(wishRepository.completeGrading(eq(WISH_ID), eq(40), anyString(), any(), eq(1), eq(CLAIMED_AT))).thenReturn(1);
 
         service(true).gradeNow(WISH_ID);
 
-        assertEquals(WishAiStatus.FAILED, wish.getAiStatus());
-        assertNull(wish.getAiBonus());
+        // 토큰(attempts=1, claimedAt) 조건으로 한 번만 반영. 엔티티 전체 save 는 하지 않는다(override 덮어쓰기 방지).
+        verify(wishRepository).completeGrading(eq(WISH_ID), eq(40),
+                argThat((String d) -> d.contains("\"promptVersion\"")), any(), eq(1), eq(CLAIMED_AT));
+        verify(wishRepository, never()).save(any());
+        // 보낸 사람·받는 사람 점수 재계산
+        verify(scoreService).setScoreUncapped(eq(EVENT_ID), eq(user), eq("GOOD_WORDS"), anyInt(), any());
+        verify(scoreService).setScoreUncapped(eq(EVENT_ID), eq(recipient), eq("GOOD_WORDS"), anyInt(), any());
+        // 데드락 방지: 두 사용자 행을 id 오름차순으로 잠금 (from=7 → to=8) 후에 쓴다
+        org.mockito.InOrder order = inOrder(userRepository, wishRepository);
+        order.verify(userRepository).lockRowById(FROM_USER_ID);
+        order.verify(userRepository).lockRowById(TO_USER_ID);
+        order.verify(wishRepository).completeGrading(eq(WISH_ID), eq(40), anyString(), any(), eq(1), eq(CLAIMED_AT));
+    }
+
+    @Test
+    void staleResult_droppedWhenTokenNoLongerMatches() {
+        givenClaimedWish();
+        when(gateway.invoke("PROMPT", "wish-" + WISH_ID)).thenReturn(PASS_JSON);
+        // 더 새로운 선점/재채점이 있어 CAS 가 0행
+        when(wishRepository.completeGrading(eq(WISH_ID), anyInt(), anyString(), any(), any(), any())).thenReturn(0);
+
+        service(true).gradeNow(WISH_ID);
+
+        verify(wishRepository, never()).failGrading(anyLong(), any(), any());
+        verifyNoInteractions(scoreService); // 반영되지 않았으니 점수 재계산도 없다
+    }
+
+    @Test
+    void gatewayFailure_marksFailedConditionally_keepsBaseScore() {
+        givenClaimedWish();
+        when(gateway.invoke(anyString(), anyString()))
+                .thenThrow(new LlmGatewayException("CAPACITY", 429, "capacity"));
+        when(wishRepository.failGrading(WISH_ID, 1, CLAIMED_AT)).thenReturn(1);
+
+        service(true).gradeNow(WISH_ID);
+
+        verify(wishRepository).failGrading(WISH_ID, 1, CLAIMED_AT);
+        verify(wishRepository, never()).completeGrading(anyLong(), anyInt(), any(), any(), any(), any());
         // FAILED 는 가산 0 → 150
         verify(scoreService).setScoreUncapped(eq(EVENT_ID), eq(user), eq("GOOD_WORDS"), eq(150), any());
     }
 
     @Test
     void parseFailure_marksFailed() {
-        TimeRoomWish wish = givenWish();
-        when(wishRepository.claimForGrading(eq(WISH_ID), any())).thenReturn(1);
-        when(promptBuilder.build(eq(wish), anyList())).thenReturn("PROMPT");
+        givenClaimedWish();
         when(gateway.invoke(anyString(), anyString())).thenReturn("JSON이 아닌 응답");
+        when(wishRepository.failGrading(WISH_ID, 1, CLAIMED_AT)).thenReturn(1);
 
         service(true).gradeNow(WISH_ID);
 
-        assertEquals(WishAiStatus.FAILED, wish.getAiStatus());
-        assertNull(wish.getAiBonus());
+        verify(wishRepository).failGrading(WISH_ID, 1, CLAIMED_AT);
         verify(scoreService).setScoreUncapped(eq(EVENT_ID), eq(user), eq("GOOD_WORDS"), eq(150), any());
     }
 
@@ -152,23 +172,23 @@ class WishAiGradingServiceTest {
     }
 
     @Test
-    void override_valid_savedAndRecomputed() {
-        TimeRoomWish wish = givenWish();
+    void override_valid_updatesOnlyOverrideColumn_andRecomputes() {
+        givenWish();
 
         service(true).setOverride(WISH_ID, 50);
 
-        assertEquals(50, wish.getAiOverrideBonus());
-        // override 50 → 150 + 50 = 200
-        verify(scoreService).setScoreUncapped(eq(EVENT_ID), eq(user), eq("GOOD_WORDS"), eq(200), any());
+        // override 컬럼만 갱신(엔티티 전체 save 금지: 진행 중인 채점 결과를 덮어쓰지 않는다)
+        verify(wishRepository).updateOverrideBonus(WISH_ID, 50);
+        verify(wishRepository, never()).save(any());
+        verify(scoreService).setScoreUncapped(eq(EVENT_ID), eq(user), eq("GOOD_WORDS"), anyInt(), any());
     }
 
     @Test
     void override_null_clearsOverride() {
-        TimeRoomWish wish = givenWish();
-        wish.setAiOverrideBonus(30);
+        givenWish();
 
         service(true).setOverride(WISH_ID, null);
 
-        assertNull(wish.getAiOverrideBonus());
+        verify(wishRepository).updateOverrideBonus(WISH_ID, null);
     }
 }

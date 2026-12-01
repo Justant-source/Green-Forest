@@ -5,7 +5,7 @@ import java.time.LocalDateTime;
 
 /**
  * 2등 점수 조회, 내 순위 조회 등 랭킹 조회 기록.
- * kind: SECOND|SELF
+ * kind: RANK1|RANK2|RANK3 (MySQL ENUM)
  */
 @Entity
 @Table(name = "time_room_rank_views", indexes = {
@@ -23,7 +23,7 @@ public class TimeRoomRankView {
     @Column(name = "user_id", nullable = false)
     private Long userId;
 
-    @Column(name = "kind", nullable = false, length = 20)
+    @Column(name = "kind", nullable = false, columnDefinition = "enum('RANK1','RANK2','RANK3')")
     private String kind;
 
     @Column(name = "quest_key", length = 50)

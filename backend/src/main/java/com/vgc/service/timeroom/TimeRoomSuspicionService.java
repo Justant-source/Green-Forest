@@ -1,5 +1,6 @@
 package com.vgc.service.timeroom;
 
+import com.vgc.util.AppTime;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vgc.entity.User;
@@ -16,8 +17,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -34,7 +33,6 @@ import java.util.concurrent.atomic.AtomicLong;
 public class TimeRoomSuspicionService {
     private static final Logger log = LoggerFactory.getLogger(TimeRoomSuspicionService.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
     public static final Set<String> QUEST_KEYS = Set.of("MEMORY_CARDS", "STOP_WATCH", "NUMBER_GRID", "TERRITORY");
 
@@ -83,6 +81,23 @@ public class TimeRoomSuspicionService {
     /** 점령전: 보드 조회 평균(회/분)이 이 값 초과면 MEDIUM (메모리 카운터, 재시작 후 집계). */
     static final double TR_POLL_PER_MIN_LIMIT = 120;
 
+    /** 서버 관측 신호(점령 호출 기준): 서로 다른 IP / User-Agent 가 이 개수 이상이면 MEDIUM. */
+    static final int TR_MULTI_IP_MIN = 3;
+    static final int TR_MULTI_UA_MIN = 3;
+    /** 서버 관측 신호: 이벤트 종료 후에도 점령 호출을 계속한 횟수가 이 값 이상이면 MEDIUM. */
+    static final int TR_AFTER_END_MIN = 3;
+    /** 서버 관측 신호: 점령 호출 간격(최근 CLAIM_WINDOW 건) 변동계수 판단. 호출이 이 개수 이상 쌓이고 cv 가 아래 값 미만이면 MEDIUM. */
+    static final int TR_CALL_CV_MIN = 20;
+    static final double TR_CALL_CV_LIMIT = 0.1;
+    static final int CLAIM_WINDOW = 32;
+    /** 사용자당 보관하는 서로 다른 IP / UA 상한(초과분은 더 늘리지 않는다). */
+    static final int MAX_DISTINCT_PER_USER = 16;
+    static final int MAX_FIELD_LEN = 160;
+    /** 메모리 카운터 상한(이벤트×사용자). 가득 차면 오래된 항목을 정리하고, 그래도 가득이면 새 항목은 기록하지 않는다. */
+    static final int MAX_COUNTERS = 20_000;
+    static final long COUNTER_IDLE_EVICT_MS = 3_600_000L;
+    static final long SWEEP_MIN_INTERVAL_MS = 10_000L;
+
     // ===== 신호 코드 -> 등급 =====
     static final String HIGH = "HIGH";
     static final String MEDIUM = "MEDIUM";
@@ -109,7 +124,13 @@ public class TimeRoomSuspicionService {
         Map.entry("TR_STRETCH_GE3H", MEDIUM),
         Map.entry("TR_INTERVAL_CV_LT01", MEDIUM),
         Map.entry("TR_POLL_RATE_GT120", MEDIUM),
-        Map.entry("TR_UNTRUSTED_CLAIM", HIGH)
+        // 클라이언트가 스스로 보고한 값(본문 trusted=false)이라 봇이 쉽게 숨긴다: 약한 신호로만 취급(MEDIUM).
+        Map.entry("TR_UNTRUSTED_CLAIM", MEDIUM),
+        // 서버가 직접 관측한 신호
+        Map.entry("TR_MULTI_IP", MEDIUM),
+        Map.entry("TR_MULTI_UA", MEDIUM),
+        Map.entry("TR_CALL_CV_LT01", MEDIUM),
+        Map.entry("TR_AFTER_END_CLAIMS", MEDIUM)
     );
 
     private final EntityManager em;
@@ -127,12 +148,26 @@ public class TimeRoomSuspicionService {
     // 메모리 카운터 (게임 경로에서 호출. 예외를 던지지 않는다.)
     // =====================================================================
 
-    /** claim 호출 1회. untrustedBody 는 요청 본문 trusted=false 여부. */
+    /** claim 호출 1회(기존 시그니처). 서버 관측 정보 없이 클라이언트 보고 플래그만 기록. */
     public void recordClaimCall(Long eventId, Long userId, boolean untrustedBody) {
+        recordClaimCall(eventId, userId, untrustedBody, null, null, false);
+    }
+
+    /**
+     * claim 호출 1회. clientUntrusted 는 요청 본문 trusted=false (클라이언트 보고, 약한 신호).
+     * clientIp / userAgent / afterEventEnd 는 서버가 직접 관측한 값.
+     * 임계값을 처음 넘는 순간 구조화 WARN 로그를 남긴다(메모리 카운터는 재시작 시 소실되므로 컨테이너 로그에 증거를 남김).
+     */
+    public void recordClaimCall(Long eventId, Long userId, boolean clientUntrusted,
+                                String clientIp, String userAgent, boolean afterEventEnd) {
         try {
             Counter c = touch(eventId, userId);
+            if (c == null) return;
             c.claimCalls.incrementAndGet();
-            if (untrustedBody) c.untrustedClaims.incrementAndGet();
+            if (clientUntrusted) c.untrustedClaims.incrementAndGet();
+            if (afterEventEnd) c.afterEndClaims.incrementAndGet();
+            c.observeClaim(System.currentTimeMillis(), clientIp, userAgent);
+            warnOnThreshold(eventId, userId, c);
         } catch (RuntimeException e) {
             log.debug("suspicion counter(claim) skipped: {}", e.toString());
         }
@@ -141,7 +176,8 @@ public class TimeRoomSuspicionService {
     /** claim 이 4xx 로 거절됨. */
     public void recordRejectedClaim(Long eventId, Long userId) {
         try {
-            touch(eventId, userId).rejectedClaims.incrementAndGet();
+            Counter c = touch(eventId, userId);
+            if (c != null) c.rejectedClaims.incrementAndGet();
         } catch (RuntimeException e) {
             log.debug("suspicion counter(rejected) skipped: {}", e.toString());
         }
@@ -150,17 +186,57 @@ public class TimeRoomSuspicionService {
     /** 보드 GET 1회. */
     public void recordBoardGet(Long eventId, Long userId) {
         try {
-            touch(eventId, userId).boardGets.incrementAndGet();
+            Counter c = touch(eventId, userId);
+            if (c != null) c.boardGets.incrementAndGet();
         } catch (RuntimeException e) {
             log.debug("suspicion counter(board) skipped: {}", e.toString());
         }
     }
 
+    /** 카운터 조회/생성. 맵이 상한에 닿으면 오래된 항목을 정리하고, 그래도 가득이면 null(기록 생략). */
     private Counter touch(Long eventId, Long userId) {
         long now = System.currentTimeMillis();
-        Counter c = counters.computeIfAbsent(new CounterKey(eventId, userId), k -> new Counter(now));
+        CounterKey key = new CounterKey(eventId, userId);
+        Counter c = counters.get(key);
+        if (c == null) {
+            if (counters.size() >= MAX_COUNTERS) {
+                sweepIdle(now);
+                if (counters.size() >= MAX_COUNTERS) return null;
+            }
+            c = counters.computeIfAbsent(key, k -> new Counter(now));
+        }
         c.lastSeenMs = now;
         return c;
+    }
+
+    /** 오래 조용한 카운터 제거(최대 10초에 1회). */
+    private void sweepIdle(long now) {
+        long last = lastSweepMs.get();
+        if (now - last < SWEEP_MIN_INTERVAL_MS || !lastSweepMs.compareAndSet(last, now)) return;
+        counters.values().removeIf(c -> now - c.lastSeenMs > COUNTER_IDLE_EVICT_MS);
+    }
+
+    /** 임계값을 처음 넘는 신호마다 WARN 1회(사용자·신호당). 본문/IP 값은 남기지 않고 개수만 남긴다. */
+    private void warnOnThreshold(Long eventId, Long userId, Counter c) {
+        ServerSignals sig = c.serverSignals();
+        if (sig.distinctIps() >= TR_MULTI_IP_MIN && c.markLogged(1)) {
+            log.warn("time-room suspicion signal=TR_MULTI_IP eventId={} userId={} distinctIps={}", eventId, userId, sig.distinctIps());
+        }
+        if (sig.distinctUserAgents() >= TR_MULTI_UA_MIN && c.markLogged(2)) {
+            log.warn("time-room suspicion signal=TR_MULTI_UA eventId={} userId={} distinctUserAgents={}", eventId, userId, sig.distinctUserAgents());
+        }
+        if (sig.callCv() != null && sig.callSamples() >= TR_CALL_CV_MIN && sig.callCv() < TR_CALL_CV_LIMIT && c.markLogged(4)) {
+            log.warn("time-room suspicion signal=TR_CALL_CV_LT01 eventId={} userId={} callCv={} samples={}",
+                eventId, userId, round(sig.callCv(), 4), sig.callSamples());
+        }
+        if (c.afterEndClaims.get() >= TR_AFTER_END_MIN && c.markLogged(8)) {
+            log.warn("time-room suspicion signal=TR_AFTER_END_CLAIMS eventId={} userId={} afterEndClaims={}",
+                eventId, userId, c.afterEndClaims.get());
+        }
+        if (c.untrustedClaims.get() > 0 && c.markLogged(16)) {
+            log.warn("time-room suspicion signal=TR_UNTRUSTED_CLAIM(client-reported) eventId={} userId={} untrustedClaims={}",
+                eventId, userId, c.untrustedClaims.get());
+        }
     }
 
     CounterSnapshot snapshot(Long eventId, Long userId) {
@@ -170,21 +246,97 @@ public class TimeRoomSuspicionService {
             c.untrustedClaims.get(), c.firstSeenMs, c.lastSeenMs);
     }
 
+    ServerSignals serverSignals(Long eventId, Long userId) {
+        Counter c = counters.get(new CounterKey(eventId, userId));
+        return c == null ? new ServerSignals(0, 0, null, 0, 0) : c.serverSignals().withAfterEnd(c.afterEndClaims.get());
+    }
+
     private record CounterKey(Long eventId, Long userId) {}
+
+    /** 해당 이벤트에서 점령 호출이 관측된 사용자 id. */
+    private List<Long> counterUserIds(Long eventId) {
+        List<Long> out = new ArrayList<>();
+        for (Map.Entry<CounterKey, Counter> e : counters.entrySet()) {
+            if (eventId.equals(e.getKey().eventId()) && e.getValue().claimCalls.get() > 0) out.add(e.getKey().userId());
+        }
+        return out;
+    }
 
     private static final class Counter {
         final AtomicLong claimCalls = new AtomicLong();
         final AtomicLong rejectedClaims = new AtomicLong();
         final AtomicLong boardGets = new AtomicLong();
         final AtomicLong untrustedClaims = new AtomicLong();
+        final AtomicLong afterEndClaims = new AtomicLong();
         final long firstSeenMs;
         volatile long lastSeenMs;
+
+        // 아래는 lock 으로 보호(점령 호출 경로에서만 접근, 사용자당 소량)
+        private final Object lock = new Object();
+        private final long[] callTimes = new long[CLAIM_WINDOW];
+        private int callCount;       // 누적 호출 수(링 버퍼 위치 계산)
+        private final Set<String> ips = new LinkedHashSet<>();
+        private final Set<String> userAgents = new LinkedHashSet<>();
+        private int loggedMask;
 
         Counter(long firstSeenMs) {
             this.firstSeenMs = firstSeenMs;
             this.lastSeenMs = firstSeenMs;
         }
+
+        void observeClaim(long nowMs, String ip, String ua) {
+            synchronized (lock) {
+                callTimes[callCount % CLAIM_WINDOW] = nowMs;
+                callCount++;
+                addBounded(ips, ip);
+                addBounded(userAgents, ua);
+            }
+        }
+
+        private static void addBounded(Set<String> set, String v) {
+            if (v == null || v.isBlank()) return;
+            if (set.size() >= MAX_DISTINCT_PER_USER) return; // 상한: 이 이상은 "상한 이상"으로만 표시
+            set.add(v.length() > MAX_FIELD_LEN ? v.substring(0, MAX_FIELD_LEN) : v);
+        }
+
+        /** 사용자·신호당 1회만 true. */
+        boolean markLogged(int bit) {
+            synchronized (lock) {
+                if ((loggedMask & bit) != 0) return false;
+                loggedMask |= bit;
+                return true;
+            }
+        }
+
+        ServerSignals serverSignals() {
+            synchronized (lock) {
+                int n = Math.min(callCount, CLAIM_WINDOW);
+                Double cv = null;
+                if (n >= 3) {
+                    // 시간순 정렬 복원 후 간격 계산
+                    long[] ts = new long[n];
+                    int start = callCount > CLAIM_WINDOW ? callCount % CLAIM_WINDOW : 0;
+                    for (int i = 0; i < n; i++) ts[i] = callTimes[(start + i) % CLAIM_WINDOW];
+                    List<Long> gaps = new ArrayList<>(n - 1);
+                    for (int i = 1; i < n; i++) gaps.add(ts[i] - ts[i - 1]);
+                    cv = coefficientOfVariation(gaps);
+                }
+                return new ServerSignals(ips.size(), userAgents.size(), cv, n, 0);
+            }
+        }
     }
+
+    /**
+     * 서버가 직접 관측한 점령 호출 신호. distinct 값은 MAX_DISTINCT_PER_USER 에서 멈춘다.
+     * callCv: 최근 호출 간격 변동계수(표본 3개 미만이면 null). 사람은 불규칙, 봇은 거의 일정.
+     */
+    record ServerSignals(int distinctIps, int distinctUserAgents, Double callCv, int callSamples, long afterEndClaims) {
+        ServerSignals withAfterEnd(long n) {
+            return new ServerSignals(distinctIps, distinctUserAgents, callCv, callSamples, n);
+        }
+    }
+
+    private final java.util.concurrent.atomic.AtomicLong lastSweepMs = new java.util.concurrent.atomic.AtomicLong();
 
     record CounterSnapshot(long claimCalls, long rejectedClaims, long boardGets, long untrustedClaims,
                            long firstSeenMs, long lastSeenMs) {
@@ -215,7 +367,7 @@ public class TimeRoomSuspicionService {
         rows.sort(Comparator
             .comparingInt((SuspicionRow r) -> rank(r.level()))
             .thenComparing(Comparator.comparingInt((SuspicionRow r) -> r.bestScore() == null ? -1 : r.bestScore()).reversed()));
-        return new SuspicionReport(questKey, ZonedDateTime.now(KST).toString(), rows);
+        return new SuspicionReport(questKey, AppTime.isoUtc(AppTime.nowUtc()), rows);
     }
 
     private List<SuspicionRow> attemptRows(Long eventId, String questKey) {
@@ -254,7 +406,7 @@ public class TimeRoomSuspicionService {
                 if (server != null) minServer = minServer == null ? server : Math.min(minServer, server);
                 if (!eval.flags().isEmpty()) {
                     flagged.add(new FlaggedAttempt(a.getId(), a.getScore(),
-                        a.getSubmittedAt().toString(), eval.flags(), eval.evidence()));
+                        AppTime.isoUtc(a.getSubmittedAt()), eval.flags(), eval.evidence()));
                 }
             }
 
@@ -285,7 +437,7 @@ public class TimeRoomSuspicionService {
 
     private List<SuspicionRow> territoryRows(Event event) {
         Long eventId = event.getId();
-        LocalTimes t = LocalTimes.of(event, ZonedDateTime.now(KST).toLocalDateTime());
+        LocalTimes t = LocalTimes.of(event, AppTime.nowUtc());
         List<TimeRoomCellHold> holds = em.createQuery(
                 "SELECT h FROM TimeRoomCellHold h WHERE h.eventId = :e", TimeRoomCellHold.class)
             .setParameter("e", eventId)
@@ -300,6 +452,10 @@ public class TimeRoomSuspicionService {
             msByUser.merge(h.getUserId(), Math.max(0L, to - from), Long::sum);
         }
         Map<Long, TerritoryStats> stats = analyzeTerritory(list);
+        // 점령 이력은 없지만 서버가 점령 호출을 관측한 사용자(예: 종료 후 계속 호출한 봇)도 후보에 넣는다. 신호가 없으면 아래에서 제외.
+        for (Long uid : counterUserIds(eventId)) {
+            stats.putIfAbsent(uid, new TerritoryStats(0, 0, 0, null, 0));
+        }
         Map<Long, Integer> scores = TimeRoomTerritoryScoring.scores(msByUser, t.finalized());
 
         Map<Long, User> users = new HashMap<>();
@@ -326,6 +482,20 @@ public class TimeRoomSuspicionService {
             if (c.untrustedClaims() > 0) {
                 addCode(userCodes, "TR_UNTRUSTED_CLAIM", Map.of("untrustedClaims", c.untrustedClaims()));
             }
+            ServerSignals sig = serverSignals(eventId, uid);
+            if (sig.distinctIps() >= TR_MULTI_IP_MIN) {
+                addCode(userCodes, "TR_MULTI_IP", Map.of("distinctIps", sig.distinctIps()));
+            }
+            if (sig.distinctUserAgents() >= TR_MULTI_UA_MIN) {
+                addCode(userCodes, "TR_MULTI_UA", Map.of("distinctUserAgents", sig.distinctUserAgents()));
+            }
+            if (sig.callCv() != null && sig.callSamples() >= TR_CALL_CV_MIN && sig.callCv() < TR_CALL_CV_LIMIT) {
+                addCode(userCodes, "TR_CALL_CV_LT01", Map.of("callCv", round(sig.callCv(), 4), "callSamples", sig.callSamples()));
+            }
+            if (sig.afterEndClaims() >= TR_AFTER_END_MIN) {
+                addCode(userCodes, "TR_AFTER_END_CLAIMS", Map.of("afterEndClaims", sig.afterEndClaims()));
+            }
+            if (s.claimCount() == 0 && userCodes.isEmpty()) continue; // 이력 없고 신호도 없는 사용자는 목록에서 제외
             if (c.boardGets() > 0 && polls > TR_POLL_PER_MIN_LIMIT) {
                 addCode(userCodes, "TR_POLL_RATE_GT120", Map.of("boardPollsPerMin", round(polls, 1)));
             }
@@ -347,6 +517,17 @@ public class TimeRoomSuspicionService {
             since.put("activeSpanMin", round(c.activeSpanMin(), 1));
             since.put("note", "메모리 카운터: 서버 재시작 시 0으로 초기화");
             metrics.put("sinceRestart", since);
+            // 서버가 직접 관측한 값(IP/UA 는 개수만 노출). untrustedClaims 는 클라이언트 보고라 별도 표시.
+            Map<String, Object> observed = new LinkedHashMap<>();
+            observed.put("distinctIps", sig.distinctIps());
+            observed.put("distinctUserAgents", sig.distinctUserAgents());
+            observed.put("callIntervalCv", sig.callCv() == null ? null : round(sig.callCv(), 4));
+            observed.put("callSamples", sig.callSamples());
+            observed.put("afterEndClaims", sig.afterEndClaims());
+            observed.put("note", "서버 관측(메모리, 재시작 시 초기화). 개수 상한 " + MAX_DISTINCT_PER_USER);
+            metrics.put("serverObserved", observed);
+            metrics.put("clientReported", Map.of("untrustedClaims", c.untrustedClaims(),
+                "note", "클라이언트가 스스로 보고한 값(약한 신호)"));
 
             rows.add(assembleUser(uid, u, 0, scores.get(uid), List.of(), userCodes, metrics));
         }
@@ -682,7 +863,11 @@ public class TimeRoomSuspicionService {
             case "TR_SNIPE_GE4" -> String.format("점령전: 칸 잠금 종료 직후 0~200ms 안에 뺏은 횟수 %s회 (기준 4회 이상)", ev.get("snipeCount"));
             case "TR_STRETCH_GE3H" -> String.format(Locale.ROOT, "점령전: 10분 간격 이내로 이어진 활동 최장 %s시간 (기준 3시간 이상)", fmt(ev.get("longestStretchHours")));
             case "TR_INTERVAL_CV_LT01" -> String.format(Locale.ROOT, "점령전: 점령 간격 변동계수 %s (기준 0.1 미만, 점령 %s회)", fmt(ev.get("intervalCv")), ev.get("claimCount"));
-            case "TR_UNTRUSTED_CLAIM" -> String.format("점령전: 비신뢰 클릭(isTrusted=false)으로 점령 시도 %s건 (재시작 후 집계)", ev.get("untrustedClaims"));
+            case "TR_UNTRUSTED_CLAIM" -> String.format("점령전: [클라이언트 보고] 비신뢰 클릭(isTrusted=false)으로 점령 시도 %s건 (재시작 후 집계, 약한 신호)", ev.get("untrustedClaims"));
+            case "TR_MULTI_IP" -> String.format("점령전: [서버 관측] 점령 요청 IP %s종 (기준 3종 이상, 재시작 후 집계)", ev.get("distinctIps"));
+            case "TR_MULTI_UA" -> String.format("점령전: [서버 관측] 점령 요청 User-Agent %s종 (기준 3종 이상, 재시작 후 집계)", ev.get("distinctUserAgents"));
+            case "TR_CALL_CV_LT01" -> String.format(Locale.ROOT, "점령전: [서버 관측] 점령 요청 간격 변동계수 %s (기준 0.1 미만, 최근 %s건, 재시작 후 집계)", fmt(ev.get("callCv")), ev.get("callSamples"));
+            case "TR_AFTER_END_CLAIMS" -> String.format("점령전: [서버 관측] 이벤트 종료 후에도 점령 요청 %s회 (기준 3회 이상, 재시작 후 집계)", ev.get("afterEndClaims"));
             case "TR_POLL_RATE_GT120" -> String.format(Locale.ROOT, "점령전: 보드 조회 평균 %s회/분 (기준 120회 초과, 재시작 후 집계)", fmt(ev.get("boardPollsPerMin")));
             default -> code;
         };
@@ -776,7 +961,7 @@ public class TimeRoomSuspicionService {
     }
 
     private static long toEpochMs(java.time.LocalDateTime t) {
-        return t.atZone(KST).toInstant().toEpochMilli();
+        return AppTime.toEpochMs(t);
     }
 
     /** 이벤트 시각 계산 보조 (cap = min(now, endAt), finalized = now >= endAt). */

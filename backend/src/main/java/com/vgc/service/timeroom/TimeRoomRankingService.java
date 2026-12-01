@@ -1,5 +1,6 @@
 package com.vgc.service.timeroom;
 
+import com.vgc.util.AppTime;
 import com.vgc.entity.timeroom.TimeRoomBest;
 import com.vgc.repository.timeroom.TimeRoomBestRepository;
 import com.vgc.repository.timeroom.TimeRoomWishRepository;
@@ -77,7 +78,7 @@ public class TimeRoomRankingService {
                 LocalDateTime latestAt = bests.stream()
                     .map(TimeRoomBest::getAchievedAt)
                     .max(LocalDateTime::compareTo)
-                    .orElse(LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul")));
+                    .orElse(AppTime.nowUtc());
                 return new RankRow(userId, totalScore, latestAt);
             })
             .toList();

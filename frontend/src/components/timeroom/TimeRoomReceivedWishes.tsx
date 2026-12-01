@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { XmasLoading } from "./christmas/ChristmasDecor";
 import { xmasBtn, xmasBtnSize, xmasNotice, xmasListItem, xmasBadge } from "./christmas/theme";
+import { formatKstMonthDayTime } from "@/lib/datetime";
 import { BASE_URL, authHeaders } from "@/lib/events/api";
 
 interface WishResponse {
@@ -101,13 +102,7 @@ export default function TimeRoomReceivedWishes({ eventId }: TimeRoomReceivedWish
 
   const unreadCount = wishes.filter((w) => !w.readAt).length;
 
-  const formatTime = (iso: string) =>
-    new Date(iso).toLocaleString("ko-KR", {
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+  const formatTime = (iso: string) => formatKstMonthDayTime(iso);
 
   if (loading) {
     return <XmasLoading />;

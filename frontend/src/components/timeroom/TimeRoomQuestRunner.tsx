@@ -3,12 +3,13 @@
 import { useState, useRef } from "react";
 import { xmasBtn, xmasBtnSize, xmasNoticeOnDark } from "./christmas/theme";
 import { QUEST_COMPONENTS } from "./quests";
-import { timeRoomSubmit, timeRoomState, timeRoomStartAttempt, timeRoomBeginAttempt, TimeRoomError } from "@/lib/timeroom/api";
+import { timeRoomSubmit, timeRoomState, timeRoomStartAttempt, timeRoomBeginAttempt, TimeRoomError, newIdempotencyKey } from "@/lib/timeroom/api";
 import type { TimeRoomState, QuestAttempt } from "@/lib/timeroom/api";
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
+import { PLAYABLE_QUEST_KEYS } from "@/lib/timeroom/questTypes";
 import { StringLights } from "./christmas/ChristmasDecor";
 
-const SELF_RESULT_QUESTS = new Set(["MEMORY_CARDS", "STOP_WATCH", "NUMBER_GRID", "TERRITORY"]);
+const SELF_RESULT_QUESTS = new Set<string>(PLAYABLE_QUEST_KEYS);
 
 interface TimeRoomQuestRunnerProps {
   eventId: number;
@@ -34,6 +35,8 @@ export default function TimeRoomQuestRunner({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const submitInFlightRef = useRef(false);
+  // 재도전(유료) 의도당 하나의 Idempotency-Key. 현재 시도 기준으로 묶고 성공/확정 실패 후에만 갱신
+  const restartKeyRef = useRef<{ sig: string; key: string } | null>(null);
 
   // 허브 복귀는 부모(Hub)가 처리한다. 여기서 router.back() 을 또 부르면 두 번 뒤로 가므로 호출하지 않는다.
   const handleClose = onClose;
@@ -99,7 +102,18 @@ export default function TimeRoomQuestRunner({
   };
 
   const handleRestart = async () => {
-    const next = await timeRoomStartAttempt(eventId, questKey);
+    const sig = `${questKey}:${attempt.attemptId}`;
+    if (!restartKeyRef.current || restartKeyRef.current.sig !== sig) {
+      restartKeyRef.current = { sig, key: newIdempotencyKey() };
+    }
+    let next: QuestAttempt;
+    try {
+      next = await timeRoomStartAttempt(eventId, questKey, restartKeyRef.current.key);
+    } catch (err) {
+      if (err instanceof TimeRoomError && !err.retryable) restartKeyRef.current = null;
+      throw err;
+    }
+    restartKeyRef.current = null;
     setAttempt(next);
     onStateChange({ ...state, myDrops: next.myDrops });
   };

@@ -74,7 +74,6 @@ export interface Post {
   imageUrls?: string[];
   bookmarked?: boolean;
   liked?: boolean;
-  questId?: number | null;
   anonymous?: boolean;
   isAuthor?: boolean;
   dropsAwarded?: number;
@@ -184,24 +183,6 @@ export interface CategoryRequestInfo {
   createdAt: string;
 }
 
-export interface Quest {
-  id: number;
-  title: string;
-  description: string;
-  rewardDrops: number;
-  startDate: string;
-  endDate: string;
-  targetType: string;
-  targetPartyId: number | null;
-  maxCompletionsPerUser: number;
-  active: boolean;
-  voteType: boolean;
-  createdByNickname: string;
-  completionCount: number;
-  myCompletionCount: number;
-  createdAt: string;
-}
-
 export interface Notification {
   id: number;
   type: string;
@@ -209,7 +190,6 @@ export interface Notification {
   title: string;
   body: string;
   relatedPostId: number | null;
-  relatedQuestId: number | null;
   relatedRequestKind: "SNACK" | "SUPPLY" | null;
   isRead: boolean;
   createdAt: string;
@@ -390,7 +370,6 @@ export interface DropTransaction {
   reasonLabel: string;
   reasonDetail: string | null;
   relatedPostId: number | null;
-  relatedQuestId: number | null;
   createdAt: string;
 }
 

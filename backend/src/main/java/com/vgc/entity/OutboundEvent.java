@@ -1,5 +1,6 @@
 package com.vgc.entity;
 
+import com.vgc.util.AppTime;
 import jakarta.persistence.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -14,7 +15,7 @@ public class OutboundEvent {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "event_type", nullable = false, length = 50)
+    @Column(name = "event_type", nullable = false, columnDefinition = "enum('ATTENDANCE_WINNER','GACHA_WIN','STAGE_UP')")
     private String eventType;
 
     @JdbcTypeCode(SqlTypes.JSON)
@@ -26,7 +27,7 @@ public class OutboundEvent {
 
     @PrePersist
     void prePersist() {
-        if (createdAt == null) createdAt = LocalDateTime.now();
+        if (createdAt == null) createdAt = AppTime.nowUtc();
     }
 
     public Long getId() { return id; }

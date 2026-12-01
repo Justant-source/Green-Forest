@@ -1,5 +1,6 @@
 package com.vgc.service.timeroom;
 
+import com.vgc.util.AppTime;
 import com.vgc.entity.User;
 import com.vgc.entity.event.Event;
 import com.vgc.entity.timeroom.TimeRoomAttempt;
@@ -18,13 +19,14 @@ import com.vgc.repository.event.EventRepository;
 import com.vgc.service.timeroom.TimeRoomRankingService.RankRow;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -45,7 +47,6 @@ public class TimeRoomReviewService {
     private static final String TERRITORY = "TERRITORY";
     private static final String GOOD_WORDS = "GOOD_WORDS";
     private static final String OVERALL = "OVERALL";
-    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
     /** 퀘스트 순위: 점수 desc, 동점이면 더 최근에 그 점수를 낸 사람이 위(achievedAt desc), userId asc. */
     private static final com.fasterxml.jackson.databind.ObjectMapper TIE_MAPPER = new com.fasterxml.jackson.databind.ObjectMapper();
@@ -69,6 +70,19 @@ public class TimeRoomReviewService {
     private final TimeRoomQuestConfirmationRepository confirmationRepository;
     private final TimeRoomQuestRegistry questRegistry;
     private final TimeRoomTerritoryService territoryService;
+
+    /**
+     * 자기 프록시. 점령전 점수 동기화(syncScores = REQUIRES_NEW)를 트랜잭션 시작 전에 끝내기 위해,
+     * 비트랜잭션 진입 메서드가 동기화 후 이 프록시로 트랜잭션 메서드를 호출한다(자기 호출은 프록시를 안 거치므로).
+     * 단위 테스트(new 로 생성)에서는 null → this 로 폴백.
+     */
+    @Autowired
+    @Lazy
+    private TimeRoomReviewService self;
+
+    private TimeRoomReviewService proxy() {
+        return self != null ? self : this;
+    }
 
     public TimeRoomReviewService(EventRepository eventRepository,
                                  EntityManager entityManager,
@@ -190,15 +204,22 @@ public class TimeRoomReviewService {
 
     // ===== 관리자 조회 =====
 
-    @Transactional
+    /**
+     * 점령전 점수를 먼저 동기화(REQUIRES_NEW)한 뒤 읽기 트랜잭션을 연다.
+     * 트랜잭션 안에서 부르면 요청이 커넥션을 2개 잡아 풀 고갈로 멈출 수 있다(TimeRoomService.ranking 주석 참고).
+     */
     public ReviewView review(Long eventId) {
-        // 점령전 점수를 최신으로 (REQUIRES_NEW). 이 트랜잭션의 첫 읽기보다 먼저 해야 스냅샷에 반영된다.
         territoryService.syncScores(eventId);
+        return proxy().reviewTx(eventId);
+    }
+
+    @Transactional
+    public ReviewView reviewTx(Long eventId) {
         Event event = loadEvent(eventId);
 
         List<TimeRoomExclusion> active = activeExclusions(eventId);
         Map<String, TimeRoomQuestConfirmation> confs = confirmationsByQuest(eventId);
-        LocalDateTime now = nowKst();
+        LocalDateTime now = nowUtc();
         boolean ended = !now.isBefore(event.getEndAt());
 
         // 화면에 나올 사용자 전원을 한 번에 로드
@@ -249,7 +270,7 @@ public class TimeRoomReviewService {
                 Long currentFirst = adjusted.isEmpty() ? null : adjusted.get(0).userId();
                 confirmed = new ConfirmedView(conf.getFirstUserId(), nick(users, conf.getFirstUserId()),
                         name(users, conf.getFirstUserId()), conf.getFirstScore(),
-                        conf.getConfirmedAt().toString(), conf.getConfirmedBy(),
+                        AppTime.isoUtc(conf.getConfirmedAt()), conf.getConfirmedBy(),
                         !Objects.equals(currentFirst, conf.getFirstUserId()));
             }
             quests.add(new QuestView(key, questTitle(key), TERRITORY.equals(key) ? "USER" : "ATTEMPT",
@@ -334,7 +355,7 @@ public class TimeRoomReviewService {
 
         TimeRoomExclusion saved = exclusionRepository.save(new TimeRoomExclusion(
                 eventId, questKey, user.getId(), territory ? null : req.attemptId(),
-                reason, adminId, nowKst()));
+                reason, adminId, nowUtc()));
         return exclusionView(saved, Map.of(user.getId(), user));
     }
 
@@ -350,23 +371,29 @@ public class TimeRoomReviewService {
         }
         requireNoAwards(eventId);
         requireNotConfirmed(eventId, e.getQuestKey());
-        e.setRevokedAt(nowKst());
+        e.setRevokedAt(nowUtc());
         e.setRevokedBy(adminId);
         exclusionRepository.save(e);
         return exclusionView(e, loadUsers(List.of(e.getUserId())));
     }
 
     /** 퀘스트 1위 확정. 조정 후 현재 1위를 저장한다(재확정은 덮어쓰기). 이벤트 종료 후에만 가능. */
-    @Transactional
     public ConfirmedView confirm(Long eventId, Long adminId, String questKey) {
         requireRankedQuest(questKey);
+        // 점령전 점수를 먼저 동기화(REQUIRES_NEW). 트랜잭션 안에서 부르면 커넥션을 2개 잡는다.
+        territoryService.syncScores(eventId);
+        return proxy().confirmTx(eventId, adminId, questKey);
+    }
+
+    @Transactional
+    public ConfirmedView confirmTx(Long eventId, Long adminId, String questKey) {
+        requireRankedQuest(questKey);
         Event event = lockEvent(eventId);
-        LocalDateTime now = nowKst();
+        LocalDateTime now = nowUtc();
         if (now.isBefore(event.getEndAt())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이벤트 종료 후에 확정할 수 있어요.");
         }
         requireNoAwards(eventId); // 시상 확정 후 재확정 금지 (확정 기록과 시상 결과가 어긋나지 않게)
-        territoryService.syncScores(eventId);
 
         RankRow first = adjustedFirst(eventId, questKey);
         Long firstUserId = first == null ? null : first.userId();
@@ -466,7 +493,7 @@ public class TimeRoomReviewService {
     private List<RankRow> territoryRows(Long eventId, List<TimeRoomBest> bests, List<TimeRoomExclusion> mine) {
         Set<Long> excludedUsers = mine.stream().map(TimeRoomExclusion::getUserId).collect(Collectors.toSet());
         Event event = loadEvent(eventId);
-        LocalDateTime now = nowKst();
+        LocalDateTime now = nowUtc();
         LocalDateTime endAt = event.getEndAt();
         LocalDateTime cap = now.isAfter(endAt) ? endAt : now;
 
@@ -570,7 +597,7 @@ public class TimeRoomReviewService {
             List<TimeRoomBest> bests = bestRepository.findAllByEventIdAndUserId(eventId, uid);
             int total = bests.stream().mapToInt(TimeRoomBest::getBestScore).sum();
             LocalDateTime latest = bests.stream().map(TimeRoomBest::getAchievedAt)
-                    .max(LocalDateTime::compareTo).orElse(nowKst());
+                    .max(LocalDateTime::compareTo).orElse(nowUtc());
             return new RankRow(uid, total, latest);
         }).toList();
     }
@@ -638,7 +665,7 @@ public class TimeRoomReviewService {
                 : attemptRepository.findById(e.getAttemptId()).map(TimeRoomAttempt::getScore).orElse(null);
         return new ExclusionView(e.getId(), e.getQuestKey(), e.getUserId(), nick(users, e.getUserId()),
                 name(users, e.getUserId()), e.getAttemptId(), attemptScore, e.getReason(),
-                e.getCreatedAt() == null ? null : e.getCreatedAt().toString());
+                e.getCreatedAt() == null ? null : AppTime.isoUtc(e.getCreatedAt()));
     }
 
     private static String nick(Map<Long, User> users, Long id) {
@@ -656,8 +683,8 @@ public class TimeRoomReviewService {
         return h == null ? key : h.title();
     }
 
-    private static LocalDateTime nowKst() {
-        return LocalDateTime.now(KST);
+    private static LocalDateTime nowUtc() {
+        return AppTime.nowUtc();
     }
 
     // ===== DTO =====

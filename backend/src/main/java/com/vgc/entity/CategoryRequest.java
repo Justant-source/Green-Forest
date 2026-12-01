@@ -1,5 +1,6 @@
 package com.vgc.entity;
 
+import com.vgc.util.AppTime;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -20,7 +21,7 @@ public class CategoryRequest {
 
     private String color;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "enum('PENDING','APPROVED','REJECTED')")
     private String status = "PENDING";
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -33,7 +34,7 @@ public class CategoryRequest {
 
     @PrePersist
     protected void onCreate() {
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = AppTime.nowUtc();
     }
 
     public Long getId() { return id; }

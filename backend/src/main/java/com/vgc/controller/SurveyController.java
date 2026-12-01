@@ -1,5 +1,6 @@
 package com.vgc.controller;
 
+import com.vgc.util.AppTime;
 import com.vgc.dto.SurveyCreateRequest;
 import com.vgc.dto.SurveyOptionInput;
 import com.vgc.entity.SurveyOption;
@@ -199,11 +200,8 @@ public class SurveyController {
     }
 
     private static LocalDateTime parseClosesAt(String raw) {
-        String s = raw.trim().replace("Z", "");
-        int dot = s.indexOf('.');
-        if (dot > 0) s = s.substring(0, dot);
-        if (s.length() == 16) s = s + ":00";
-        return LocalDateTime.parse(s);
+        // 오프셋(Z, +09:00) 이 있으면 UTC 로 변환, naive 는 UTC 로 해석 (AppTime.parseToUtc)
+        return AppTime.parseToUtc(raw);
     }
 
     private User currentAdmin(Authentication auth) {

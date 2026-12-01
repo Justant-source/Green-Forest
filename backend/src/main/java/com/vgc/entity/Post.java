@@ -1,5 +1,6 @@
 package com.vgc.entity;
 
+import com.vgc.util.AppTime;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -10,7 +11,6 @@ import java.util.List;
     @Index(name = "idx_posts_category_status", columnList = "category, status"),
     @Index(name = "idx_posts_author_created", columnList = "author_id, createdAt DESC"),
     @Index(name = "idx_posts_created", columnList = "createdAt DESC"),
-    @Index(name = "idx_posts_quest", columnList = "quest_id"),
     @Index(name = "idx_posts_category_created", columnList = "category, createdAt DESC"),
     @Index(name = "idx_posts_photo_bingo_submission", columnList = "photo_bingo_submission_id", unique = true),
     @Index(name = "idx_posts_photo_exhibition_submission", columnList = "photo_exhibition_submission_id", unique = true),
@@ -48,9 +48,6 @@ public class Post {
 
     // --- 그린 포레스트 신규 필드 ---
 
-    @Column(name = "quest_id")
-    private Long questId;
-
     @Column(name = "is_anonymous", nullable = false)
     private boolean anonymous = false;
 
@@ -69,7 +66,7 @@ public class Post {
 
     @PrePersist
     protected void onCreate() {
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = AppTime.nowUtc();
     }
 
     // Getters and setters
@@ -96,8 +93,6 @@ public class Post {
     public List<PostImage> getImages() { return images; }
     public void setImages(List<PostImage> images) { this.images = images; }
 
-    public Long getQuestId() { return questId; }
-    public void setQuestId(Long questId) { this.questId = questId; }
     public boolean isAnonymous() { return anonymous; }
     public void setAnonymous(boolean anonymous) { this.anonymous = anonymous; }
     public Long getPhotoBingoSubmissionId() { return photoBingoSubmissionId; }

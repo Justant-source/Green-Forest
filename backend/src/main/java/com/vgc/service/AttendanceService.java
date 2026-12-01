@@ -1,5 +1,6 @@
 package com.vgc.service;
 
+import com.vgc.util.AppTime;
 import com.vgc.entity.*;
 import com.vgc.repository.AttendanceCheckinRepository;
 import com.vgc.repository.AttendancePhraseRepository;
@@ -20,7 +21,6 @@ import java.util.stream.Collectors;
 @Service
 public class AttendanceService {
 
-    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final SecureRandom secureRandom = new SecureRandom();
 
     @Value("${app.attendance.enforce-time-window:true}")
@@ -58,7 +58,7 @@ public class AttendanceService {
 
     @Transactional
     public Map<String, Object> checkin(User user, String customMessage, Long phraseId) {
-        ZonedDateTime now = ZonedDateTime.now(KST);
+        ZonedDateTime now = AppTime.nowKstZoned(); // 시간대·요일·날짜 판정은 KST 업무 규칙
         LocalDate today = now.toLocalDate();
         LocalTime currentTime = now.toLocalTime();
         DayOfWeek dow = today.getDayOfWeek();
@@ -98,7 +98,7 @@ public class AttendanceService {
         AttendanceCheckin checkin = new AttendanceCheckin();
         checkin.setUser(user);
         checkin.setCheckinDate(today);
-        checkin.setCheckinAt(now.toLocalDateTime());
+        checkin.setCheckinAt(now.withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime());
         checkin.setStampStyle(stampStyle);
 
         if (customMessage != null && !customMessage.isBlank()) {
@@ -125,7 +125,7 @@ public class AttendanceService {
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("checkinId", checkin.getId());
-        result.put("checkinAt", checkin.getCheckinAt().toString());
+        result.put("checkinAt", AppTime.isoUtc(checkin.getCheckinAt()));
         result.put("stampStyle", stampStyle);
         result.put("message", checkin.getMessage());
         result.put("dropsAwarded", 10);
@@ -137,7 +137,17 @@ public class AttendanceService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> getTodayBoard() {
-        ZonedDateTime now = ZonedDateTime.now(KST);
+        return getTodayBoard(AppTime::isoUtc);
+    }
+
+    /** /api/bot 용: 시각 문자열을 KST 벽시계 + "+09:00" 으로 낸다. */
+    @Transactional(readOnly = true)
+    public Map<String, Object> getTodayBoardForBot() {
+        return getTodayBoard(AppTime::isoKstOffset);
+    }
+
+    private Map<String, Object> getTodayBoard(java.util.function.Function<LocalDateTime, String> fmt) {
+        ZonedDateTime now = AppTime.nowKstZoned(); // 시간대·요일·날짜 판정은 KST 업무 규칙
         LocalDate today = now.toLocalDate();
         boolean isDrawDone = now.toLocalTime().isAfter(LocalTime.of(11, 0)) || now.toLocalTime().equals(LocalTime.of(11, 0));
 
@@ -150,7 +160,7 @@ public class AttendanceService {
             m.put("jobClass", c.getUser().getJobClass() != null ? c.getUser().getJobClass().name() : null);
             m.put("stampStyle", c.getStampStyle());
             m.put("message", c.getMessage());
-            m.put("checkinAt", c.getCheckinAt().toString());
+            m.put("checkinAt", fmt.apply(c.getCheckinAt()));
             m.put("isWinner", c.isWinner());
             return m;
         }).collect(Collectors.toList());
@@ -162,7 +172,7 @@ public class AttendanceService {
                     Map<String, Object> w = new LinkedHashMap<>();
                     w.put("userId", c.getUser().getId());
                     w.put("nickname", c.getUser().getNickname());
-                    w.put("checkinAt", c.getCheckinAt().toString());
+                    w.put("checkinAt", fmt.apply(c.getCheckinAt()));
                     return w;
                 }).orElse(null);
 
@@ -190,7 +200,7 @@ public class AttendanceService {
         }).collect(Collectors.toList());
 
         long winCount = checkins.stream().filter(AttendanceCheckin::isWinner).count();
-        int streak = calculateStreak(user.getId(), LocalDate.now(KST));
+        int streak = calculateStreak(user.getId(), AppTime.todayKst());
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("month", month.toString());
@@ -206,7 +216,7 @@ public class AttendanceService {
         if (count < 1) count = 1;
         if (count > 5) count = 5;
 
-        DayOfWeek dow = LocalDate.now(KST).getDayOfWeek();
+        DayOfWeek dow = AppTime.todayKst().getDayOfWeek();
         List<String> categories = new ArrayList<>();
         categories.add("GENERAL");
         if (dow == DayOfWeek.MONDAY) categories.add("MONDAY");
@@ -237,7 +247,7 @@ public class AttendanceService {
         int idx = secureRandom.nextInt(checkins.size());
         AttendanceCheckin winner = checkins.get(idx);
         winner.setWinner(true);
-        winner.setWinnerDrawnAt(LocalDateTime.now(KST));
+        winner.setWinnerDrawnAt(AppTime.nowUtc());
         winner.setDeliveryStatus(AttendanceDeliveryStatus.PENDING);
         checkinRepository.save(winner);
 
@@ -248,7 +258,7 @@ public class AttendanceService {
                 NotificationType.ANNOUNCEMENT,
                 "🎉 출석 당첨!",
                 "오늘 커피쿠폰 당첨자로 선정되었습니다. 관리자에게 문의하세요.",
-                null, null
+                null
             );
         } catch (Exception ignored) {}
 
@@ -258,7 +268,7 @@ public class AttendanceService {
             Map<String, Object> p = new LinkedHashMap<>();
             p.put("userId", c.getUser().getId());
             p.put("nickname", c.getUser().getNickname());
-            p.put("checkinAt", c.getCheckinAt().toString());
+            p.put("checkinAt", AppTime.isoKstOffset(c.getCheckinAt()));
             p.put("message", c.getMessage());
             p.put("isWinner", c.isWinner());
             return p;
@@ -268,10 +278,10 @@ public class AttendanceService {
         attendancePayload.put("date", date.toString());
         attendancePayload.put("winnerId", winner.getUser().getId());
         attendancePayload.put("winnerNickname", winner.getUser().getNickname());
-        attendancePayload.put("winnerCheckinAt", winner.getCheckinAt().toString());
+        attendancePayload.put("winnerCheckinAt", AppTime.isoKstOffset(winner.getCheckinAt()));
         attendancePayload.put("winnerMessage", winner.getMessage());
         attendancePayload.put("totalCheckins", checkins.size());
-        attendancePayload.put("drawnAt", LocalDateTime.now(KST).toString());
+        attendancePayload.put("drawnAt", AppTime.isoKstOffset(AppTime.nowUtc())); // 외부 소비자: KST 벽시계 + 09:00
         attendancePayload.put("participants", participants);
         outboundEventService.publish("ATTENDANCE_WINNER", attendancePayload);
         plantGrowthService.onAttendanceDrawWin(winner.getUser().getId(), winner.getId());
@@ -301,7 +311,7 @@ public class AttendanceService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "당첨자가 아닙니다");
         }
         c.setDeliveryStatus(AttendanceDeliveryStatus.DELIVERED);
-        c.setDeliveredAt(LocalDateTime.now(KST));
+        c.setDeliveredAt(AppTime.nowUtc());
         c.setDeliveredBy(adminId);
         c.setDeliveryMemo(memo);
         return com.vgc.dto.AdminAttendanceDeliveryDto.from(checkinRepository.save(c));
@@ -313,12 +323,12 @@ public class AttendanceService {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", c.getId());
             m.put("date", c.getCheckinDate().toString());
-            m.put("checkinAt", c.getCheckinAt().toString());
-            m.put("winnerDrawnAt", c.getWinnerDrawnAt() != null ? c.getWinnerDrawnAt().toString() : null);
+            m.put("checkinAt", AppTime.isoUtc(c.getCheckinAt()));
+            m.put("winnerDrawnAt", AppTime.isoUtc(c.getWinnerDrawnAt()));
             m.put("message", c.getMessage());
             m.put("deliveryStatus", c.getDeliveryStatus().name());
             m.put("deliveryMemo", c.getDeliveryMemo());
-            m.put("deliveredAt", c.getDeliveredAt() != null ? c.getDeliveredAt().toString() : null);
+            m.put("deliveredAt", AppTime.isoUtc(c.getDeliveredAt()));
             return m;
         }).collect(Collectors.toList());
     }

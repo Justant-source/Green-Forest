@@ -1,11 +1,11 @@
 package com.vgc.service;
 
+import com.vgc.util.AppTime;
 import com.vgc.service.event.EventService;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 
 @Component
 public class EventScheduler {
@@ -18,7 +18,7 @@ public class EventScheduler {
 
     @Scheduled(cron = "0 * * * * *", zone = "Asia/Seoul")
     public void transitionStatuses() {
-        LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
+        LocalDateTime now = AppTime.nowUtc();
         eventService.activateDueEvents(now);
         eventService.endDueEvents(now);
     }

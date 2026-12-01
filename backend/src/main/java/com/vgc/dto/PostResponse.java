@@ -23,7 +23,6 @@ public class PostResponse {
     private String status;
     private boolean categoryHasStatus;
     private List<String> imageUrls;
-    private Long questId;
     private boolean anonymous;
     private boolean isAuthor;
     private int dropsAwarded;
@@ -46,7 +45,6 @@ public class PostResponse {
         response.imageUrls = post.getImages() != null
                 ? post.getImages().stream().map(PostImage::getImageUrl).collect(Collectors.toList())
                 : List.of();
-        response.questId = post.getQuestId();
         response.anonymous = post.isAnonymous();
         response.photoExhibitionSubmissionId = post.getPhotoExhibitionSubmissionId();
         response.photoExhibitionEventId = post.getPhotoExhibitionEventId();
@@ -81,7 +79,6 @@ public class PostResponse {
     public void setCategoryHasStatus(boolean categoryHasStatus) { this.categoryHasStatus = categoryHasStatus; }
     public List<String> getImageUrls() { return imageUrls; }
     public void setImageUrls(List<String> imageUrls) { this.imageUrls = imageUrls; }
-    public Long getQuestId() { return questId; }
     public boolean isAnonymous() { return anonymous; }
     @JsonProperty("isAuthor")
     public boolean isAuthor() { return isAuthor; }

@@ -31,7 +31,6 @@ interface Tx {
   reasonLabel: string;
   reasonDetail: string | null;
   relatedPostId: number | null;
-  relatedQuestId: number | null;
   createdAt: string;
 }
 

@@ -1,4 +1,4 @@
-import { getToken } from "@/lib/auth";
+import { getToken, logout } from "@/lib/auth";
 import { BASE_URL, authHeaders } from "@/lib/events/api";
 
 export interface TimeRoomPolicy {
@@ -94,7 +94,32 @@ export class TimeRoomError extends Error {
   }
 }
 
+/** 사용자 의도(유료 요청 한 건)당 하나씩 만드는 Idempotency-Key. 성공/확정 실패 후에만 갱신한다. */
+export function newIdempotencyKey(): string {
+  try {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+  } catch {
+    /* fall through */
+  }
+  return `k-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+}
+
+let unauthorizedHandled = false;
+
+function handleUnauthorized(): void {
+  if (typeof window === "undefined" || unauthorizedHandled) return;
+  // 토큰이 있었던 경우에만(만료/무효) 로그아웃 처리. src/lib/api.ts 의 handleUnauthorized 와 동일 흐름.
+  if (!getToken()) return;
+  unauthorizedHandled = true;
+  logout();
+  const here = window.location.pathname + window.location.search;
+  window.location.href = `/login?redirect=${encodeURIComponent(here)}`;
+}
+
 async function handle<T>(res: Response): Promise<T> {
+  if (res.status === 401) handleUnauthorized();
   if (!res.ok) {
     let msg = "요청에 실패했습니다.";
     try {
@@ -103,7 +128,7 @@ async function handle<T>(res: Response): Promise<T> {
     } catch {
       /* ignore */
     }
-    const retryable = res.status === 429 || res.status === 503;
+    const retryable = res.status !== 401 && (res.status === 429 || res.status === 503);
     throw new TimeRoomError(msg, retryable, res.status);
   }
   if (res.status === 204) return undefined as unknown as T;
@@ -114,6 +139,8 @@ interface FetchWithRetryOptions {
   maxRetries?: number;
   backoffMs?: number;
   idempotencyKey?: string;
+  /** 서버가 본질적으로 멱등인 POST(enter/begin 등). 키 없이도 재시도 허용. */
+  idempotent?: boolean;
 }
 
 /**
@@ -125,7 +152,12 @@ async function fetchWithRetry<T>(
   init: RequestInit,
   options: FetchWithRetryOptions = {}
 ): Promise<T> {
-  const { maxRetries = 2, backoffMs = 500, idempotencyKey } = options;
+  const { maxRetries: requestedRetries = 2, backoffMs = 500, idempotencyKey, idempotent = false } = options;
+
+  // 멱등 키 없는 비멱등 POST/PUT/PATCH/DELETE 는 자동 재시도하지 않는다(응답 유실 시 이중 처리 방지).
+  const method = (init.method || "GET").toUpperCase();
+  const safeToRetry = method === "GET" || method === "HEAD" || idempotent || !!idempotencyKey;
+  const maxRetries = safeToRetry ? requestedRetries : 0;
 
   const headers = new Headers(init.headers);
   if (idempotencyKey) {
@@ -137,7 +169,7 @@ async function fetchWithRetry<T>(
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
       const res = await fetch(url, { ...init, headers });
-      return handle<T>(res);
+      return await handle<T>(res);
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
 
@@ -169,7 +201,7 @@ export async function timeRoomEnter(eventId: number): Promise<TimeRoomEntryRespo
       method: "POST",
       headers: authHeaders(),
     },
-    { maxRetries: 2 }
+    { maxRetries: 2, idempotent: true }
   );
 }
 
@@ -183,13 +215,16 @@ export async function timeRoomState(eventId: number): Promise<TimeRoomState> {
   );
 }
 
-/** startAttempt는 Idempotency-Key 필수 (같은 key 재사용 가능). */
+/**
+ * startAttempt는 Idempotency-Key 필수 (같은 key 재사용 가능).
+ * 호출부는 사용자 의도 한 건당 키를 하나 만들어 자동/수동 재시도에 같은 값을 넘기고, 성공/확정 실패 후에만 갱신한다.
+ */
 export async function timeRoomStartAttempt(
   eventId: number,
   questKey: string,
   idempotencyKey?: string
 ): Promise<QuestAttempt> {
-  const key = idempotencyKey || crypto.randomUUID?.() || Math.random().toString();
+  const key = idempotencyKey || newIdempotencyKey();
   return fetchWithRetry<QuestAttempt>(
     `${BASE_URL}/time-room/${eventId}/quests/${questKey}/attempts`,
     {
@@ -208,7 +243,7 @@ export async function timeRoomBeginAttempt(eventId: number, questKey: string, at
       method: "POST",
       headers: authHeaders(),
     },
-    { maxRetries: 2 }
+    { maxRetries: 2, idempotent: true }
   );
 }
 
@@ -225,7 +260,7 @@ export async function timeRoomSubmit(
       headers: authHeaders(),
       body: JSON.stringify({ submission }),
     },
-    { maxRetries: 1 }
+    { maxRetries: 0 } // 서버가 Idempotency-Key 를 읽지 않음: 자동 재시도 금지(이중 제출 방지)
   );
 }
 
@@ -245,8 +280,10 @@ export async function timeRoomRanking(
 export async function timeRoomRankingTop(
   eventId: number,
   questKey: string,
-  rank: number
+  rank: number,
+  idempotencyKey?: string
 ): Promise<RankingTopResponse> {
+  const key = idempotencyKey || newIdempotencyKey();
   return fetchWithRetry<RankingTopResponse>(
     `${BASE_URL}/time-room/${eventId}/ranking/top`,
     {
@@ -254,7 +291,7 @@ export async function timeRoomRankingTop(
       headers: authHeaders(),
       body: JSON.stringify({ questKey, rank }),
     },
-    { maxRetries: 2 }
+    { maxRetries: 2, idempotencyKey: key }
   );
 }
 
@@ -280,7 +317,7 @@ export async function timeRoomSubmitWish(
       headers: authHeaders(),
       body: JSON.stringify({ toUserId, message }),
     },
-    { maxRetries: 2 }
+    { maxRetries: 0 } // 서버가 Idempotency-Key 를 읽지 않음: 자동 재시도 금지
   );
 }
 

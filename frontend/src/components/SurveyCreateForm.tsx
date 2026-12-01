@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { compressImage } from "@/lib/imageCompression";
 import { createSurvey } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
-import { datetimeLocalToNaive } from "@/lib/datetime";
+import { kstLocalInputToIso } from "@/lib/datetime";
 
 const MAX_OPTIONS = 15;
 const MAX_DESCRIPTION = 300;
@@ -65,7 +65,7 @@ export default function SurveyCreateForm({ onCancel }: { onCancel: () => void })
   const validate = (): string | null => {
     if (!title.trim()) return "제목을 입력하세요.";
     if (!closesAt) return "종료일을 입력하세요.";
-    if (new Date(closesAt) <= new Date()) return "종료일은 미래여야 합니다.";
+    if (new Date(kstLocalInputToIso(closesAt)) <= new Date()) return "종료일은 미래여야 합니다.";
     if (options.length < 2) return "항목은 최소 2개 필요합니다.";
     for (let i = 0; i < options.length; i++) {
       const o = options[i];
@@ -89,7 +89,7 @@ export default function SurveyCreateForm({ onCancel }: { onCancel: () => void })
     try {
       const fd = new FormData();
       fd.append("title", title.trim());
-      fd.append("closesAt", datetimeLocalToNaive(closesAt));
+      fd.append("closesAt", kstLocalInputToIso(closesAt));
       fd.append("anonymous", String(anonymous));
       fd.append("allowOptionAddByUser", String(isAdmin && allowOptionAddByUser));
       fd.append("allowMultiSelect", isAdmin && requiresShipping ? "false" : String(allowMultiSelect));

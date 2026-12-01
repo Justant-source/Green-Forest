@@ -1,5 +1,6 @@
 package com.vgc.entity;
 
+import com.vgc.util.AppTime;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 import com.vgc.entity.AnnouncementType;
@@ -37,7 +38,7 @@ public class Announcement {
     private LocalDateTime createdAt;
 
     @PrePersist
-    protected void onCreate() { this.createdAt = LocalDateTime.now(); }
+    protected void onCreate() { this.createdAt = AppTime.nowUtc(); }
 
     public Long getId() { return id; }
     public String getTitle() { return title; }

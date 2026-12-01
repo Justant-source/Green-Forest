@@ -12,7 +12,7 @@ import java.util.Map;
  * - start(): 최소한의 payload 반환 (클라이언트는 UI 표시용만 필요)
  * - score(): 경과시간은 ElapsedTime 규칙을 따른다.
  *   서버가 "시작" 버튼(/begin)을 기록한 경우에만 클라이언트 clientElapsedMs 를 검토하고,
- *   그럴듯하면(serverElapsed-3000 ≤ client ≤ serverElapsed+50, client > 0) 클라이언트 값을 사용한다.
+ *   그럴듯하면(serverElapsed-400 ≤ client ≤ serverElapsed+50, client > 0) 클라이언트 값을 사용한다.
  *   그 외(미시작, 값 없음, 비정상 값)는 서버 startedAt ~ submittedAt 차이를 사용한다. 0점으로 떨어뜨리지 않는다.
  *   0초 0점 → 10초 1000점 → 20초 0점의 대칭 곡선 (calculateScore 참고).
  */
@@ -20,6 +20,9 @@ import java.util.Map;
 public class StopWatchQuestHandler implements TimeRoomQuestHandler {
 
     private static final long TARGET_MS = 10000; // 10.000초 (밀리초)
+    // 클라이언트 값이 서버 값보다 짧을 수 있는 허용폭. 10.000초 정밀도 게임이라 기본(1000ms)보다 좁게 둔다.
+    // (예전 3000ms 에서는 서버 10.0~13.0초 어디서든 클라이언트가 10000 을 보고할 수 있었다.)
+    static final long CLIENT_MAX_FASTER_MS = 400;
 
     @Override
     public String key() {
@@ -52,7 +55,7 @@ public class StopWatchQuestHandler implements TimeRoomQuestHandler {
     @Override
     public int score(TimeRoomAttemptContext ctx, Map<String, Object> submission) {
         // 경과시간: 시작 버튼 기록 + 그럴듯한 클라이언트 값이면 클라이언트 값, 아니면 서버 값 (ElapsedTime 규칙)
-        long elapsedMs = ElapsedTime.resolve(ctx, submission == null ? null : submission.get("clientElapsedMs"));
+        long elapsedMs = ElapsedTime.resolve(ctx, submission == null ? null : submission.get("clientElapsedMs"), CLIENT_MAX_FASTER_MS);
 
         // 목표(10초)와의 오차 계산 (절댓값, ms 단위)
         double errorMs = Math.abs(elapsedMs - TARGET_MS);
@@ -64,7 +67,7 @@ public class StopWatchQuestHandler implements TimeRoomQuestHandler {
     /** 동점 비교: 목표(10초)와의 오차 ms. 같은 점수끼리는 10초에 더 가까운 사람이 위. */
     @Override
     public Double tieBreakPenalty(TimeRoomAttemptContext ctx, Map<String, Object> submission) {
-        long elapsedMs = ElapsedTime.resolve(ctx, submission == null ? null : submission.get("clientElapsedMs"));
+        long elapsedMs = ElapsedTime.resolve(ctx, submission == null ? null : submission.get("clientElapsedMs"), CLIENT_MAX_FASTER_MS);
         return (double) Math.abs(elapsedMs - TARGET_MS);
     }
 

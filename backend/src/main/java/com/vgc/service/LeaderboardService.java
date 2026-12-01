@@ -59,7 +59,7 @@ public class LeaderboardService {
      */
     private List<Map<String, Object>> getMonthlyPartyRankings() {
         YearMonth currentMonth = AppTime.currentMonthKst();
-        LocalDateTime[] monthRange = AppTime.kstMonthRange(currentMonth);
+        LocalDateTime[] monthRange = AppTime.kstMonthRangeUtc(currentMonth);
         LocalDateTime startDate = monthRange[0];
         LocalDateTime endDate = monthRange[1];
 
@@ -112,7 +112,7 @@ public class LeaderboardService {
         Map<Long, Long> monthlyDrops = null;
         if ("monthly".equals(period)) {
             YearMonth currentMonth = AppTime.currentMonthKst();
-            LocalDateTime[] monthRange = AppTime.kstMonthRange(currentMonth);
+            LocalDateTime[] monthRange = AppTime.kstMonthRangeUtc(currentMonth);
             LocalDateTime startDate = monthRange[0];
             LocalDateTime endDate = monthRange[1];
 

@@ -84,7 +84,7 @@ public class SurveyService {
             throw new IllegalArgumentException("옵션은 최소 2개 필요합니다.");
         if (inputs.size() > MAX_ADMIN_OPTIONS)
             throw new IllegalArgumentException("옵션은 최대 " + MAX_ADMIN_OPTIONS + "개까지 가능합니다.");
-        if (req.getClosesAt() == null || req.getClosesAt().isBefore(AppTime.nowKst()))
+        if (req.getClosesAt() == null || req.getClosesAt().isBefore(AppTime.nowUtc()))
             throw new IllegalArgumentException("종료일은 현재 시각 이후여야 합니다.");
 
         Survey survey = new Survey();
@@ -175,7 +175,7 @@ public class SurveyService {
             .orElseThrow(() -> new IllegalArgumentException("설문을 찾을 수 없습니다."));
         if (!survey.isAllowOptionAddByUser())
             throw new IllegalArgumentException("이 설문은 참여자 옵션 추가가 허용되지 않습니다.");
-        if (AppTime.nowKst().isAfter(survey.getClosesAt()))
+        if (AppTime.nowUtc().isAfter(survey.getClosesAt()))
             throw new IllegalArgumentException("종료된 설문입니다.");
         if (text == null || text.isBlank())
             throw new IllegalArgumentException("옵션 텍스트는 비울 수 없습니다.");
@@ -210,7 +210,7 @@ public class SurveyService {
     public void vote(Long surveyId, Long optionId, User user, String recipientName) {
         Survey survey = surveyRepository.findById(surveyId)
             .orElseThrow(() -> new IllegalArgumentException("설문을 찾을 수 없습니다."));
-        if (AppTime.nowKst().isAfter(survey.getClosesAt()))
+        if (AppTime.nowUtc().isAfter(survey.getClosesAt()))
             throw new IllegalArgumentException("종료된 설문입니다.");
 
         if (survey.isRequiresShipping()) {
@@ -295,12 +295,12 @@ public class SurveyService {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", survey.getId());
         result.put("postId", survey.getPost().getId());
-        result.put("closesAt", survey.getClosesAt().toString());
+        result.put("closesAt", AppTime.isoUtc(survey.getClosesAt()));
         result.put("anonymous", survey.isAnonymous());
         result.put("allowOptionAddByUser", survey.isAllowOptionAddByUser());
         result.put("allowMultiSelect", survey.isAllowMultiSelect());
         result.put("notice", survey.isNotice());
-        result.put("closed", AppTime.nowKst().isAfter(survey.getClosesAt()));
+        result.put("closed", AppTime.nowUtc().isAfter(survey.getClosesAt()));
         result.put("requiresShipping", survey.isRequiresShipping());
         result.put("isAuthor", isAuthor);
         result.put("totalVotes", totalVotes);
@@ -386,9 +386,9 @@ public class SurveyService {
         Survey survey = surveyRepository.findByPostId(postId)
             .orElseThrow(() -> new IllegalArgumentException("설문을 찾을 수 없습니다."));
         assertCanClose(survey, actor);
-        if (AppTime.nowKst().isAfter(survey.getClosesAt()))
+        if (AppTime.nowUtc().isAfter(survey.getClosesAt()))
             throw new IllegalArgumentException("이미 종료된 설문입니다.");
-        survey.setClosesAt(AppTime.nowKst().minusSeconds(1));
+        survey.setClosesAt(AppTime.nowUtc().minusSeconds(1));
         surveyRepository.save(survey);
     }
 
@@ -450,7 +450,7 @@ public class SurveyService {
             survey.getPost().setTitle(title.trim());
             postRepository.save(survey.getPost());
         }
-        if (closesAt != null && closesAt.isAfter(AppTime.nowKst())) {
+        if (closesAt != null && closesAt.isAfter(AppTime.nowUtc())) {
             survey.setClosesAt(closesAt);
         }
         if (requiresShipping != null && isAdmin(actor)) {
@@ -466,9 +466,9 @@ public class SurveyService {
         Survey survey = surveyRepository.findById(surveyId)
             .orElseThrow(() -> new IllegalArgumentException("설문을 찾을 수 없습니다."));
         assertCanClose(survey, actor);
-        if (AppTime.nowKst().isAfter(survey.getClosesAt()))
+        if (AppTime.nowUtc().isAfter(survey.getClosesAt()))
             throw new IllegalArgumentException("이미 종료된 설문입니다.");
-        survey.setClosesAt(AppTime.nowKst().minusSeconds(1));
+        survey.setClosesAt(AppTime.nowUtc().minusSeconds(1));
         surveyRepository.save(survey);
     }
 
@@ -502,7 +502,7 @@ public class SurveyService {
                 voter.put("userId", v.getUser().getId());
                 voter.put("nickname", v.getUser().getNickname());
                 voter.put("name", v.getUser().getName());
-                voter.put("votedAt", v.getCreatedAt().toString());
+                voter.put("votedAt", AppTime.isoUtc(v.getCreatedAt()));
                 return voter;
             }).toList());
             return m;
@@ -512,13 +512,13 @@ public class SurveyService {
     /** 현재 활성 공지 배너 목록. */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getActiveNoticeBanners() {
-        LocalDateTime now = AppTime.nowKst();
+        LocalDateTime now = AppTime.nowUtc();
         return surveyRepository.findActiveNotices(now).stream().map(s -> {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("surveyId", s.getId());
             m.put("postId", s.getPost().getId());
             m.put("title", s.getPost().getTitle());
-            m.put("closesAt", s.getClosesAt().toString());
+            m.put("closesAt", AppTime.isoUtc(s.getClosesAt()));
             return m;
         }).toList();
     }

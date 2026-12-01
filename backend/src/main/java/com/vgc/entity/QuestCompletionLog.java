@@ -1,5 +1,6 @@
 package com.vgc.entity;
 
+import com.vgc.util.AppTime;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -25,8 +26,12 @@ public class QuestCompletionLog {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    @Column(name = "quest_type", nullable = false, length = 10)
-    private String questType; // 일일, 주간, 월간
+    public static final String TYPE_DAILY = "DAILY";
+    public static final String TYPE_WEEKLY = "WEEKLY";
+
+    // MySQL ENUM('DAILY','WEEKLY') — 2026-12-01 전에는 한글 '일일'/'주간' varchar 였다
+    @Column(name = "quest_type", nullable = false, columnDefinition = "enum('DAILY','WEEKLY')")
+    private String questType;
 
     @Column(nullable = false, length = 20)
     private String category; // 긍정문구, 동료칭찬, 야외인증
@@ -42,7 +47,7 @@ public class QuestCompletionLog {
 
     @PrePersist
     protected void onCreate() {
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = AppTime.nowUtc();
     }
 
     // Getters and setters

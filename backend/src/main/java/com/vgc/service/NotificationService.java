@@ -20,19 +20,18 @@ public class NotificationService {
     }
 
     public void createNotification(User user, NotificationType type, String title, String body,
-                                   Long relatedPostId, Long relatedQuestId) {
-        createNotification(user, type, title, body, relatedPostId, relatedQuestId, null);
+                                   Long relatedPostId) {
+        createNotification(user, type, title, body, relatedPostId, null);
     }
 
     public void createNotification(User user, NotificationType type, String title, String body,
-                                   Long relatedPostId, Long relatedQuestId, RequestKind relatedRequestKind) {
+                                   Long relatedPostId, RequestKind relatedRequestKind) {
         Notification notification = new Notification();
         notification.setUser(user);
         notification.setType(type);
         notification.setTitle(title);
         notification.setBody(body);
         notification.setRelatedPostId(relatedPostId);
-        notification.setRelatedQuestId(relatedQuestId);
         notification.setRelatedRequestKind(relatedRequestKind);
         notificationRepository.save(notification);
     }

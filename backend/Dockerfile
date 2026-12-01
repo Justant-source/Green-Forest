@@ -14,4 +14,4 @@ COPY --from=build /app/build/libs/*.jar app.jar
 RUN mkdir -p /app/uploads
 # SPRING_PROFILES_ACTIVE is set by docker-compose (local or prod)
 EXPOSE 8080
-ENTRYPOINT ["java", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-Duser.timezone=UTC", "-jar", "app.jar"]

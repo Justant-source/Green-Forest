@@ -50,6 +50,16 @@ public interface DropTransactionRepository extends JpaRepository<DropTransaction
 
     int countByUserIdAndReasonTypeAndRelatedPostId(Long userId, DropReasonType reasonType, Long relatedPostId);
 
+    /**
+     * 잠금 읽기(FOR UPDATE)로 최신 커밋 기준 중복 확인. REPEATABLE READ 의 오래된 스냅샷을 피한다.
+     * 반드시 사용자 행 잠금(UserRepository.lockRowById) 뒤, 트랜잭션 안에서 호출.
+     */
+    @Query(value = "SELECT id FROM drop_transactions WHERE user_id = :userId AND reason_type = :reason " +
+                   "AND related_post_id = :postId FOR UPDATE", nativeQuery = true)
+    List<Long> lockIdsByUserAndReasonAndPost(@Param("userId") Long userId,
+                                             @Param("reason") String reason,
+                                             @Param("postId") Long postId);
+
     List<DropTransaction> findByUserIdAndReasonTypeAndRelatedPostId(Long userId, DropReasonType reasonType, Long relatedPostId);
 
     java.util.Optional<DropTransaction> findFirstByReasonTypeAndRelatedPostIdAndAmountGreaterThanOrderByCreatedAtAsc(

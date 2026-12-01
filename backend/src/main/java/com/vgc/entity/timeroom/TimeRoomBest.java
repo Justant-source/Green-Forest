@@ -6,7 +6,6 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "time_room_bests", indexes = {
-    @Index(name = "idx_time_room_bests_event_user", columnList = "event_id, user_id"),
     @Index(name = "idx_time_room_bests_quest", columnList = "quest_key"),
     @Index(name = "idx_time_room_bests_score", columnList = "best_score DESC"),
     @Index(name = "idx_time_room_bests_achieved_at", columnList = "achieved_at")

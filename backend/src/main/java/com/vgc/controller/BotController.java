@@ -1,5 +1,6 @@
 package com.vgc.controller;
 
+import com.vgc.util.AppTime;
 import com.vgc.entity.AttendanceCheckin;
 import com.vgc.entity.User;
 import com.vgc.repository.AttendanceCheckinRepository;
@@ -50,7 +51,7 @@ public class BotController {
         winnerInfo.put("nickname", w.getUser().getNickname());
         winnerInfo.put("email", w.getUser().getEmail());
         winnerInfo.put("plantName", w.getUser().getPlantName());
-        winnerInfo.put("checkinAt", w.getCheckinAt().toString());
+        winnerInfo.put("checkinAt", AppTime.isoKstOffset(w.getCheckinAt()));
         winnerInfo.put("message", w.getMessage());
 
         Map<String, Object> result = new LinkedHashMap<>();
@@ -63,12 +64,12 @@ public class BotController {
 
     @GetMapping("/attendance/today-summary")
     public ResponseEntity<Map<String, Object>> todaySummary() {
-        return ResponseEntity.ok(attendanceService.getTodayBoard());
+        return ResponseEntity.ok(attendanceService.getTodayBoardForBot());
     }
 
     @GetMapping("/attendance/broadcast-checkin-reminder")
     public ResponseEntity<List<Map<String, Object>>> broadcastReminder() {
-        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Seoul"));
+        LocalDate today = AppTime.todayKst();
         List<AttendanceCheckin> checkins = checkinRepository.findByCheckinDateOrderByCheckinAtAsc(today);
         Set<Long> checkedInIds = checkins.stream().map(c -> c.getUser().getId()).collect(Collectors.toSet());
         List<User> allUsers = userRepository.findAll();

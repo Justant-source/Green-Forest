@@ -12,7 +12,6 @@ import java.time.LocalDateTime;
  */
 @Entity
 @Table(name = "time_room_cells", indexes = {
-    @Index(name = "idx_time_room_cells_event_idx", columnList = "event_id, idx"),
     @Index(name = "idx_time_room_cells_owner", columnList = "owner_user_id"),
     @Index(name = "idx_time_room_cells_locked_until", columnList = "locked_until")
 }, uniqueConstraints = {

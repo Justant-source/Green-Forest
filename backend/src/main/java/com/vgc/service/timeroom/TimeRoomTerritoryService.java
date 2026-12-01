@@ -1,5 +1,6 @@
 package com.vgc.service.timeroom;
 
+import com.vgc.util.AppTime;
 import com.vgc.entity.User;
 import com.vgc.entity.event.Event;
 import com.vgc.entity.event.EventStatus;
@@ -21,7 +22,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -34,10 +34,8 @@ import java.util.stream.Collectors;
  * - 칸을 뺏을 때 이전 소유자의 열린 hold 는 "칸 행 잠금" 아래에서만 닫는다(다른 사용자 행은 건드리지 않음 → 교착 없음).
  * - 보유 칸 수/쿨다운 검사는 사용자 잠금 아래에서 수행(본인의 claim 만 값을 늘리므로 안전).
  * - 보드(25행)는 INSERT IGNORE 로 멱등 생성(중복키 예외로 트랜잭션이 rollback-only 되는 것을 방지).
- * - 시각은 전부 KST wall-clock. API 는 epoch ms 로 내려준다.
- *   (events.start_at/end_at 엔티티 값도 KST 벽시계다: EventScheduler 가 now(Asia/Seoul) 과 비교한다.
- *    DB 컬럼은 JDBC serverTimezone=Asia/Seoul + JVM UTC 때문에 엔티티 값보다 +9시간으로 저장돼 보인다.
- *    SQL 로 직접 이벤트를 만들면 end_at 에 +9시간을 더해야 한다. 가능하면 관리자 화면으로 만든다.)
+ * - 시각은 전부 UTC 벽시계(LocalDateTime). API 는 epoch ms 로 내려준다.
+ *   (events.start_at/end_at 도 UTC 벽시계다. 관리자 입력(KST)은 API 경계에서 UTC 로 변환된다.)
  */
 @Service
 public class TimeRoomTerritoryService {
@@ -46,7 +44,6 @@ public class TimeRoomTerritoryService {
     static final long LOCK_SECONDS = 10L;
     static final long COOLDOWN_SECONDS = 3L;
     static final int MAX_CELLS_PER_USER = 4;
-    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
     private final EventRepository eventRepository;
     private final TimeRoomEntryRepository entryRepository;
@@ -120,6 +117,11 @@ public class TimeRoomTerritoryService {
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "칸을 찾을 수 없습니다."));
         // 칸 잠금 이후 시각을 다시 잡는다(잠금 대기 중 흐른 시간 반영)
         now = now();
+        // 종료 게이트 재검사(사용자·칸 잠금을 모두 잡은 뒤): 잠금 대기 중 endAt 을 넘겼으면 점령을 기록하지 않는다.
+        // 위쪽 검사는 잠금 대기 전 시각 기준이라 대기가 길면 종료 후 점령이 새어 나갈 수 있다.
+        if (event.getEndAt() != null && !now.isBefore(event.getEndAt())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "이벤트가 진행 중이 아닙니다.");
+        }
 
         if (uid.equals(cell.getOwnerUserId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "이미 내 칸입니다.");
@@ -301,6 +303,9 @@ public class TimeRoomTerritoryService {
         }
         LocalDateTime now = now();
         LocalDateTime openAt = TimeRoomPolicy.questOpenAt(event.getEndAt(), QUEST_KEY);
+        if (openAt == null) {
+            return; // OPEN_ALL 등으로 오픈 시각이 없으면 항상 열림
+        }
         if (now.isBefore(openAt)) {
             String message = String.format("아직 열리지 않은 퀘스트예요. %02d시에 열려요.", openHour);
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, message);
@@ -322,8 +327,8 @@ public class TimeRoomTerritoryService {
         }
     }
 
-    private static LocalDateTime now() { return LocalDateTime.now(KST); }
-    private static long toMs(LocalDateTime t) { return t.atZone(KST).toInstant().toEpochMilli(); }
+    private static LocalDateTime now() { return AppTime.nowUtc(); }
+    private static long toMs(LocalDateTime t) { return AppTime.toEpochMs(t); }
     private static long ceilSeconds(LocalDateTime from, LocalDateTime to) {
         return Math.max(1, (ChronoUnit.MILLIS.between(from, to) + 999) / 1000);
     }

@@ -7,6 +7,7 @@ import { xmasBtn, xmasBtnSize, xmasInlineError, xmasStatusText } from "../christ
 import type { QuestRunnerProps } from "@/lib/timeroom/questTypes";
 import { QuestHeader, QuestStatBar, QuestGuide, QuestResultCard, QuestActions, QuestSubmitError, formatElapsed } from "./common";
 import { pushInput, countUntrusted, type InputEntry } from "./inputLog";
+import { timeRoomFlip, type FlipResponse } from "@/lib/timeroom/questApi";
 
 // 카드 그림 8종 (서버가 주는 0~7 번호에 대응). 이모지는 기기마다 달라 보여서 SVG 로 고정한다.
 const SYMBOLS: Array<ComponentType<{ className?: string }>> = [
@@ -32,16 +33,22 @@ const estimateScore = (moves: number, ms: number) =>
   );
 
 export default function MemoryCards({ attempt, onSubmit, onClose, onRestart, onRanking, onBegin, retryCost = 10, myDrops = 0 }: QuestRunnerProps) {
-  const layout = (attempt.payload.cardLayout as number[]) || [];
-  const [matched, setMatched] = useState<boolean[]>(() => layout.map(() => false));
+  // 카드 배치는 서버만 안다. 카드를 누를 때마다 서버(flip API)가 그 카드의 그림 번호를 알려 준다.
+  const cardCount = (attempt.payload.cardCount as number) || 16;
+  const eventId = attempt.payload.eventId as number;
+  const [matched, setMatched] = useState<boolean[]>(() => Array.from({ length: cardCount }, () => false));
   const [flipped, setFlipped] = useState<number[]>([]);
+  // 지금 보이는(열려 있거나 맞춘) 카드의 그림 번호. 서버가 flip 응답으로 준 것만 담는다.
+  const [symbols, setSymbols] = useState<Record<number, number>>({});
+  const [flipError, setFlipError] = useState<string | null>(null);
   const [moves, setMoves] = useState(0);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [phase, setPhase] = useState<"ready" | "starting" | "playing" | "submitting" | "done" | "error">("ready");
   const [result, setResult] = useState<{ score: number; best: number; improved: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const flipsRef = useRef<number[]>([]);
+  const seqRef = useRef(0); // 서버에 기록된 뒤집기 수(다음 flip 요청의 seq)
+  const busyRef = useRef(false); // flip 요청 진행 중에는 다른 카드를 누르지 못하게 한다
   const inputsRef = useRef<InputEntry[]>([]);
   const startRef = useRef(0);
   const finalMsRef = useRef(0);
@@ -65,6 +72,10 @@ export default function MemoryCards({ attempt, onSubmit, onClose, onRestart, onR
 
   // 서버 시작 기록 성공 후에만 카드를 열고 시간을 잰다. 실패하면 준비 화면에 에러를 띄우고 다시 누르게 한다.
   const start = async () => {
+    if (typeof eventId !== "number") {
+      setError("게임 데이터를 불러올 수 없어요. 허브로 나갔다가 다시 들어와 주세요.");
+      return;
+    }
     if (!onBegin) {
       beginPlay();
       return;
@@ -86,7 +97,6 @@ export default function MemoryCards({ attempt, onSubmit, onClose, onRestart, onR
     setError(null);
     try {
       const res = await onSubmit({
-        flips: flipsRef.current,
         clientElapsedMs: ms,
         inputs: inputsRef.current,
         untrusted: countUntrusted(inputsRef.current),
@@ -99,27 +109,41 @@ export default function MemoryCards({ attempt, onSubmit, onClose, onRestart, onR
     }
   };
 
-  const handleCardClick = (idx: number, e: SyntheticEvent) => {
+  const handleCardClick = async (idx: number, e: SyntheticEvent) => {
     if (phase === "playing") pushInput(inputsRef.current, startRef.current, e);
-    if (phase !== "playing" || lockRef.current) return;
+    if (phase !== "playing" || lockRef.current || busyRef.current) return;
     if (matched[idx] || flipped.includes(idx)) return;
+
+    busyRef.current = true;
+    setFlipError(null);
+    let res: FlipResponse;
+    try {
+      res = await timeRoomFlip(eventId, attempt.questKey, attempt.attemptId, idx, seqRef.current);
+    } catch (err) {
+      // 실패하면 아무 것도 바꾸지 않고 다시 누를 수 있게 한다(같은 seq 로 다시 보내도 서버가 중복 기록하지 않는다)
+      setFlipError(err instanceof Error ? err.message : "카드를 뒤집지 못했어요. 다시 눌러 주세요.");
+      busyRef.current = false;
+      return;
+    }
+    busyRef.current = false;
+    seqRef.current = res.seq + 1;
+    setSymbols((prev) => ({ ...prev, [idx]: res.symbol }));
 
     const next = [...flipped, idx];
     setFlipped(next);
     if (next.length < 2) return;
 
     const [a, b] = next;
-    flipsRef.current.push(a, b);
     setMoves((m) => m + 1);
 
-    if (layout[a] === layout[b]) {
+    if (res.matched) {
       const nm = [...matched];
       nm[a] = true;
       nm[b] = true;
       setMatched(nm);
       setFlipped([]);
       if (nm.every(Boolean)) {
-        // 마지막 짝을 맞추는 즉시 시간 고정 + 자동 제출
+        // 마지막 짝을 맞추는 즉시 시간 고정 + 자동 제출 (점수는 서버가 기록한 뒤집기로 계산한다)
         const ms = Math.round(performance.now() - startRef.current);
         finalMsRef.current = ms;
         setElapsedMs(ms);
@@ -129,6 +153,14 @@ export default function MemoryCards({ attempt, onSubmit, onClose, onRestart, onR
       lockRef.current = true;
       setTimeout(() => {
         setFlipped([]);
+        setSymbols((prev) => {
+          const keep: Record<number, number> = {};
+          for (const k of Object.keys(prev)) {
+            const i = Number(k);
+            if (matched[i] || (i !== a && i !== b)) keep[i] = prev[i];
+          }
+          return keep;
+        });
         lockRef.current = false;
       }, 800);
     }
@@ -204,13 +236,13 @@ export default function MemoryCards({ attempt, onSubmit, onClose, onRestart, onR
       />
 
       <div className="grid grid-cols-4 gap-2.5 mb-6 max-w-sm w-full rounded-2xl bg-green-800 p-2.5 shadow-inner">
-        {layout.map((sym, idx) => {
+        {Array.from({ length: cardCount }, (_, idx) => {
           const open = matched[idx] || flipped.includes(idx);
-          const Symbol = SYMBOLS[sym] ?? IconStar;
+          const Symbol = SYMBOLS[symbols[idx]] ?? IconStar;
           return (
             <button
               key={idx}
-              onClick={(e) => handleCardClick(idx, e)}
+              onClick={(e) => void handleCardClick(idx, e)}
               disabled={phase !== "playing" || matched[idx]}
               className={`aspect-square flex items-center justify-center rounded-xl transition-all shadow-md ${
                 matched[idx]
@@ -226,6 +258,7 @@ export default function MemoryCards({ attempt, onSubmit, onClose, onRestart, onR
         })}
       </div>
 
+      {flipError && <p className={xmasInlineError}>{flipError}</p>}
       {phase === "submitting" && <p className={xmasStatusText}>점수 계산 중...</p>}
       {phase === "error" && <QuestSubmitError message={error} onRetry={() => void submit(finalMsRef.current)} />}
 

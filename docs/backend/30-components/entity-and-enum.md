@@ -1,6 +1,6 @@
 ---
 title: L3 — 엔티티 · enum · 관계
-last_updated: 2026-11-29
+last_updated: 2026-12-01
 ---
 
 # backend/30-components/entity-and-enum
@@ -16,11 +16,11 @@ last_updated: 2026-11-29
 | 도메인 | 엔티티 |
 |---|---|
 | User | `User`, `Party`, `PlantGrowth`, `GrowthScoreLog`, `BirthdayAcknowledgement` |
-| Post | `Post`, `PostImage`, `PostLike`, `PostTag`, `Comment`, `Vote`, `Bookmark`, `Category`, `CategoryRequest` |
+| Post | `Post`, `PostImage`, `PostLike`, `PostTag`, `Comment`, `Bookmark`, `Category`, `CategoryRequest` |
 | Survey | `Survey`, `SurveyOption`, `SurveyVote`, `SurveyDelivery` |
-| Quest | `Quest`, `QuestCompletion`, `QuestCompletionLog` |
+| Quest | `QuestCompletionLog` (일일/주간 퀘스트, `quest_type` ENUM DAILY/WEEKLY — 상수 `TYPE_DAILY`/`TYPE_WEEKLY`. 레거시 `Quest`·`QuestCompletion`·`Vote`·`EventParticipation` 은 2026-12-01 삭제) |
 | Attendance / Gacha | `AttendanceCheckin`, `AttendancePhrase`, `GachaPrize`, `GachaDraw`, `GachaPityStack` |
-| Event | `Event`, `EventParticipation`, `PhotoBingoCell`, `PhotoBingoSubmission`, `PhotoExhibitionConfig`, `PhotoExhibitionSubmission`, `PhotoExhibitionImage`, `PhotoExhibitionVote`, `PhotoExhibitionRewardGrant` |
+| Event | `Event`, `PhotoBingoCell`, `PhotoBingoSubmission`, `PhotoExhibitionConfig`, `PhotoExhibitionSubmission`, `PhotoExhibitionImage`, `PhotoExhibitionVote`, `PhotoExhibitionRewardGrant` |
 | TimeRoom | `TimeRoomEntry`, `TimeRoomAttempt`, `TimeRoomBest`, `TimeRoomRankView`, `TimeRoomWish`, `TimeRoomAward`, `TimeRoomCell`, `TimeRoomCellHold` |
 | Chat | `Conversation`, `Message` |
 | System | `SystemSetting`, `Notification`, `Announcement`, `WeeklyReport`, `OutboundEvent`, `DropTransaction` |
@@ -30,7 +30,7 @@ last_updated: 2026-11-29
 
 ## §2. 주요 관계 (요약)
 
-- `Post` ← `Comment`, `PostLike`, `PostImage`, `Vote`, `Bookmark`
+- `Post` ← `Comment`, `PostLike`, `PostImage`, `Bookmark`
 - `User` ← `Notification`, `PlantGrowth`, `AttendanceCheckin`, `SnackRequest`, `SupplyRequest`
 - `SnackCatalogItem` ← `SnackRequest`
 - `Event` ← 참여·빙고·사진전 엔티티

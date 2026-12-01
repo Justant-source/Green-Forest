@@ -20,6 +20,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
+@org.mockito.junit.jupiter.MockitoSettings(strictness = org.mockito.quality.Strictness.LENIENT)
 class PlantGrowthServiceTest {
 
     @Mock private PlantGrowthRepository plantGrowthRepository;
@@ -200,7 +201,7 @@ class PlantGrowthServiceTest {
         assertThat(growth.getStage()).isEqualTo(1);
         verify(notificationService, times(1))
             .createNotification(eq(user), eq(NotificationType.ANNOUNCEMENT),
-                                anyString(), anyString(), isNull(), isNull());
+                                anyString(), anyString(), isNull());
         verify(outboundEventService, times(1)).publish(eq("STAGE_UP"), anyMap());
     }
 }

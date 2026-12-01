@@ -1,6 +1,6 @@
 "use client";
 
-import { parseKstWall } from "@/lib/datetime";
+import { kstHourOfEpoch, parseServerInstant } from "@/lib/datetime";
 import { IconCards, IconStopwatch, IconGrid, IconFlag, IconLetter, IconLock } from "./christmas/XmasIcons";
 import { xmasBtn, xmasBtnSize, xmasNoticeOnDark } from "./christmas/theme";
 import { useState, useRef, useEffect } from "react";
@@ -15,19 +15,14 @@ const GIFT_THEMES = [
   { box: "#9333ea", ribbon: "#facc15", from: "from-purple-600", to: "to-fuchsia-700" },
   { box: "#ea580c", ribbon: "#f8fafc", from: "from-orange-500", to: "to-red-600" },
 ];
-const QUEST_THEME_INDEX: Record<string, number> = {
-  MEMORY_CARDS: 0,
-  STOP_WATCH: 1,
-  NUMBER_GRID: 2,
-  TERRITORY: 3,
-  GOOD_WORDS: 4,
-};
+const QUEST_THEME_INDEX: Record<string, number> = Object.fromEntries(QUEST_KEYS.map((k, i) => [k, i]));
 const QUEST_ICONS = [IconCards, IconStopwatch, IconGrid, IconFlag, IconLetter];
 function giftTheme(key: string, i: number) {
   const idx = (QUEST_THEME_INDEX[key] ?? i) % GIFT_THEMES.length;
   return { ...GIFT_THEMES[idx], Icon: QUEST_ICONS[idx] };
 }
-import { timeRoomStartAttempt, timeRoomState, TimeRoomError } from "@/lib/timeroom/api";
+import { timeRoomStartAttempt, timeRoomState, TimeRoomError, newIdempotencyKey } from "@/lib/timeroom/api";
+import { QUEST_KEYS } from "@/lib/timeroom/questTypes";
 import type { TimeRoomState, TimeRoomQuest, TimeRoomPolicy, QuestAttempt } from "@/lib/timeroom/api";
 
 interface TimeRoomQuestCardsProps {
@@ -47,7 +42,7 @@ function LockedQuestCard({ quest, state, onOpen, index }: { quest: TimeRoomQuest
 
   useEffect(() => {
     // serverNow는 KST 벽시계 문자열 → 실제 epoch로 변환해 기기 시계와의 오프셋을 한 번 계산
-    const serverBase = parseKstWall(state.serverNow)?.getTime() ?? Date.now();
+    const serverBase = parseServerInstant(state.serverNow)?.getTime() ?? Date.now();
     const offset = serverBase - Date.now();
     const updateCountdown = () => {
       if (!quest.openAtMs) return;
@@ -80,7 +75,7 @@ function LockedQuestCard({ quest, state, onOpen, index }: { quest: TimeRoomQuest
   }, [quest.openAtMs, state]);
 
   // 오픈 시각은 항상 KST(UTC+9)로 표시 (기기 시간대 무관)
-  const openHour = quest.openAtMs ? new Date(quest.openAtMs + 9 * 3600 * 1000).getUTCHours() : 0;
+  const openHour = quest.openAtMs ? kstHourOfEpoch(quest.openAtMs) : 0;
 
   const theme = giftTheme(quest.key, index);
 
@@ -135,6 +130,8 @@ export default function TimeRoomQuestCards({
   const [error, setError] = useState<string | null>(null);
   const [state_, setState_] = useState<TimeRoomState>(state);
   const inFlightRef = useRef(false);
+  // 사용자 의도(퀘스트+시도 횟수)당 하나의 Idempotency-Key. 자동 재시도·수동 재탭에 같은 값을 쓰고, 성공/확정 실패 후에만 갱신
+  const startKeyRef = useRef<{ sig: string; key: string } | null>(null);
   const countdownCheckIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
   // Monitor for quest unlock: when a countdown reaches zero, refetch state
@@ -150,7 +147,7 @@ export default function TimeRoomQuestCards({
       if (lockedQuests.length === 0) return;
 
       const serverNow =
-        Date.now() + ((parseKstWall(state_.serverNow)?.getTime() ?? Date.now()) - stateRecvAtRef.current);
+        Date.now() + ((parseServerInstant(state_.serverNow)?.getTime() ?? Date.now()) - stateRecvAtRef.current);
       const shouldRefresh = lockedQuests.some((q) => q.openAtMs && q.openAtMs <= serverNow);
 
       if (shouldRefresh) {
@@ -229,7 +226,12 @@ export default function TimeRoomQuestCards({
         return;
       }
 
-      const attempt = await timeRoomStartAttempt(eventId, quest.key);
+      const sig = `${eventId}:${quest.key}:${quest.attempts}`;
+      if (!startKeyRef.current || startKeyRef.current.sig !== sig) {
+        startKeyRef.current = { sig, key: newIdempotencyKey() };
+      }
+      const attempt = await timeRoomStartAttempt(eventId, quest.key, startKeyRef.current.key);
+      startKeyRef.current = null;
 
       // state 갱신 (drop은 응답에서 반영)
       const updatedState: TimeRoomState = {
@@ -241,6 +243,8 @@ export default function TimeRoomQuestCards({
       onQuestSelect(quest, attempt);
       setSelectedQuest(null);
     } catch (err) {
+      // 확정 실패(재시도 불가)면 키를 버리고, 네트워크/일시 오류면 같은 키로 다시 시도하게 둔다
+      if (err instanceof TimeRoomError && !err.retryable) startKeyRef.current = null;
       const msg =
         err instanceof TimeRoomError
           ? err.message
@@ -294,8 +298,17 @@ export default function TimeRoomQuestCards({
           return (
             <div
               key={quest.key}
+              role="button"
+              tabIndex={0}
               className="relative cursor-pointer overflow-hidden rounded-2xl bg-white shadow-xl ring-2 ring-white/70 transition active:scale-[0.99]"
               onClick={() => handleQuestStart(quest)}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  handleQuestStart(quest);
+                }
+              }}
             >
               {/* 상자 뚜껑 띠 */}
               <div className={`relative flex items-center gap-3 bg-gradient-to-r ${theme.from} ${theme.to} px-4 py-3 text-white`}>
@@ -351,7 +364,11 @@ export default function TimeRoomQuestCards({
           onConfirm={async () => {
             await startAttempt(selectedQuest);
           }}
-          onCancel={() => setSelectedQuest(null)}
+          errorMessage={error}
+          onCancel={() => {
+            setSelectedQuest(null);
+            setError(null);
+          }}
         />
       )}
     </>

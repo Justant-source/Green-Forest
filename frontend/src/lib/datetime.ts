@@ -1,34 +1,22 @@
-/** GUI 표시는 항상 KST. API의 timezone 없는 LocalDateTime은 UTC instant로 해석한다. */
+/**
+ * 시간 규칙: DB/API 는 UTC instant(끝에 Z), 화면은 항상 KST(Asia/Seoul).
+ * 브라우저 로컬 타임존에 의존하지 않는다. 서버 타임스탬프는 parseServerInstant 로만 파싱한다.
+ */
 
 export const KST_TZ = "Asia/Seoul";
 
 function hasOffset(s: string): boolean {
-  return /Z$|[+-]\d{2}:\d{2}$/.test(s);
+  return /Z$|[+-]\d{2}:?\d{2}$/.test(s);
 }
 
-function toIsoCandidate(raw: string): string {
-  const s = raw.trim();
-  if (!s) return s;
-  return s.includes("T") ? s : s.replace(" ", "T");
-}
-
-/** JDBC/Jackson이 내려주는 naive ISO를 UTC instant로 파싱한다. */
+/** 서버 ISO 문자열 → Date. offset 없는 naive 문자열은 전환 기간 동안 UTC 로 본다. */
 export function parseServerInstant(value: string | Date | null | undefined): Date | null {
   if (value == null || value === "") return null;
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
-  const iso = toIsoCandidate(value);
-  if (!iso) return null;
+  const s = value.trim();
+  if (!s) return null;
+  const iso = s.includes("T") ? s : s.replace(" ", "T");
   const d = new Date(hasOffset(iso) ? iso : `${iso}Z`);
-  return Number.isNaN(d.getTime()) ? null : d;
-}
-
-/** EventMode serverNow처럼 Java에서 KST 벽시계로 만든 naive ISO. */
-export function parseKstWall(value: string | Date | null | undefined): Date | null {
-  if (value == null || value === "") return null;
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
-  const iso = toIsoCandidate(value);
-  if (!iso) return null;
-  const d = new Date(hasOffset(iso) ? iso : `${iso}+09:00`);
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
@@ -109,30 +97,52 @@ export function currentKstYearMonth(): string {
   return `${y}-${m}`;
 }
 
-/** datetime-local 입력용 (KST 벽시계). */
-export function toDatetimeLocalKst(value: string | Date | null | undefined): string {
+const KST_PARTS: Intl.DateTimeFormatOptions = {
+  timeZone: KST_TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+};
+
+/** 월/일 시:분 (KST). 예: 12/01 14:30 */
+export function formatKstMonthDayTime(value: string | Date | null | undefined): string {
   const d = parseServerInstant(value);
   if (!d) return "";
-  return new Intl.DateTimeFormat("sv-SE", KST_DT).format(d).replace(" ", "T").slice(0, 16);
+  const p = new Intl.DateTimeFormat("en-US", { ...KST_DT, year: undefined }).formatToParts(d);
+  const g = (t: string) => p.find((x) => x.type === t)?.value ?? "";
+  return `${g("month")}/${g("day")} ${g("hour")}:${g("minute")}`;
 }
 
-/** datetime-local 값을 서버 LocalDateTime(벽시계)으로. UTC 변환하지 않는다. */
-export function datetimeLocalToNaive(value: string): string {
+/** 서버 instant → datetime-local 값 `YYYY-MM-DDTHH:mm` (KST 벽시계). */
+export function isoToKstLocalInput(value: string | Date | null | undefined): string {
+  const d = parseServerInstant(value);
+  if (!d) return "";
+  const p = new Intl.DateTimeFormat("en-US", KST_PARTS).formatToParts(d);
+  const g = (t: string) => p.find((x) => x.type === t)?.value ?? "";
+  return `${g("year")}-${g("month")}-${g("day")}T${g("hour")}:${g("minute")}`;
+}
+
+/**
+ * datetime-local 값(KST 벽시계 `YYYY-MM-DDTHH:mm[:ss]`) → `YYYY-MM-DDTHH:mm:ss+09:00`.
+ * 서버로 보내는 모든 일시는 offset 을 가져야 한다(naive 전송 금지). 빈 값은 그대로 반환한다.
+ */
+export function kstLocalInputToIso(value: string): string {
   const s = value.trim();
   if (!s) return s;
   const withT = s.includes("T") ? s : s.replace(" ", "T");
-  if (withT.length === 16) return `${withT}:00`;
-  return withT.slice(0, 19);
+  const [date, time = "00:00"] = withT.split("T");
+  const [hh = "00", mm = "00", ss = "00"] = time.split(":");
+  return `${date}T${hh.padStart(2, "0")}:${mm.padStart(2, "0")}:${ss.slice(0, 2).padStart(2, "0")}+09:00`;
 }
 
-/** 서버 naive LocalDateTime을 datetime-local 값으로. TZ 변환 없음. */
-export function naiveToDatetimeLocal(value: string | null | undefined): string {
-  if (!value) return "";
-  return toIsoCandidate(value).slice(0, 16);
-}
-
-/** 서버 naive LocalDateTime 표시. TZ 변환 없음. */
-export function formatNaiveDateTime(value: string | null | undefined): string {
-  if (!value) return "";
-  return toIsoCandidate(value).replace("T", " ").slice(0, 16);
+/** epoch ms → KST 시(0~23). 기기 시간대와 무관. */
+export function kstHourOfEpoch(ms: number): number {
+  const h = new Intl.DateTimeFormat("en-US", { timeZone: KST_TZ, hour: "2-digit", hourCycle: "h23" })
+    .formatToParts(new Date(ms))
+    .find((x) => x.type === "hour")?.value;
+  return Number(h ?? 0);
 }

@@ -57,8 +57,6 @@ export default function NotificationsPage() {
       router.push("/requests/mine");
     } else if (notification.relatedPostId) {
       router.push(`/posts/${notification.relatedPostId}`);
-    } else if (notification.relatedQuestId) {
-      router.push("/quests");
     }
   };
 

@@ -14,7 +14,6 @@ import com.vgc.repository.BirthdayAcknowledgementRepository;
 import com.vgc.service.CategoryService;
 import com.vgc.service.DropService;
 import com.vgc.service.NotificationService;
-import com.vgc.service.QuestService;
 import com.vgc.service.AttendanceService;
 import com.vgc.service.AttendanceDrawCoordinator;
 import com.vgc.service.GachaService;
@@ -62,7 +61,6 @@ public class AdminController {
     private final CategoryService categoryService;
     private final UserRepository userRepository;
     private final DropService dropService;
-    private final QuestService questService;
     private final PartyRepository partyRepository;
     private final DropTransactionRepository dropTransactionRepository;
     private final PostRepository postRepository;
@@ -89,7 +87,7 @@ public class AdminController {
     private EntityManager entityManager;
 
     public AdminController(CategoryService categoryService, UserRepository userRepository,
-                           DropService dropService, QuestService questService,
+                           DropService dropService,
                            PartyRepository partyRepository,
                            DropTransactionRepository dropTransactionRepository,
                            PostRepository postRepository,
@@ -114,7 +112,6 @@ public class AdminController {
         this.categoryService = categoryService;
         this.userRepository = userRepository;
         this.dropService = dropService;
-        this.questService = questService;
         this.partyRepository = partyRepository;
         this.dropTransactionRepository = dropTransactionRepository;
         this.postRepository = postRepository;
@@ -215,8 +212,7 @@ public class AdminController {
                     map.put("reasonLabel", tx.getReasonType().getLabel());
                     map.put("reasonDetail", tx.getReasonDetail());
                     map.put("relatedPostId", tx.getRelatedPostId());
-                    map.put("relatedQuestId", tx.getRelatedQuestId());
-                    map.put("createdAt", tx.getCreatedAt().toString());
+                    map.put("createdAt", AppTime.isoUtc(tx.getCreatedAt()));
                     return map;
                 });
     }
@@ -245,56 +241,6 @@ public class AdminController {
                 .orElseThrow(() -> new RuntimeException("유저를 찾을 수 없습니다."));
         dropService.gmManualAward(admin, target, -Math.abs(amount), reason);
         return Map.of("status", "deducted", "newTotal", String.valueOf(target.getTotalDrops()));
-    }
-
-    // ========== 퀘스트 관리 ==========
-
-    @PostMapping("/quests")
-    public Map<String, Object> createQuest(@RequestBody Map<String, Object> body, Authentication authentication) {
-        User admin = getAdminUser(authentication);
-        Quest quest = questService.createQuest(
-                admin,
-                (String) body.get("title"),
-                (String) body.get("description"),
-                ((Number) body.get("rewardDrops")).intValue(),
-                LocalDate.parse((String) body.get("startDate")),
-                LocalDate.parse((String) body.get("endDate")),
-                (String) body.getOrDefault("targetType", "전체"),
-                body.get("targetPartyId") != null ? ((Number) body.get("targetPartyId")).longValue() : null,
-                body.get("maxCompletionsPerUser") != null ? ((Number) body.get("maxCompletionsPerUser")).intValue() : 1,
-                Boolean.TRUE.equals(body.get("isVoteType"))
-        );
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("id", quest.getId());
-        result.put("title", quest.getTitle());
-        result.put("status", "created");
-        return result;
-    }
-
-    @PutMapping("/quests/{id}")
-    public Map<String, String> updateQuest(@PathVariable Long id,
-                                            @RequestBody Map<String, Object> body,
-                                            Authentication authentication) {
-        getAdminUser(authentication);
-        questService.updateQuest(id,
-                (String) body.get("title"),
-                (String) body.get("description"),
-                ((Number) body.get("rewardDrops")).intValue(),
-                LocalDate.parse((String) body.get("startDate")),
-                LocalDate.parse((String) body.get("endDate")),
-                (String) body.getOrDefault("targetType", "전체"),
-                body.get("targetPartyId") != null ? ((Number) body.get("targetPartyId")).longValue() : null,
-                body.get("maxCompletionsPerUser") != null ? ((Number) body.get("maxCompletionsPerUser")).intValue() : 1,
-                body.get("isActive") == null || Boolean.TRUE.equals(body.get("isActive"))
-        );
-        return Map.of("status", "updated");
-    }
-
-    @DeleteMapping("/quests/{id}")
-    public Map<String, String> deleteQuest(@PathVariable Long id, Authentication authentication) {
-        getAdminUser(authentication);
-        questService.deleteQuest(id);
-        return Map.of("status", "deleted");
     }
 
     // ========== 유저 관리 ==========
@@ -455,13 +401,11 @@ public class AdminController {
             "DELETE FROM bookmarks WHERE user_id = :uid",
             "DELETE FROM notifications WHERE user_id = :uid",
             "DELETE FROM drop_transactions WHERE user_id = :uid",
-            "DELETE FROM quest_completions WHERE user_id = :uid",
             "DELETE FROM quest_completion_log WHERE user_id = :uid",
             "DELETE FROM gacha_draws WHERE user_id = :uid",
             "DELETE FROM attendance_checkins WHERE user_id = :uid",
             "DELETE FROM plant_growth WHERE user_id = :uid",
             "DELETE FROM weekly_reports WHERE user_id = :uid",
-            "DELETE FROM votes WHERE user_id = :uid OR voted_for_user_id = :uid",
             "DELETE FROM category_requests WHERE requester_id = :uid",
             "DELETE FROM messages WHERE sender_id = :uid",
             "DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE user1_id = :uid OR user2_id = :uid)",
@@ -471,7 +415,6 @@ public class AdminController {
             "DELETE FROM survey_deliveries WHERE user_id = :uid",
             "DELETE FROM survey_votes WHERE user_id = :uid",
             "UPDATE survey_options SET added_by_user_id = NULL WHERE added_by_user_id = :uid",
-            "DELETE FROM event_participations WHERE user_id = :uid",
             "UPDATE photo_bingo_cells SET scored_by = NULL WHERE scored_by = :uid",
             "DELETE FROM photo_bingo_cells WHERE submission_id IN (SELECT id FROM photo_bingo_submissions WHERE user_id = :uid)",
             "DELETE FROM photo_bingo_submissions WHERE user_id = :uid",
@@ -485,11 +428,7 @@ public class AdminController {
             entityManager.createNativeQuery(sql).setParameter("uid", id).executeUpdate();
         }
 
-        // 3) 이 유저가 만든 퀘스트/이벤트는 관리자로 재할당
-        entityManager.createNativeQuery("UPDATE quests SET created_by = :aid WHERE created_by = :uid")
-                .setParameter("aid", admin.getId())
-                .setParameter("uid", id)
-                .executeUpdate();
+        // 3) 이 유저가 만든 이벤트는 관리자로 재할당
         entityManager.createNativeQuery("UPDATE events SET created_by = :aid WHERE created_by = :uid")
                 .setParameter("aid", admin.getId())
                 .setParameter("uid", id)
@@ -553,7 +492,7 @@ public class AdminController {
             Map<String, Object> map = new LinkedHashMap<>();
             map.put("id", p.getId());
             map.put("name", p.getName());
-            map.put("createdAt", p.getCreatedAt().toString());
+            map.put("createdAt", AppTime.isoUtc(p.getCreatedAt()));
             List<User> members = userRepository.findByPartyIdOrderByTotalDropsDesc(p.getId());
             map.put("memberCount", members.size());
             result.add(map);
@@ -606,7 +545,7 @@ public class AdminController {
 
         // 이번 달 통계 (KST)
         YearMonth currentMonth = AppTime.currentMonthKst();
-        LocalDateTime[] monthRange = AppTime.kstMonthRange(currentMonth);
+        LocalDateTime[] monthRange = AppTime.kstMonthRangeUtc(currentMonth);
         LocalDateTime monthStart = monthRange[0];
         LocalDateTime monthEnd = monthRange[1];
 
@@ -659,7 +598,7 @@ public class AdminController {
             if (body.getRelatedUrl() == null || !body.getRelatedUrl().matches("^/events/[1-9][0-9]*$")) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "이벤트 링크는 /events/{id} 형식이어야 합니다.");
             ann.setRelatedEventUrl(body.getRelatedUrl()); ann.setRelatedLabel(body.getRelatedLabel() == null || body.getRelatedLabel().isBlank() ? "이벤트 보기" : body.getRelatedLabel().trim());
         }
-        if (body.getExpiresAt() != null && !body.getExpiresAt().isBlank()) try { java.time.LocalDateTime expires = java.time.LocalDateTime.parse(body.getExpiresAt()); if (!expires.isAfter(java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul")))) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "만료 시각은 미래여야 합니다."); ann.setExpiresAt(expires); } catch (java.time.format.DateTimeParseException ex) { throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "만료 시각 형식이 올바르지 않습니다."); }
+        if (body.getExpiresAt() != null && !body.getExpiresAt().isBlank()) try { java.time.LocalDateTime expires = AppTime.parseToUtc(body.getExpiresAt()); if (!expires.isAfter(AppTime.nowUtc())) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "만료 시각은 미래여야 합니다."); ann.setExpiresAt(expires); } catch (java.time.format.DateTimeParseException ex) { throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "만료 시각 형식이 올바르지 않습니다."); }
         return ResponseEntity.ok(com.vgc.dto.AnnouncementResponse.from(announcementRepository.save(ann)));
     }
 
@@ -698,8 +637,8 @@ public class AdminController {
                 ann.setExpiresAt(null);
             } else {
                 try {
-                    java.time.LocalDateTime expires = java.time.LocalDateTime.parse(body.getExpiresAt());
-                    if (!expires.isAfter(java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"))))
+                    java.time.LocalDateTime expires = AppTime.parseToUtc(body.getExpiresAt());
+                    if (!expires.isAfter(AppTime.nowUtc()))
                         throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "만료 시각은 미래여야 합니다.");
                     ann.setExpiresAt(expires);
                 } catch (java.time.format.DateTimeParseException ex) {
@@ -744,7 +683,8 @@ public class AdminController {
 
     @GetMapping("/attendance/stats")
     public ResponseEntity<Map<String, Object>> attendanceStats(
-            @RequestParam String from, @RequestParam String to) {
+            @RequestParam String from, @RequestParam String to, Authentication authentication) {
+        getAdminUser(authentication);
         LocalDate fromDate = LocalDate.parse(from);
         LocalDate toDate = LocalDate.parse(to);
         long total = attendanceCheckinRepository.countByCheckinDateBetween(fromDate, toDate);
@@ -758,7 +698,8 @@ public class AdminController {
 
     @GetMapping("/attendance/ranking")
     public ResponseEntity<List<Map<String, Object>>> attendanceRanking(
-            @RequestParam String from, @RequestParam String to) {
+            @RequestParam String from, @RequestParam String to, Authentication authentication) {
+        getAdminUser(authentication);
         LocalDate fromDate = LocalDate.parse(from);
         LocalDate toDate = LocalDate.parse(to);
         List<Object[]> rows = attendanceCheckinRepository.findTopAttendanceUsers(fromDate, toDate);
@@ -773,14 +714,16 @@ public class AdminController {
     }
 
     @PostMapping("/attendance/draw-winner")
-    public ResponseEntity<Map<String, Object>> drawWinner(@RequestParam String date) {
+    public ResponseEntity<Map<String, Object>> drawWinner(@RequestParam String date, Authentication authentication) {
+        getAdminUser(authentication);
         LocalDate d = LocalDate.parse(date);
         return ResponseEntity.ok(attendanceDrawCoordinator.draw(d));
     }
 
     @GetMapping("/attendance/winners")
     public ResponseEntity<List<Map<String, Object>>> getWinners(
-            @RequestParam String from, @RequestParam String to) {
+            @RequestParam String from, @RequestParam String to, Authentication authentication) {
+        getAdminUser(authentication);
         List<AttendanceCheckin> winners = attendanceCheckinRepository.findWinnersBetween(
                 LocalDate.parse(from), LocalDate.parse(to));
         List<Map<String, Object>> result = winners.stream().map(c -> {
@@ -789,7 +732,7 @@ public class AdminController {
             m.put("userId", c.getUser().getId());
             m.put("nickname", c.getUser().getNickname());
             m.put("email", c.getUser().getEmail());
-            m.put("checkinAt", c.getCheckinAt().toString());
+            m.put("checkinAt", AppTime.isoUtc(c.getCheckinAt()));
             m.put("message", c.getMessage());
             return m;
         }).collect(java.util.stream.Collectors.toList());
@@ -797,7 +740,8 @@ public class AdminController {
     }
 
     @PostMapping("/attendance/phrases")
-    public ResponseEntity<AttendancePhrase> createPhrase(@RequestBody Map<String, String> body) {
+    public ResponseEntity<AttendancePhrase> createPhrase(@RequestBody Map<String, String> body, Authentication authentication) {
+        getAdminUser(authentication);
         AttendancePhrase p = new AttendancePhrase();
         p.setPhrase(body.get("phrase"));
         p.setCategory(body.getOrDefault("category", "GENERAL"));
@@ -805,7 +749,8 @@ public class AdminController {
     }
 
     @PutMapping("/attendance/phrases/{id}")
-    public ResponseEntity<AttendancePhrase> updatePhrase(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+    public ResponseEntity<AttendancePhrase> updatePhrase(@PathVariable Long id, @RequestBody Map<String, Object> body, Authentication authentication) {
+        getAdminUser(authentication);
         AttendancePhrase p = attendancePhraseRepository.findById(id)
                 .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
         if (body.containsKey("phrase")) p.setPhrase((String) body.get("phrase"));
@@ -815,19 +760,22 @@ public class AdminController {
     }
 
     @DeleteMapping("/attendance/phrases/{id}")
-    public ResponseEntity<Void> deletePhrase(@PathVariable Long id) {
+    public ResponseEntity<Void> deletePhrase(@PathVariable Long id, Authentication authentication) {
+        getAdminUser(authentication);
         attendancePhraseRepository.deleteById(id);
         return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/attendance/phrases")
-    public ResponseEntity<List<AttendancePhrase>> listPhrases() {
+    public ResponseEntity<List<AttendancePhrase>> listPhrases(Authentication authentication) {
+        getAdminUser(authentication);
         return ResponseEntity.ok(attendancePhraseRepository.findAll());
     }
 
     @GetMapping("/attendance/deliveries")
     public ResponseEntity<List<com.vgc.dto.AdminAttendanceDeliveryDto>> listAttendanceDeliveries(
-            @RequestParam(defaultValue = "PENDING") String status) {
+            @RequestParam(defaultValue = "PENDING") String status, Authentication authentication) {
+        getAdminUser(authentication);
         com.vgc.entity.AttendanceDeliveryStatus s =
                 com.vgc.entity.AttendanceDeliveryStatus.valueOf(status);
         return ResponseEntity.ok(attendanceService.listDeliveries(s));
@@ -855,7 +803,8 @@ public class AdminController {
             @RequestParam(required = false, defaultValue = "1.00") String evMultiplier,
             @RequestParam(required = false, defaultValue = "0") int displayOrder,
             @RequestParam(required = false) Boolean guaranteed,
-            @RequestParam(required = false) MultipartFile image) throws IOException {
+            @RequestParam(required = false) MultipartFile image, Authentication authentication) throws IOException {
+        getAdminUser(authentication);
         AdminCreatePrizeRequest req = new AdminCreatePrizeRequest();
         req.setName(name);
         req.setDescription(description);
@@ -885,7 +834,8 @@ public class AdminController {
             @RequestParam(required = false) Boolean active,
             @RequestParam(required = false) Integer displayOrder,
             @RequestParam(required = false) Boolean guaranteed,
-            @RequestParam(required = false) MultipartFile image) throws IOException {
+            @RequestParam(required = false) MultipartFile image, Authentication authentication) throws IOException {
+        getAdminUser(authentication);
         AdminUpdatePrizeRequest req = new AdminUpdatePrizeRequest();
         req.setName(name);
         req.setDescription(description);
@@ -905,19 +855,22 @@ public class AdminController {
     }
 
     @DeleteMapping("/gacha/prizes/{id}")
-    public ResponseEntity<Void> deactivateGachaPrize(@PathVariable Long id) {
+    public ResponseEntity<Void> deactivateGachaPrize(@PathVariable Long id, Authentication authentication) {
+        getAdminUser(authentication);
         gachaService.deactivatePrize(id);
         return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/gacha/prizes")
-    public ResponseEntity<List<Map<String, Object>>> listAllGachaPrizes() {
+    public ResponseEntity<List<Map<String, Object>>> listAllGachaPrizes(Authentication authentication) {
+        getAdminUser(authentication);
         return ResponseEntity.ok(gachaService.listAllPrizes());
     }
 
     @GetMapping("/gacha/deliveries")
     public ResponseEntity<List<com.vgc.dto.AdminDeliveryDto>> listDeliveries(
-            @RequestParam(defaultValue = "PENDING") String status) {
+            @RequestParam(defaultValue = "PENDING") String status, Authentication authentication) {
+        getAdminUser(authentication);
         com.vgc.entity.GachaDeliveryStatus deliveryStatus =
                 com.vgc.entity.GachaDeliveryStatus.valueOf(status);
         return ResponseEntity.ok(gachaService.listDeliveries(deliveryStatus));
@@ -935,15 +888,17 @@ public class AdminController {
 
     @GetMapping("/gacha/stats")
     public ResponseEntity<Map<String, Object>> gachaStats(
-            @RequestParam String from, @RequestParam String to) {
-        LocalDateTime fromDt = LocalDate.parse(from).atStartOfDay();
-        LocalDateTime toDt = LocalDate.parse(to).atTime(23, 59, 59);
+            @RequestParam String from, @RequestParam String to, Authentication authentication) {
+        getAdminUser(authentication);
+        LocalDateTime fromDt = AppTime.kstDayRangeUtc(LocalDate.parse(from))[0];
+        LocalDateTime toDt = AppTime.kstDayRangeUtc(LocalDate.parse(to))[1].minusSeconds(1);
         return ResponseEntity.ok(gachaService.getStats(fromDt, toDt));
     }
 
     @GetMapping("/gacha/simulate")
     public ResponseEntity<Map<String, Object>> simulateEv(
-            @RequestParam Long prizeId, @RequestParam java.math.BigDecimal ev) {
+            @RequestParam Long prizeId, @RequestParam java.math.BigDecimal ev, Authentication authentication) {
+        getAdminUser(authentication);
         return ResponseEntity.ok(gachaService.simulateEv(prizeId, ev));
     }
 

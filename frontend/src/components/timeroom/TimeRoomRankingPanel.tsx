@@ -7,6 +7,7 @@ import { xmasBtn, xmasModal, xmasNotice, xmasNoticeOnDark } from "./christmas/th
 import {
   timeRoomRanking,
   timeRoomRankingTop,
+  newIdempotencyKey,
   TimeRoomError,
   type TimeRoomState,
   type TimeRoomRankingList,
@@ -120,6 +121,8 @@ export default function TimeRoomRankingPanel({
   const remains = [1, 2, 3].map(remainMsOf);
   const unlockedKey = remains.map((r) => (r > 0 ? 1 : 0)).join("");
   const wasUnlockedKeyRef = useRef("000");
+  // 사용자 의도(탭+순위)당 하나의 Idempotency-Key. 성공/확정 실패 후에만 갱신
+  const topKeyRef = useRef<{ sig: string; key: string } | null>(null);
   useEffect(() => {
     // 해제 중이던 순위가 만료되면 목록을 다시 불러와 점수를 다시 가린다
     const prev = wasUnlockedKeyRef.current;
@@ -137,7 +140,12 @@ export default function TimeRoomRankingPanel({
       setLoading(true);
       setError(null);
 
-      const result = await timeRoomRankingTop(eventId, activeTab, confirmation.rank);
+      const sig = `${eventId}:${activeTab}:${confirmation.rank}`;
+      if (!topKeyRef.current || topKeyRef.current.sig !== sig) {
+        topKeyRef.current = { sig, key: newIdempotencyKey() };
+      }
+      const result = await timeRoomRankingTop(eventId, activeTab, confirmation.rank, topKeyRef.current.key);
+      topKeyRef.current = null;
 
       // state 갱신
       onStateChange({
@@ -148,6 +156,8 @@ export default function TimeRoomRankingPanel({
       await fetchRankingList(activeTab);
       setConfirmation({ type: null, questKey: "", cost: 0, rank: 1 });
     } catch (err) {
+      // 확정 실패(재시도 불가)면 키를 버리고, 네트워크/일시 오류면 같은 키로 다시 시도하게 둔다
+      if (err instanceof TimeRoomError && !err.retryable) topKeyRef.current = null;
       const msg =
         err instanceof TimeRoomError
           ? err.message

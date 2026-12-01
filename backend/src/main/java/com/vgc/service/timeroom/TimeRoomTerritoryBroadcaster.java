@@ -1,5 +1,6 @@
 package com.vgc.service.timeroom;
 
+import com.vgc.util.AppTime;
 import com.vgc.repository.event.EventRepository;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
@@ -12,7 +13,6 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -31,7 +31,6 @@ import java.util.concurrent.TimeUnit;
 @Component
 public class TimeRoomTerritoryBroadcaster {
     private static final Logger log = LoggerFactory.getLogger(TimeRoomTerritoryBroadcaster.class);
-    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
     private final SimpMessagingTemplate messaging;
     private final EventRepository eventRepository;
@@ -70,12 +69,12 @@ public class TimeRoomTerritoryBroadcaster {
             readTx.executeWithoutResult(status -> {
                 var event = eventRepository.findById(eventId).orElse(null);
                 if (event == null) return;
-                LocalDateTime now = LocalDateTime.now(KST);
+                LocalDateTime now = AppTime.nowUtc();
                 List<TimeRoomTerritoryService.TimeRoomTerritoryBoardDto.CellInfo> cells =
                     territoryService.loadCells(eventId, now);
                 messaging.convertAndSend("/topic/time-room/" + eventId + "/territory", Map.of(
-                    "serverNowMs", now.atZone(KST).toInstant().toEpochMilli(),
-                    "endAtMs", event.getEndAt().atZone(KST).toInstant().toEpochMilli(),
+                    "serverNowMs", AppTime.toEpochMs(now),
+                    "endAtMs", AppTime.toEpochMs(event.getEndAt()),
                     "cells", cells,
                     "myHoldMs", 0L,
                     "myCellCount", 0));

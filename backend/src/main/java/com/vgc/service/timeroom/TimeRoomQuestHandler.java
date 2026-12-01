@@ -33,4 +33,21 @@ public interface TimeRoomQuestHandler {
     default Double tieBreakPenalty(TimeRoomAttemptContext ctx, Map<String, Object> submission) {
         return null;
     }
+
+    /**
+     * 감사 기록(_audit.submission)에 남길 제출 본문. 기본은 클라이언트가 보낸 그대로.
+     * 서버가 따로 기록한 값으로 채점하는 퀘스트(기억의 조각 뒤집기, 숫자판 칸 번호)는 서버 기록 기준으로 바꿔 돌려준다.
+     * 입력 로그 검토(TimeRoomSuspicionService)와 동점 비교(tieBreakPenalty)가 이 본문을 다시 읽는다.
+     */
+    default Map<String, Object> canonicalSubmission(TimeRoomAttemptContext ctx, Map<String, Object> submission) {
+        return submission;
+    }
+
+    /**
+     * 시작 payload 가 이전 계약(배치/정답이 클라이언트에 노출되던 형식)으로 발급된 것인가.
+     * 시작 전 시도를 무료로 다시 입장시킬 때 payload 를 재사용하되, 이런 과거 payload 만 새로 발급한다.
+     */
+    default boolean isLegacyPayload(Map<String, Object> payload) {
+        return false;
+    }
 }

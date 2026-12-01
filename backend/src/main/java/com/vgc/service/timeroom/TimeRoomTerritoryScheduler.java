@@ -1,5 +1,6 @@
 package com.vgc.service.timeroom;
 
+import com.vgc.util.AppTime;
 import com.vgc.entity.event.Event;
 import com.vgc.repository.event.EventRepository;
 import org.slf4j.Logger;
@@ -8,7 +9,6 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 
 /**
  * 점령전 점수 동기화. 15초마다 진행 중(또는 종료 후 10분 이내) TIME_ROOM 이벤트의 TERRITORY 점수를 다시 계산한다.
@@ -31,7 +31,7 @@ public class TimeRoomTerritoryScheduler {
 
     @Scheduled(fixedDelay = 15000, initialDelay = 20000)
     public void syncTerritoryScores() {
-        LocalDateTime since = LocalDateTime.now(ZoneId.of("Asia/Seoul")).minusMinutes(10);
+        LocalDateTime since = AppTime.nowUtc().minusMinutes(10);
         try {
             for (Event e : eventRepository.findTimeRoomEventsForTerritorySync(since)) {
                 try {

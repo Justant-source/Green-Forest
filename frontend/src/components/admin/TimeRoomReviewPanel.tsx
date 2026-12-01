@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { nickWithName } from "@/lib/displayName";
+import { formatKstDateTime } from "@/lib/datetime";
 import { BASE_URL, authHeaders } from "@/lib/events/api";
 import { timeRoomAdminApi, AttemptAuditDetail } from "@/lib/timeroom/adminApi";
+import { PLAYABLE_QUEST_KEYS } from "@/lib/timeroom/questTypes";
 import TimeRoomWishGradesPanel from "@/components/admin/TimeRoomWishGradesPanel";
 import TimeRoomBestWishesPanel from "@/components/admin/TimeRoomBestWishesPanel";
 
@@ -99,7 +101,7 @@ interface SuspicionResponse {
 
 /* ───────── 상수 · 헬퍼 ───────── */
 
-const QUEST_KEYS = ["MEMORY_CARDS", "STOP_WATCH", "NUMBER_GRID", "TERRITORY"] as const;
+const QUEST_KEYS = PLAYABLE_QUEST_KEYS;
 const FALLBACK_TITLE: Record<string, string> = {
   MEMORY_CARDS: "기억의 조각",
   STOP_WATCH: "초침 멈추기",
@@ -111,8 +113,7 @@ const REASON_MAX = 300;
 
 function fmtDate(iso: string | null | undefined): string {
   if (!iso) return "-";
-  const d = new Date(iso);
-  return isNaN(d.getTime()) ? iso : d.toLocaleString("ko-KR");
+  return formatKstDateTime(iso) || iso;
 }
 
 function fmtScore(v: number | null | undefined): string {
@@ -351,6 +352,12 @@ export default function TimeRoomReviewPanel({
     if (exclusionLocked) return;
     const reason = askReason();
     if (!reason) return;
+    if (
+      !window.confirm(
+        `${nickWithName(row.nickname, row.name)} 님을 ${questTitle}에서 제외합니다.\n\n사유: ${reason}\n\n이 사용자의 모든 시도가 순위에서 빠집니다. 계속하시겠습니까?`
+      )
+    )
+      return;
     await runMutation(
       () => reviewApi.createExclusion(eventId, { questKey, userId: row.userId, reason }),
       `사용자 제외 완료`

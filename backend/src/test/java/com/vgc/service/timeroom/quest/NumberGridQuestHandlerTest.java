@@ -37,6 +37,7 @@ class NumberGridQuestHandlerTest {
         assertNotNull(payload);
         assertTrue(payload.containsKey("layout"));
         assertTrue(payload.containsKey("_correctSequence"));
+        assertEquals(Boolean.TRUE, payload.get("_cellTaps"));
 
         @SuppressWarnings("unchecked")
         List<Integer> layout = (List<Integer>) payload.get("layout");
@@ -62,7 +63,27 @@ class NumberGridQuestHandlerTest {
         LocalDateTime start = LocalDateTime.now();
         LocalDateTime end = start.plusNanos(elapsedMs * 1_000_000L);
         TimeRoomAttemptContext ctx = new TimeRoomAttemptContext(1L, 1L, 1L, 1, start, end, payload);
-        return handler.score(ctx, Map.of("taps", taps, "completed", true));
+        return handler.score(ctx, cellSubmission(payload, taps, 400));
+    }
+
+    /** 숫자 터치 순서를 서버 layout 기준 칸 번호(cells)로 바꾸고 터치 시각(gapMs 간격)을 붙인다. 범위 밖 숫자는 칸 99 로 둔다. */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> cellSubmission(Map<String, Object> payload, List<Integer> taps, long gapMs) {
+        List<Integer> layout = (List<Integer>) payload.get("layout");
+        List<Integer> cells = new java.util.ArrayList<>();
+        List<Long> times = new java.util.ArrayList<>();
+        long t = 0;
+        for (int n : taps) {
+            int idx = layout.indexOf(n);
+            cells.add(idx < 0 ? 99 : idx);
+            t += gapMs;
+            times.add(t);
+        }
+        Map<String, Object> sub = new HashMap<>();
+        sub.put("cells", cells);
+        sub.put("tapTimes", times);
+        sub.put("completed", true);
+        return sub;
     }
 
     private static List<Integer> cleanTaps() {
@@ -159,9 +180,7 @@ class NumberGridQuestHandlerTest {
         LocalDateTime start = LocalDateTime.now();
         LocalDateTime end = start.plusNanos(serverMs * 1_000_000L);
         TimeRoomAttemptContext ctx = new TimeRoomAttemptContext(1L, 1L, 1L, 1, start, end, payload);
-        Map<String, Object> submission = new HashMap<>();
-        submission.put("taps", cleanTaps());
-        submission.put("completed", true);
+        Map<String, Object> submission = cellSubmission(payload, cleanTaps(), 400);
         if (clientElapsedMs != null) {
             submission.put("clientElapsedMs", clientElapsedMs);
         }
@@ -194,6 +213,72 @@ class NumberGridQuestHandlerTest {
         assertEquals(0, scoreWithClient(4_000, 4_000L, Boolean.TRUE));
         // server 4s, not begun, client 9s -> 서버 4s 사용 -> 0
         assertEquals(0, scoreWithClient(4_000, 9_000L, Boolean.FALSE));
+    }
+
+    @Test
+    void testCellIndexIsMappedThroughStoredLayout() {
+        // 칸 번호를 배치에 따라 숫자로 바꿔 채점한다: 숫자 1 이 있는 칸을 눌러야 1 로 인정
+        TimeRoomAttemptContext c0 = new TimeRoomAttemptContext(1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of());
+        Map<String, Object> payload = handler.start(c0);
+        LocalDateTime start = LocalDateTime.now();
+        TimeRoomAttemptContext ctx = new TimeRoomAttemptContext(1L, 1L, 1L, 1, start, start.plusSeconds(10), payload);
+        Map<String, Object> ordered = cellSubmission(payload, cleanTaps(), 400);
+        assertEquals(1000, handler.score(ctx, ordered));
+        // 칸 0..24 를 화면 순서대로 누르면(배치를 무시한 순서) 거의 확실히 완주하지 못한다 -> 0
+        List<Integer> cells = new java.util.ArrayList<>();
+        for (int i = 0; i < 25; i++) cells.add(i);
+        Map<String, Object> raw = new HashMap<>(ordered);
+        raw.put("cells", cells);
+        assertEquals(0, handler.score(ctx, raw));
+    }
+
+    @Test
+    void testLegacyTapsRejectedForNewContractAttempt() {
+        TimeRoomAttemptContext c0 = new TimeRoomAttemptContext(1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of());
+        Map<String, Object> payload = handler.start(c0);
+        LocalDateTime start = LocalDateTime.now();
+        TimeRoomAttemptContext ctx = new TimeRoomAttemptContext(1L, 1L, 1L, 1, start, start.plusSeconds(10), payload);
+        assertEquals(0, handler.score(ctx, Map.of("taps", cleanTaps(), "completed", true)));
+    }
+
+    @Test
+    void testMissingTapTimesIsZero() {
+        TimeRoomAttemptContext c0 = new TimeRoomAttemptContext(1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of());
+        Map<String, Object> payload = handler.start(c0);
+        LocalDateTime start = LocalDateTime.now();
+        TimeRoomAttemptContext ctx = new TimeRoomAttemptContext(1L, 1L, 1L, 1, start, start.plusSeconds(10), payload);
+        Map<String, Object> sub = cellSubmission(payload, cleanTaps(), 400);
+        sub.remove("tapTimes");
+        assertEquals(0, handler.score(ctx, sub));
+    }
+
+    @Test
+    void testImpossiblyFastTapsAreZeroAndFlagged() {
+        TimeRoomAttemptContext c0 = new TimeRoomAttemptContext(1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of());
+        Map<String, Object> payload = handler.start(c0);
+        LocalDateTime start = LocalDateTime.now();
+        TimeRoomAttemptContext ctx = new TimeRoomAttemptContext(1L, 1L, 1L, 1, start, start.plusSeconds(10), payload);
+        // 터치 간격 50ms(중앙값 < 80ms) -> 불가능
+        Map<String, Object> fast = cellSubmission(payload, cleanTaps(), 50);
+        assertEquals(0, handler.score(ctx, fast));
+        assertEquals(NumberGridQuestHandler.FLAG_IMPOSSIBLE_TIMING, handler.canonicalSubmission(ctx, fast).get("flag"));
+        // 간격 90ms 라 중앙값은 통과하지만 25번이 2.16초 안에 끝남(< 2.5초) -> 불가능
+        Map<String, Object> run = cellSubmission(payload, cleanTaps(), 90);
+        assertEquals(0, handler.score(ctx, run));
+        // 간격 105ms: 25번 2.52초 -> 통과
+        Map<String, Object> ok = cellSubmission(payload, cleanTaps(), 105);
+        assertEquals(1000, handler.score(ctx, ok));
+        assertNull(handler.canonicalSubmission(ctx, ok).get("flag"));
+    }
+
+    @Test
+    void testCanonicalSubmissionAddsServerMappedTaps() {
+        TimeRoomAttemptContext c0 = new TimeRoomAttemptContext(1L, 1L, 1L, 1, LocalDateTime.now(), LocalDateTime.now(), Map.of());
+        Map<String, Object> payload = handler.start(c0);
+        LocalDateTime start = LocalDateTime.now();
+        TimeRoomAttemptContext ctx = new TimeRoomAttemptContext(1L, 1L, 1L, 1, start, start.plusSeconds(10), payload);
+        Map<String, Object> canon = handler.canonicalSubmission(ctx, cellSubmission(payload, cleanTaps(), 400));
+        assertEquals(cleanTaps(), canon.get("taps"));
     }
 
     @Test

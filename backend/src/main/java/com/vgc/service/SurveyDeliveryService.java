@@ -1,5 +1,6 @@
 package com.vgc.service;
 
+import com.vgc.util.AppTime;
 import com.vgc.dto.AdminSurveyDeliveryDto;
 import com.vgc.entity.*;
 import com.vgc.repository.SurveyDeliveryRepository;
@@ -57,7 +58,7 @@ public class SurveyDeliveryService {
             SurveyDeliveryStatus newStatus = SurveyDeliveryStatus.valueOf(status);
             delivery.setDeliveryStatus(newStatus);
             if (newStatus == SurveyDeliveryStatus.DELIVERED) {
-                delivery.setDeliveredAt(LocalDateTime.now());
+                delivery.setDeliveredAt(AppTime.nowUtc());
                 delivery.setDeliveredBy(adminId);
             }
         }

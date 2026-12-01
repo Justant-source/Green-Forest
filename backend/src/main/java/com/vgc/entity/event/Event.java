@@ -1,5 +1,6 @@
 package com.vgc.entity.event;
 
+import com.vgc.util.AppTime;
 import com.vgc.entity.User;
 import com.vgc.entity.event.photobingo.PhotoBingoConfig;
 import jakarta.persistence.*;
@@ -53,14 +54,14 @@ public class Event {
 
     @PrePersist
     protected void onCreate() {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = AppTime.nowUtc();
         this.createdAt = now;
         this.updatedAt = now;
     }
 
     @PreUpdate
     protected void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.nowUtc();
     }
 
     public Long getId() { return id; }

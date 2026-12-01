@@ -1,5 +1,6 @@
 package com.vgc.service.event;
 
+import com.vgc.util.AppTime;
 import com.vgc.dto.event.CreateEventRequest;
 import com.vgc.entity.User;
 import com.vgc.entity.event.Event;
@@ -36,7 +37,7 @@ class EventServiceTimeRoomWindowTest {
         if (TimeRoomPolicy.QUEST_OPEN_HOURS.isEmpty()) return; // OPEN_ALL 환경은 검증 대상 없음
         when(eventRepository.save(any(Event.class))).thenAnswer(i -> i.getArgument(0));
         Event created = service.createEvent(
-                timeRoom(LocalDateTime.of(2026, 11, 30, 8, 0), LocalDateTime.of(2026, 11, 30, 23, 59)),
+                timeRoom(AppTime.fromKstWall(LocalDateTime.of(2026, 11, 30, 8, 0)), AppTime.fromKstWall(LocalDateTime.of(2026, 11, 30, 23, 59))),
                 new User());
         assertNotNull(created);
         verify(eventRepository).save(any(Event.class));
@@ -47,7 +48,7 @@ class EventServiceTimeRoomWindowTest {
         if (TimeRoomPolicy.QUEST_OPEN_HOURS.isEmpty()) return;
         when(eventRepository.save(any(Event.class))).thenAnswer(i -> i.getArgument(0));
         assertNotNull(service.createEvent(
-                timeRoom(LocalDateTime.of(2026, 11, 30, 8, 0), LocalDateTime.of(2026, 12, 1, 0, 0)),
+                timeRoom(AppTime.fromKstWall(LocalDateTime.of(2026, 11, 30, 8, 0)), AppTime.fromKstWall(LocalDateTime.of(2026, 12, 1, 0, 0))),
                 new User()));
     }
 
@@ -56,7 +57,7 @@ class EventServiceTimeRoomWindowTest {
         if (TimeRoomPolicy.QUEST_OPEN_HOURS.isEmpty()) return;
         ResponseStatusException e = assertThrows(ResponseStatusException.class, () ->
                 service.createEvent(
-                        timeRoom(LocalDateTime.of(2026, 11, 30, 10, 0), LocalDateTime.of(2026, 11, 30, 23, 59)),
+                        timeRoom(AppTime.fromKstWall(LocalDateTime.of(2026, 11, 30, 10, 0)), AppTime.fromKstWall(LocalDateTime.of(2026, 11, 30, 23, 59))),
                         new User()));
         assertEquals(HttpStatus.BAD_REQUEST, e.getStatusCode());
         verify(eventRepository, never()).save(any());

@@ -155,9 +155,9 @@ public class PlantGrowthService {
         map.put("commentsReceived", growth != null ? growth.getCommentsReceived() : 0);
         map.put("praisesReceived", growth != null ? growth.getPraisesReceived() : 0);
         map.put("lastGrownAt", growth != null && growth.getLastGrownAt() != null
-                ? growth.getLastGrownAt().toString() : null);
+                ? AppTime.isoUtc(growth.getLastGrownAt()) : null);
 
-        LocalDateTime[] todayRange = AppTime.todayKstDayRange();
+        LocalDateTime[] todayRange = AppTime.todayKstDayRangeUtc();
         LocalDateTime startOfDay = todayRange[0];
         LocalDateTime startOfNextDay = todayRange[1];
         Map<String, Object> todayCaps = new LinkedHashMap<>();
@@ -196,7 +196,7 @@ public class PlantGrowthService {
 
         if (dailyCapReason != null && DAILY_CAP.containsKey(dailyCapReason)) {
             int cap = DAILY_CAP.get(dailyCapReason);
-            LocalDateTime[] todayRange = AppTime.todayKstDayRange();
+            LocalDateTime[] todayRange = AppTime.todayKstDayRangeUtc();
             int alreadyToday = scoreLogRepository.sumDailyByReason(
                 userId, dailyCapReason,
                 todayRange[0],
@@ -246,7 +246,7 @@ public class PlantGrowthService {
         int oldStage = growth.getStage();
         if (newStage > oldStage) {
             growth.setStage(newStage);
-            growth.setLastGrownAt(LocalDateTime.now());
+            growth.setLastGrownAt(AppTime.nowUtc());
             growth.setLastStageUpScore(growth.getGrowthScore());
 
             try {
@@ -255,7 +255,7 @@ public class PlantGrowthService {
                     NotificationType.ANNOUNCEMENT,
                     "🌱 식물이 자랐어요!",
                     LABELS[newStage] + " 단계로 성장했어요!",
-                    null, null
+                    null
                 );
             } catch (Exception e) {
                 log.warn("STAGE_UP notification failed", e);

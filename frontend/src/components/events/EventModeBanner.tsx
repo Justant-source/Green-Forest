@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useEventMode } from "@/context/EventModeContext";
-import { parseKstWall, parseServerInstant } from "@/lib/datetime";
+import { parseServerInstant } from "@/lib/datetime";
 import { GiftBox, Rudolph, Santa, Snowfall, StringLights } from "@/components/timeroom/christmas/ChristmasDecor";
 import { IconClock } from "@/components/timeroom/christmas/XmasIcons";
 
@@ -84,8 +84,7 @@ export default function EventModeBanner() {
         ? event.photoExhibitionConfig.votingEnd
         : event.endAt;
 
-  // 시간의 방의 endAt 은 KST 벽시계 값이다(허브 화면과 같은 해석). UTC 로 읽으면 남은 시간이 9시간 길게 나온다.
-  const endMs = (timeRoom ? parseKstWall(deadline) : parseServerInstant(deadline))?.getTime() ?? 0;
+  const endMs = parseServerInstant(deadline)?.getTime() ?? 0;
   const { days, hours, minutes, totalSec } = formatRemaining(endMs - now.getTime());
   const urgent = totalSec <= 3600;
   const voting = phase === "VOTING";

@@ -1,5 +1,6 @@
 package com.vgc.service.event;
 
+import com.vgc.util.AppTime;
 import com.vgc.dto.event.CreateEventRequest;
 import com.vgc.entity.User;
 import com.vgc.entity.event.Event;
@@ -122,7 +123,7 @@ public class EventService {
     public EventResponse response(Event event) {
         if (event.getType() != EventType.PHOTO_EXHIBITION) return EventResponse.from(event);
         PhotoExhibitionConfig config = exhibitionConfigRepository.findByEventId(event.getId()).orElseThrow();
-        LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
+        LocalDateTime now = AppTime.nowUtc();
         return EventResponse.from(event, config,
                 PhotoExhibitionPhaseResolver.resolve(config, event.getStatus(), now), now);
     }

@@ -23,7 +23,7 @@ python3 scripts/lint_docs.py
 
 ## 스택 (코드)
 
-- Backend: Spring Boot 3.2, **Java 17**, Gradle. Node/Python으로 바꾸지 않는다.
+- Backend: Spring Boot 3.2, **소스 레벨 Java 17** (`backend/build.gradle`), 빌드·실행은 JDK/JRE 21 이미지(`eclipse-temurin:21`, `backend/Dockerfile`). 이미지 교체 여부는 후속 결정. Gradle. Node/Python으로 바꾸지 않는다.
 - Frontend: Next.js App Router. Pages Router 금지.
 - Database: MySQL 8.0 (`vgc_db_dev` `:3308` / `vgc_db` 내부 `:3306`). PostgreSQL 금지.
 - Security: Spring Security 6 + JWT. `requestMatchers` 와일드카드는 경로 **끝**에만.
@@ -57,6 +57,6 @@ python3 scripts/lint_docs.py
 3. prod DB: `ddl-auto=validate`. ENUM / DATETIME(6). Flyway 스타터 없음.
 4. 실사용자 비밀번호 테스트 변경 금지 (`gm`/`admin`만).
 5. `NEXT_PUBLIC_API_BASE_URL`은 Cloudflare 도메인만. `frontend/.env.production` 삭제 금지. `green-forest-key.pem` 금지.
-6. 환경 이름은 `dev`/`prod`만. `application-prd.properties`는 미사용.
+6. 환경 이름은 `dev`/`prod`만. `application-prd.properties`는 2026-12-01 삭제됨(프로필 `prd` 사용 금지).
 7. 지시 외 과잉 리팩터·추측 구현 금지. 모르면 질문.
 8. 완료 보고는 수정한 파일과 라인.

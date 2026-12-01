@@ -52,7 +52,7 @@ public class SnackCatalogSyncService {
 
         CatalogSyncRun run = new CatalogSyncRun();
         run.setStatus(CatalogSyncStatus.RUNNING);
-        run.setStartedAt(AppTime.nowKst());
+        run.setStartedAt(AppTime.nowUtc());
         run.setStartedBy(admin);
         run = syncRunRepository.save(run);
 
@@ -69,7 +69,7 @@ public class SnackCatalogSyncService {
             return run;
         }
 
-        LocalDateTime seenAt = AppTime.nowKst();
+        LocalDateTime seenAt = AppTime.nowUtc();
         Map<SnackSsgCategory, Set<String>> idsByCategory = new EnumMap<>(SnackSsgCategory.class);
         Map<SnackSsgCategory, Integer> orderByCategory = new EnumMap<>(SnackSsgCategory.class);
         for (SsgParsedItem item : parsed) {
@@ -94,7 +94,7 @@ public class SnackCatalogSyncService {
         }
 
         run.setStatus(CatalogSyncStatus.SUCCESS);
-        run.setFinishedAt(AppTime.nowKst());
+        run.setFinishedAt(AppTime.nowUtc());
         run.setItemCount(parsed.size());
         run.setErrorMessage(null);
         return syncRunRepository.save(run);
@@ -185,13 +185,13 @@ public class SnackCatalogSyncService {
 
     private void fail(CatalogSyncRun run, String message) {
         run.setStatus(CatalogSyncStatus.FAIL);
-        run.setFinishedAt(AppTime.nowKst());
+        run.setFinishedAt(AppTime.nowUtc());
         run.setErrorMessage(truncate(message));
         syncRunRepository.save(run);
     }
 
     private static String formatTime(LocalDateTime time) {
-        return time == null ? null : time.toString();
+        return AppTime.isoUtc(time);
     }
 
     private static String truncate(String message) {

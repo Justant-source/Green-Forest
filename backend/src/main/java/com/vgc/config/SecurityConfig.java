@@ -115,8 +115,7 @@ public class SecurityConfig {
                         // 8-3. 식물 성장 - 인증 필요
                         .requestMatchers("/api/plant/**").authenticated()
 
-                        // 8. 퀘스트, 알림 - 인증 필요
-                        .requestMatchers("/api/quests/**").authenticated()
+                        // 8. 알림 - 인증 필요
                         .requestMatchers("/api/notifications/**").authenticated()
 
                         // 8-5. 이벤트(사진 빙고 등 타임어택 활동) - mode/list/detail 공개, 참여는 인증 필요
@@ -149,7 +148,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/categories/request").authenticated()
                         .requestMatchers("/api/profile/**").authenticated()
                         .requestMatchers("/api/requests/**").authenticated()
-                        .requestMatchers("/api/admin/**").authenticated()
+                        // 모든 /api/admin/** 는 ADMIN 전용 (JwtAuthenticationFilter 가 role=ADMIN 에 ROLE_ADMIN 부여)
+                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
 
                         // 11. 그 외 모든 요청 - 인증 필요
                         .anyRequest().authenticated()

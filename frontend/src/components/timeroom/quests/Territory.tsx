@@ -30,6 +30,15 @@ function authHeaders(): HeadersInit {
   return h;
 }
 
+class HttpError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = "HttpError";
+  }
+}
+
+const FETCH_TIMEOUT_MS = 8000;
+
 async function handle<T>(res: Response): Promise<T> {
   if (!res.ok) {
     let msg = "요청에 실패했습니다.";
@@ -39,7 +48,7 @@ async function handle<T>(res: Response): Promise<T> {
     } catch {
       /* ignore */
     }
-    throw new Error(msg);
+    throw new HttpError(msg, res.status);
   }
   if (res.status === 204) return undefined as unknown as T;
   return res.json() as Promise<T>;
@@ -73,6 +82,11 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>("");
   const [claimingCell, setClaimingCell] = useState<number | null>(null);
+  const [notice, setNotice] = useState<string>(""); // 짧은 비차단 안내(자동으로 사라짐)
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const claimInFlightRef = useRef(false); // 클로저가 낡아도 중복 탭을 막는 진행 중 가드
+  const fetchAbortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
   const [wsConnected, setWsConnected] = useState(false);
   const lastOkRef = useRef<number>(0); // 마지막으로 서버 응답을 받은 시각(폴링/푸시/점령)
   const [clockOffset, setClockOffset] = useState(0); // server time - client time
@@ -84,16 +98,28 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
   const shownMsRef = useRef<Map<number, { ms: number; at: number }>>(new Map()); // 사용자별 마지막 표시값(뒤로 튀지 않게)
   const lastFetchInFlightRef = useRef(false);
 
+  const showNotice = useCallback((msg: string) => {
+    setNotice(msg);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => setNotice(""), 3000);
+  }, []);
+
   // Fetch territory state
   const fetchTerritory = useCallback(async () => {
     if (lastFetchInFlightRef.current) return; // Skip if previous fetch still in flight
     lastFetchInFlightRef.current = true;
+    // 응답이 멎은 요청 하나가 폴링 전체를 막지 않도록 타임아웃을 둔다
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+    const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
     try {
       const res = await fetch(`${BASE_URL}/time-room/${eventId}/territory`, {
         cache: "no-store",
         headers: authHeaders(),
+        signal: controller.signal,
       });
       const data = await handle<TerritoryState>(res);
+      if (!mountedRef.current) return;
 
       // Update clock offset for countdown accuracy
       setClockOffset(data.serverNowMs - Date.now());
@@ -106,8 +132,15 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
       lastOkRef.current = Date.now();
       setError("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "데이터를 불러올 수 없습니다.");
+      if (!mountedRef.current) return;
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setError("서버 응답이 늦어지고 있어요. 다시 시도 중이에요.");
+      } else {
+        setError(err instanceof Error ? err.message : "데이터를 불러올 수 없습니다.");
+      }
     } finally {
+      clearTimeout(timeoutId);
+      if (fetchAbortRef.current === controller) fetchAbortRef.current = null;
       lastFetchInFlightRef.current = false;
     }
   }, [eventId]);
@@ -116,7 +149,7 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
   const handleClaimCell = useCallback(
     async (cellIdx: number, trusted: boolean) => {
       if (!state || !userId) return;
-      if (claimingCell !== null) return; // Prevent double submit
+      if (claimInFlightRef.current) return; // Prevent double submit (ref: deps 에 안 넣어도 항상 최신)
 
       const cell = state.cells[cellIdx];
       if (cell?.ownerId === userId) return; // Don't allow tapping own cell
@@ -127,6 +160,7 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
       }
       if (now >= state.endAtMs) return; // Event ended
 
+      claimInFlightRef.current = true;
       setClaimingCell(cellIdx);
       try {
         const res = await fetch(`${BASE_URL}/time-room/${eventId}/territory/claim`, {
@@ -136,7 +170,7 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
         });
         if (res.status === 403) {
           const body = await res.json().catch(() => ({}));
-          const msg = body?.message || "17:00까지 점령이 불가능합니다.";
+          const msg = body?.message || "지금은 점령할 수 없습니다.";
           setError(msg);
           return;
         }
@@ -145,13 +179,30 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
         setState(data);
         setError("");
       } catch (err) {
-        setError(err instanceof Error ? err.message : "칸 차지에 실패했습니다.");
+        if (err instanceof HttpError && err.status === 409) {
+          // 409 = 내 화면의 보드가 낡았다는 뜻. 최신 보드를 다시 받아온다.
+          showNotice("다른 사람이 먼저 차지했어요. 판을 새로 불러왔어요.");
+          fetchTerritory();
+        } else {
+          setError(err instanceof Error ? err.message : "칸 차지에 실패했습니다.");
+          fetchTerritory();
+        }
       } finally {
-        setClaimingCell(null);
+        claimInFlightRef.current = false;
+        if (mountedRef.current) setClaimingCell(null);
       }
     },
-    [state, userId, eventId, clockOffset]
+    [state, userId, eventId, clockOffset, fetchTerritory, showNotice]
   );
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+      fetchAbortRef.current?.abort();
+    };
+  }, []);
 
   // Setup WebSocket
   useEffect(() => {
@@ -172,23 +223,24 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
         setClockOffset(wsData.serverNowMs - Date.now());
         setWsConnected(true);
         setState((prev) => {
-          if (prev && wsData.serverNowMs < prev.serverNowMs) return prev;
-          // Merge with personal fields from last state
-          const newState = {
+          // 푸시에는 개인 필드가 없으므로 첫 개인 응답(폴링) 전에는 반영하지 않는다
+          if (!prev) return prev;
+          if (wsData.serverNowMs < prev.serverNowMs) return prev;
+          // 푸시가 실제로 싣는 필드(serverNowMs, endAtMs, cells)만 받는다. 나머지 개인 필드는 직전 값 유지.
+          // 내 누적 시간 기준값(myHoldMs)은 기준 시각(serverNowMs)과 짝이므로, 시각을 옮길 때 같이 옮겨
+          // 새 시각 + 옛 누적값 조합(화면이 튐)이 생기지 않게 한다.
+          const prevMyCells = prev.cells.filter((c) => c.ownerId === userId).length;
+          const prevAt = Math.min(prev.serverNowMs, prev.endAtMs);
+          const newAt = Math.min(wsData.serverNowMs, prev.endAtMs);
+          const advancedHoldMs = prev.myHoldMs + prevMyCells * Math.max(0, newAt - prevAt);
+          const newState: TerritoryState = {
             ...prev,
-            ...wsData,
-            myCellCount: prev?.myCellCount ?? 0,
-            myHoldMs: prev?.myHoldMs ?? 0,
-            myCooldownUntilMs: prev?.myCooldownUntilMs ?? null,
-            myScore: prev?.myScore ?? null,
-            scoreFinal: prev?.scoreFinal ?? false,
-            lockSeconds: prev?.lockSeconds ?? 10,
-            cooldownSeconds: prev?.cooldownSeconds ?? 3,
-            maxCells: prev?.maxCells ?? 4,
-          } as TerritoryState;
-          // Derive myCellCount from cells
-          newState.myCellCount = newState.cells.filter((c) => c.ownerId === userId).length;
-          // 내 누적 시간 기준값은 직전 개인 응답의 값을 유지(푸시에는 개인 필드가 없음)
+            serverNowMs: wsData.serverNowMs,
+            endAtMs: wsData.endAtMs,
+            cells: wsData.cells,
+            myHoldMs: advancedHoldMs,
+            myCellCount: wsData.cells.filter((c) => c.ownerId === userId).length,
+          };
           return newState;
         });
       } catch {
@@ -244,10 +296,32 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
     };
   }, [fetchTerritory]);
 
-  if (loading || !state) {
-    return (
-      <XmasLoading />
-    );
+  if (!state) {
+    // 첫 조회가 실패했으면 스피너 대신 오류와 다시 시도 버튼을 보여준다
+    if (!loading && error) {
+      return (
+        <div className="flex flex-col items-center gap-3 py-8">
+          <div className={`w-full max-w-sm ${xmasNotice.error}`}>{error}</div>
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              setError("");
+              fetchTerritory().finally(() => {
+                if (mountedRef.current) setLoading(false);
+              });
+            }}
+            className="rounded-xl bg-green-700 px-5 py-2.5 text-sm font-bold text-white active:scale-[0.98]"
+          >
+            다시 시도
+          </button>
+          <button type="button" onClick={onClose} className="text-sm text-gray-600 underline">
+            돌아가기
+          </button>
+        </div>
+      );
+    }
+    return <XmasLoading />;
   }
 
   const now = Date.now() + clockOffset;
@@ -301,6 +375,9 @@ export default function Territory({ onClose, onRanking }: QuestRunnerProps) {
 
       {error && (
         <div className={`w-full max-w-sm mb-3 ${xmasNotice.error}`}>{error}</div>
+      )}
+      {notice && (
+        <div className={`w-full max-w-sm mb-3 ${xmasNotice.success}`} role="status">{notice}</div>
       )}
 
       {/* 쿨다운 막대 */}

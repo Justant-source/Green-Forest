@@ -14,7 +14,6 @@ public class AdminDropTransactionResponse {
     private String reasonLabel;
     private String reasonDetail;
     private Long relatedPostId;
-    private Long relatedQuestId;
     private LocalDateTime createdAt;
 
     public static AdminDropTransactionResponse from(DropTransaction tx) {
@@ -30,7 +29,6 @@ public class AdminDropTransactionResponse {
         r.reasonLabel = tx.getReasonType() != null ? tx.getReasonType().getLabel() : null;
         r.reasonDetail = tx.getReasonDetail();
         r.relatedPostId = tx.getRelatedPostId();
-        r.relatedQuestId = tx.getRelatedQuestId();
         r.createdAt = tx.getCreatedAt();
         return r;
     }
@@ -44,6 +42,5 @@ public class AdminDropTransactionResponse {
     public String getReasonLabel() { return reasonLabel; }
     public String getReasonDetail() { return reasonDetail; }
     public Long getRelatedPostId() { return relatedPostId; }
-    public Long getRelatedQuestId() { return relatedQuestId; }
     public LocalDateTime getCreatedAt() { return createdAt; }
 }

@@ -1,5 +1,6 @@
 package com.vgc.entity;
 
+import com.vgc.util.AppTime;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -19,7 +20,7 @@ public class Notification {
     private User user;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 32, columnDefinition = "varchar(32)")
+    @Column(nullable = false, length = 32)
     private NotificationType type;
 
     @Column(nullable = false, length = 200)
@@ -30,9 +31,6 @@ public class Notification {
 
     @Column(name = "related_post_id")
     private Long relatedPostId;
-
-    @Column(name = "related_quest_id")
-    private Long relatedQuestId;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "related_request_kind")
@@ -46,7 +44,7 @@ public class Notification {
 
     @PrePersist
     protected void onCreate() {
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = AppTime.nowUtc();
     }
 
     // Getters and setters
@@ -62,8 +60,6 @@ public class Notification {
     public void setBody(String body) { this.body = body; }
     public Long getRelatedPostId() { return relatedPostId; }
     public void setRelatedPostId(Long relatedPostId) { this.relatedPostId = relatedPostId; }
-    public Long getRelatedQuestId() { return relatedQuestId; }
-    public void setRelatedQuestId(Long relatedQuestId) { this.relatedQuestId = relatedQuestId; }
     public RequestKind getRelatedRequestKind() { return relatedRequestKind; }
     public void setRelatedRequestKind(RequestKind relatedRequestKind) { this.relatedRequestKind = relatedRequestKind; }
     public boolean isRead() { return read; }

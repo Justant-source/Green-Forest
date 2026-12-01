@@ -1,5 +1,6 @@
 package com.vgc.service.request;
 
+import com.vgc.util.AppTime;
 import com.vgc.entity.NotificationType;
 import com.vgc.entity.RequestKind;
 import com.vgc.entity.RequestRejectReason;
@@ -103,14 +104,13 @@ public class SupplyRequestService {
     public void purchase(Long id) {
         SupplyRequest request = requirePendingForAdmin(id);
         request.setStatus(RequestStatus.PURCHASED);
-        request.setPurchasedAt(LocalDateTime.now());
+        request.setPurchasedAt(AppTime.nowUtc());
         supplyRequestRepository.save(request);
         notificationService.createNotification(
                 request.getUser(),
                 NotificationType.REQUEST,
                 "사무용품 구매 완료",
                 request.getTitle() + " " + request.getQuantity() + "개",
-                null,
                 null,
                 RequestKind.SUPPLY);
     }
@@ -128,7 +128,7 @@ public class SupplyRequestService {
         request.setStatus(RequestStatus.REJECTED);
         request.setRejectReason(reason);
         request.setRejectNote(storedNote);
-        request.setRejectedAt(LocalDateTime.now());
+        request.setRejectedAt(AppTime.nowUtc());
         supplyRequestRepository.save(request);
 
         String body = request.getTitle() + " · " + reason.getLabel();
@@ -140,7 +140,6 @@ public class SupplyRequestService {
                 NotificationType.REQUEST,
                 "사무용품 요청 거절",
                 body,
-                null,
                 null,
                 RequestKind.SUPPLY);
     }

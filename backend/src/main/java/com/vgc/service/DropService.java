@@ -2,8 +2,10 @@ package com.vgc.service;
 
 import com.vgc.entity.*;
 import com.vgc.repository.*;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.vgc.util.AppTime;
 
@@ -18,8 +20,6 @@ public class DropService {
 
     private final DropTransactionRepository dropTransactionRepository;
     private final QuestCompletionLogRepository questCompletionLogRepository;
-    private final QuestCompletionRepository questCompletionRepository;
-    private final QuestRepository questRepository;
     private final PostTagRepository postTagRepository;
     private final UserRepository userRepository;
     private final NotificationService notificationService;
@@ -28,8 +28,6 @@ public class DropService {
 
     public DropService(DropTransactionRepository dropTransactionRepository,
                        QuestCompletionLogRepository questCompletionLogRepository,
-                       QuestCompletionRepository questCompletionRepository,
-                       QuestRepository questRepository,
                        PostTagRepository postTagRepository,
                        UserRepository userRepository,
                        NotificationService notificationService,
@@ -37,8 +35,6 @@ public class DropService {
                        ActivityLogService activityLogService) {
         this.dropTransactionRepository = dropTransactionRepository;
         this.questCompletionLogRepository = questCompletionLogRepository;
-        this.questCompletionRepository = questCompletionRepository;
-        this.questRepository = questRepository;
         this.postTagRepository = postTagRepository;
         this.userRepository = userRepository;
         this.notificationService = notificationService;
@@ -63,11 +59,6 @@ public class DropService {
             case "동료칭찬" -> {
                 totalAwarded += awardWeeklyQuest(author, post, multiplier);
             }
-            case "퀘스트" -> {
-                if (post.getQuestId() != null) {
-                    totalAwarded += awardQuestCompletion(author, post, multiplier);
-                }
-            }
         }
 
         // 태깅 보너스 처리
@@ -85,7 +76,7 @@ public class DropService {
         String periodKey = AppTime.todayKst().toString(); // YYYY-MM-DD (KST)
 
         if (questCompletionLogRepository.existsByUserIdAndQuestTypeAndCategoryAndPeriodKey(
-                author.getId(), "일일", "긍정문구", periodKey)) {
+                author.getId(), QuestCompletionLog.TYPE_DAILY, "긍정문구", periodKey)) {
             return 0; // 이미 오늘 지급됨
         }
 
@@ -95,18 +86,18 @@ public class DropService {
         // 중복 방지 로그 저장 (UNIQUE KEY로 동시성 방어)
         QuestCompletionLog log = new QuestCompletionLog();
         log.setUser(author);
-        log.setQuestType("일일");
+        log.setQuestType(QuestCompletionLog.TYPE_DAILY);
         log.setCategory("긍정문구");
         log.setPeriodKey(periodKey);
         log.setPostId(post.getId());
         questCompletionLogRepository.save(log);
 
         recordTransaction(author, finalDrops, DropReasonType.DAILY_QUEST,
-                "긍정 문구 작성 보상", post.getId(), null);
+                "긍정 문구 작성 보상", post.getId());
 
         notificationService.createNotification(author, NotificationType.DROP_AWARD,
                 "물방울 획득!", "긍정 문구 작성으로 💧" + finalDrops + " 물방울을 획득했어요!",
-                post.getId(), null);
+                post.getId());
 
         return finalDrops;
     }
@@ -121,7 +112,7 @@ public class DropService {
         String periodKey = String.format("%d-W%02d", weekYear, weekNumber);
 
         if (questCompletionLogRepository.existsByUserIdAndQuestTypeAndCategoryAndPeriodKey(
-                author.getId(), "주간", "동료칭찬", periodKey)) {
+                author.getId(), QuestCompletionLog.TYPE_WEEKLY, "동료칭찬", periodKey)) {
             return 0;
         }
 
@@ -130,57 +121,18 @@ public class DropService {
 
         QuestCompletionLog log = new QuestCompletionLog();
         log.setUser(author);
-        log.setQuestType("주간");
+        log.setQuestType(QuestCompletionLog.TYPE_WEEKLY);
         log.setCategory("동료칭찬");
         log.setPeriodKey(periodKey);
         log.setPostId(post.getId());
         questCompletionLogRepository.save(log);
 
         recordTransaction(author, finalDrops, DropReasonType.WEEKLY_QUEST,
-                "동료 칭찬 작성 보상", post.getId(), null);
+                "동료 칭찬 작성 보상", post.getId());
 
         notificationService.createNotification(author, NotificationType.DROP_AWARD,
                 "물방울 획득!", "동료 칭찬 작성으로 💧" + finalDrops + " 물방울을 획득했어요!",
-                post.getId(), null);
-
-        return finalDrops;
-    }
-
-    /**
-     * 퀘스트 인증 — 퀘스트별 보상, max_completions_per_user 제한
-     */
-    private int awardQuestCompletion(User author, Post post, BigDecimal multiplier) {
-        Quest quest = questRepository.findById(post.getQuestId())
-                .orElseThrow(() -> new RuntimeException("퀘스트를 찾을 수 없습니다."));
-
-        if (!quest.isActive()) {
-            return 0;
-        }
-
-        LocalDate today = AppTime.todayKst();
-        if (today.isBefore(quest.getStartDate()) || today.isAfter(quest.getEndDate())) {
-            return 0;
-        }
-
-        int completionCount = questCompletionRepository.countByQuestIdAndUserId(quest.getId(), author.getId());
-        if (completionCount >= quest.getMaxCompletionsPerUser()) {
-            return 0;
-        }
-
-        int finalDrops = applyMultiplier(quest.getRewardDrops(), multiplier);
-
-        QuestCompletion completion = new QuestCompletion();
-        completion.setQuest(quest);
-        completion.setUser(author);
-        completion.setPost(post);
-        questCompletionRepository.save(completion);
-
-        recordTransaction(author, finalDrops, DropReasonType.QUEST_COMPLETION,
-                "퀘스트 '" + quest.getTitle() + "' 인증 보상", post.getId(), quest.getId());
-
-        notificationService.createNotification(author, NotificationType.DROP_AWARD,
-                "퀘스트 보상 획득!", "'" + quest.getTitle() + "' 퀘스트로 💧" + finalDrops + " 물방울을 획득했어요!",
-                post.getId(), quest.getId());
+                post.getId());
 
         return finalDrops;
     }
@@ -194,7 +146,7 @@ public class DropService {
                 now.get(IsoFields.WEEK_BASED_YEAR),
                 now.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR));
         return questCompletionLogRepository.existsByUserIdAndQuestTypeAndCategoryAndPeriodKey(
-                userId, "주간", "동료칭찬", periodKey);
+                userId, QuestCompletionLog.TYPE_WEEKLY, "동료칭찬", periodKey);
     }
 
     /**
@@ -223,13 +175,13 @@ public class DropService {
             postTagRepository.save(postTag);
 
             recordTransaction(taggedUser, tagDrops, DropReasonType.TAG_BONUS,
-                    author.getNickname() + "님이 태깅|postId=" + post.getId(), post.getId(), null);
+                    author.getNickname() + "님이 태깅|postId=" + post.getId(), post.getId());
 
             notificationService.createNotification(taggedUser, NotificationType.TAG,
                     "태깅되었어요!",
                     (post.isAnonymous() ? "익명의 그린메이커" : author.getNickname())
                             + "님이 회원님을 태깅했어요! 💧" + tagDrops + " 물방울 획득!",
-                    post.getId(), null);
+                    post.getId());
 
             plantGrowthService.onPraiseReceived(taggedUser.getId(), post.getId());
             totalTagBonus += tagDrops;
@@ -247,8 +199,9 @@ public class DropService {
                 .findByUserIdAndReasonTypeAndRelatedPostId(taggedUser.getId(), DropReasonType.TAG_BONUS, post.getId());
         int totalRevoke = txList.stream().mapToInt(DropTransaction::getAmount).sum();
         if (totalRevoke > 0) {
-            recordTransaction(taggedUser, -totalRevoke, DropReasonType.TAG_BONUS,
-                    "태그 취소 환수|postId=" + post.getId(), post.getId(), null);
+            // 잔액이 모자라면 잔액만큼만 회수(0 클램프)하고 원장에도 실제 회수량을 기록한다
+            recordClampedRevoke(taggedUser, totalRevoke, DropReasonType.TAG_BONUS,
+                    "태그 취소 환수|postId=" + post.getId(), post.getId());
         }
         postTagRepository.findByPostId(post.getId()).stream()
                 .filter(pt -> pt.getTaggedUser().getId().equals(taggedUser.getId()))
@@ -276,13 +229,13 @@ public class DropService {
                 .orElse(30);
 
         recordTransaction(taggedUser, tagDrops, DropReasonType.TAG_BONUS,
-                author.getNickname() + "님이 태깅|postId=" + post.getId(), post.getId(), null);
+                author.getNickname() + "님이 태깅|postId=" + post.getId(), post.getId());
 
         notificationService.createNotification(taggedUser, NotificationType.TAG,
                 "태깅되었어요!",
                 (post.isAnonymous() ? "익명의 그린메이커" : author.getNickname())
                         + "님이 회원님을 태깅했어요! 💧" + tagDrops + " 물방울 획득!",
-                post.getId(), null);
+                post.getId());
 
         plantGrowthService.onPraiseReceived(taggedUser.getId(), post.getId());
     }
@@ -292,18 +245,21 @@ public class DropService {
      */
     @Transactional
     public void awardDropsForLike(User liker, Post post) {
-        if (dropTransactionRepository.existsByUserIdAndReasonTypeAndRelatedPostId(
-                liker.getId(), DropReasonType.LIKE_BONUS, post.getId())) {
+        // 사용자 행 잠금으로 동일 유저의 병렬 요청을 직렬화한 뒤, 잠금 읽기(최신 커밋 반영)로 중복 확인.
+        // (REPEATABLE READ 에서는 일반 SELECT 가 오래된 스냅샷을 볼 수 있어 잠금 읽기를 쓴다)
+        userRepository.lockRowById(liker.getId());
+        if (!dropTransactionRepository.lockIdsByUserAndReasonAndPost(
+                liker.getId(), DropReasonType.LIKE_BONUS.name(), post.getId()).isEmpty()) {
             return;
         }
 
         int drops = 2;
         recordTransaction(liker, drops, DropReasonType.LIKE_BONUS,
-                "좋아요 보너스", post.getId(), null);
+                "좋아요 보너스", post.getId());
 
         notificationService.createNotification(liker, NotificationType.DROP_AWARD,
                 "물방울 획득!", "좋아요를 눌러 💧" + drops + " 물방울을 획득했어요!",
-                post.getId(), null);
+                post.getId());
     }
 
     /**
@@ -311,19 +267,21 @@ public class DropService {
      */
     @Transactional
     public void awardDropsForComment(User commenter, Post post) {
-        int count = dropTransactionRepository.countByUserIdAndReasonTypeAndRelatedPostId(
-                commenter.getId(), DropReasonType.COMMENT_BONUS, post.getId());
+        // 사용자 행 잠금 + 잠금 읽기로 병렬 댓글의 초과 지급을 막는다 (좋아요 보너스와 동일 방식)
+        userRepository.lockRowById(commenter.getId());
+        int count = dropTransactionRepository.lockIdsByUserAndReasonAndPost(
+                commenter.getId(), DropReasonType.COMMENT_BONUS.name(), post.getId()).size();
         if (count >= 5) {
             return;
         }
 
         int drops = 5;
         recordTransaction(commenter, drops, DropReasonType.COMMENT_BONUS,
-                "댓글 보너스", post.getId(), null);
+                "댓글 보너스", post.getId());
 
         notificationService.createNotification(commenter, NotificationType.DROP_AWARD,
                 "물방울 획득!", "댓글을 달아 💧" + drops + " 물방울을 획득했어요!",
-                post.getId(), null);
+                post.getId());
     }
 
     /**
@@ -335,14 +293,19 @@ public class DropService {
             throw new RuntimeException("관리자 권한이 필요합니다.");
         }
 
-        DropReasonType reasonType = amount >= 0 ? DropReasonType.GM_AWARD : DropReasonType.GM_DEDUCT;
-        recordTransaction(target, amount, reasonType, reason, null, null);
+        if (amount >= 0) {
+            recordTransaction(target, amount, DropReasonType.GM_AWARD, reason, null);
+        } else {
+            // 보유량보다 많이 차감할 수 없다: 원자적 조건부 UPDATE 로 거부(400), 원장 행 없음
+            recordSpend(target, -amount, DropReasonType.GM_DEDUCT, reason,
+                    "보유 물방울보다 많이 차감할 수 없어요.");
+        }
 
         String title = amount >= 0 ? "물방울 지급" : "물방울 차감";
         String body = "게임 마스터가 💧" + Math.abs(amount) + " 물방울을 "
                 + (amount >= 0 ? "지급" : "차감") + "했어요. 사유: " + reason;
         notificationService.createNotification(target, NotificationType.DROP_AWARD,
-                title, body, null, null);
+                title, body, null);
     }
 
     /**
@@ -353,44 +316,89 @@ public class DropService {
         if (amount <= 0) {
             throw new RuntimeException("선물할 물방울은 1 이상이어야 합니다.");
         }
-        if (sender.getTotalDrops() < amount) {
-            throw new RuntimeException("물방울이 부족합니다.");
-        }
 
-        recordTransaction(sender, -amount, DropReasonType.GIFT_SENT,
-                receiver.getNickname() + "님에게 선물", null, null);
+        // 교착 방지: 두 사용자 행을 id 오름차순으로 잠근다
+        userRepository.lockRowById(Math.min(sender.getId(), receiver.getId()));
+        userRepository.lockRowById(Math.max(sender.getId(), receiver.getId()));
+
+        // 잔액 확인은 오래된 엔티티가 아니라 원자적 조건부 차감으로 한다
+        recordSpend(sender, amount, DropReasonType.GIFT_SENT,
+                receiver.getNickname() + "님에게 선물", "물방울이 부족합니다.");
         recordTransaction(receiver, amount, DropReasonType.GIFT_RECEIVED,
-                sender.getNickname() + "님이 선물", null, null);
+                sender.getNickname() + "님이 선물", null);
 
         activityLogService.logDropGift(sender.getId(), sender.getNickname(), receiver.getId(), receiver.getNickname(), amount);
 
         notificationService.createNotification(receiver, NotificationType.DROP_AWARD,
                 "물방울 선물 도착!",
                 sender.getNickname() + "님이 💧" + amount + " 물방울을 선물했어요!",
-                null, null);
+                null);
     }
 
     /**
-     * 물방울 거래 기록 + 잔고 갱신
+     * 물방울 거래 기록 + 잔고 갱신 (무조건 적용). 지급(양수) 전용 — 음수는 recordSpend/recordClampedRevoke 로 하한 0 을 지킨다(users CHECK total_drops >= 0).
+     * 잔고는 SQL 원자 증감(addDrops)으로만 바꾼다. 엔티티 setter + save 는 동시 요청의 갱신을 덮어쓰므로 쓰지 않는다.
      */
     private void recordTransaction(User user, int amount, DropReasonType reasonType,
-                                   String detail, Long postId, Long questId) {
+                                   String detail, Long postId) {
+        saveLedger(user, amount, reasonType, detail, postId);
+        userRepository.addDrops(user.getId(), amount, amount > 0 ? amount : 0);
+        syncBalance(user);
+    }
+
+    /**
+     * 잔액이 충분할 때만 차감 + 거래 기록. 부족하면 insufficientMessage 로 400.
+     * 차감은 조건부 UPDATE(원자적)이므로 동시 요청이 이중 차감/음수 잔액을 만들 수 없다.
+     */
+    private void recordSpend(User user, int amount, DropReasonType reasonType,
+                             String detail, String insufficientMessage) {
+        if (userRepository.deductDrops(user.getId(), amount) == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, insufficientMessage);
+        }
+        saveLedger(user, -amount, reasonType, detail, null);
+        syncBalance(user);
+    }
+
+    /**
+     * 회수(양수 amount)를 잔액 0 까지만 적용하고, 원장에는 실제로 회수한 만큼만 기록한다 (SUM(원장) == 잔고 유지).
+     * 사용자 행을 잠근 뒤 잔액을 읽으므로 그 사이 다른 요청이 잔액을 바꿀 수 없다. earned_drops 는 건드리지 않는다.
+     * @return 실제 회수량 (잔액 0 이면 0, 원장 행도 만들지 않는다)
+     */
+    private int recordClampedRevoke(User user, int amount, DropReasonType reasonType,
+                                    String detail, Long postId) {
+        userRepository.lockRowById(user.getId());
+        Integer balance = userRepository.findTotalDrops(user.getId());
+        int taken = Math.min(amount, Math.max(balance == null ? 0 : balance, 0));
+        if (taken <= 0) {
+            return 0;
+        }
+        userRepository.deductDrops(user.getId(), taken);
+        saveLedger(user, -taken, reasonType, detail, postId);
+        syncBalance(user);
+        return taken;
+    }
+
+    private void saveLedger(User user, int amount, DropReasonType reasonType,
+                            String detail, Long postId) {
         DropTransaction tx = new DropTransaction();
         tx.setUser(user);
         tx.setAmount(amount);
         tx.setReasonType(reasonType);
         tx.setReasonDetail(detail);
         tx.setRelatedPostId(postId);
-        tx.setRelatedQuestId(questId);
         dropTransactionRepository.save(tx);
+    }
 
-        // 잔고 갱신
-        user.setTotalDrops(user.getTotalDrops() + amount);
-        // 누적 획득분 갱신 (양수 거래만)
-        if (amount > 0) {
-            user.setEarnedDrops(user.getEarnedDrops() + amount);
-        }
-        userRepository.save(user);
+    /**
+     * 호출자가 들고 있는 User 객체의 잔고 필드를 DB 값으로 맞춘다 (컨트롤러가 sender.getTotalDrops() 를 응답에 쓴다).
+     * 값은 방금 실행한 UPDATE 가 잡은 행 잠금 아래서 읽은 최신값이므로, 이 엔티티가 영속 상태라 flush 되더라도
+     * DB 값과 같은 값을 쓸 뿐이라 안전하다(트랜잭션 종료까지 다른 요청이 이 행을 바꿀 수 없음).
+     */
+    private void syncBalance(User user) {
+        Integer total = userRepository.findTotalDrops(user.getId());
+        Integer earned = userRepository.findEarnedDrops(user.getId());
+        if (total != null) user.setTotalDrops(total);
+        if (earned != null) user.setEarnedDrops(earned);
     }
 
     /**
@@ -405,7 +413,7 @@ public class DropService {
 
     @Transactional
     public void awardAttendance(User user) {
-        recordTransaction(user, 10, DropReasonType.ATTENDANCE, "출석 보상", null, null);
+        recordTransaction(user, 10, DropReasonType.ATTENDANCE, "출석 보상", null);
     }
 
     /**
@@ -414,14 +422,16 @@ public class DropService {
     @Transactional
     public void awardEventReward(User user, int amount, String memo) {
         if (amount <= 0) return;
-        recordTransaction(user, amount, DropReasonType.EVENT_REWARD, memo, null, null);
+        recordTransaction(user, amount, DropReasonType.EVENT_REWARD, memo, null);
     }
 
     @Transactional
     public void deductForGacha(User user, int amount, String prizeName, Long drawId, boolean isWinner) {
         String result = isWinner ? "당첨" : "꽝";
-        recordTransaction(user, -amount, DropReasonType.GACHA_BET,
-                "뽑기[" + prizeName + "] " + result + "|drawId=" + drawId, null, null);
+        // 조건부 원자 차감 — 동시 뽑기 이중 차감 방지. 부족하면 400 (호출 트랜잭션 전체 롤백)
+        recordSpend(user, amount, DropReasonType.GACHA_BET,
+                "뽑기[" + prizeName + "] " + result + "|drawId=" + drawId,
+                "물방울이 부족합니다 (" + amount + " 필요)");
     }
 
     /**

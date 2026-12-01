@@ -1,5 +1,6 @@
 package com.vgc.entity;
 
+import com.vgc.util.AppTime;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -54,12 +55,12 @@ public class PlantGrowth {
 
     @PrePersist
     protected void onCreate() {
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.nowUtc();
     }
 
     @PreUpdate
     protected void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.nowUtc();
     }
 
     public Long getId() { return id; }

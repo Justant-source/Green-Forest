@@ -38,6 +38,7 @@ class TimeRoomAwardFinalizeGuardTest {
     private EntityManager entityManager;
     private TimeRoomAwardService service;
     private TimeRoomReviewService reviewService;
+    private TimeRoomQuestRegistry questRegistry;
 
     @BeforeEach
     void setUp() {
@@ -46,12 +47,13 @@ class TimeRoomAwardFinalizeGuardTest {
         territoryService = mock(TimeRoomTerritoryService.class);
         entityManager = mock(EntityManager.class);
         reviewService = mock(TimeRoomReviewService.class);
+        questRegistry = mock(TimeRoomQuestRegistry.class);
         service = new TimeRoomAwardService(
                 eventRepository,
                 mock(TimeRoomEntryRepository.class),
                 mock(TimeRoomBestRepository.class),
                 awardRepository,
-                mock(TimeRoomQuestRegistry.class),
+                questRegistry,
                 entityManager,
                 territoryService,
                 mock(TimeRoomAttemptRepository.class),
@@ -84,7 +86,7 @@ class TimeRoomAwardFinalizeGuardTest {
 
     @Test
     void finalize_beforeEventEnd_rejectedWith409() {
-        givenEventEndingAt(LocalDateTime.now(KST).plusDays(1));
+        givenEventEndingAt(LocalDateTime.now(java.time.ZoneOffset.UTC).plusDays(1));
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
                 () -> service.finalize(EVENT_ID, false));
@@ -94,7 +96,7 @@ class TimeRoomAwardFinalizeGuardTest {
 
     @Test
     void finalize_forceBeforeEventEnd_alsoRejected() {
-        givenEventEndingAt(LocalDateTime.now(KST).plusHours(2));
+        givenEventEndingAt(LocalDateTime.now(java.time.ZoneOffset.UTC).plusHours(2));
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
                 () -> service.finalize(EVENT_ID, true));
@@ -104,7 +106,7 @@ class TimeRoomAwardFinalizeGuardTest {
 
     @Test
     void force_withDeliveredAward_rejectedAndNothingDeleted() {
-        givenEventEndingAt(LocalDateTime.now(KST).minusHours(1));
+        givenEventEndingAt(LocalDateTime.now(java.time.ZoneOffset.UTC).minusHours(1));
         when(awardRepository.countByEventIdAndTierIn(eq(EVENT_ID), any())).thenReturn(2L);
         when(awardRepository.findByEventId(EVENT_ID))
                 .thenReturn(List.of(award(false), award(true)));
@@ -116,20 +118,79 @@ class TimeRoomAwardFinalizeGuardTest {
         verify(awardRepository, never()).flush();
     }
 
-    @Test
-    void nonForce_afterEnd_returnsExistingWithoutRecalc() {
-        givenEventEndingAt(LocalDateTime.now(KST).minusHours(1));
-        when(awardRepository.countByEventIdAndTierIn(eq(EVENT_ID), any())).thenReturn(3L);
-        List<TimeRoomAward> existing = List.of(award(true));
-        when(awardRepository.findByEventIdWithUser(EVENT_ID)).thenReturn(existing);
+    /** 기대 시상: 종합 1위 user 10, MEMORY_CARDS 1위 user 11 (SECOND). 참여자 10, 11. */
+    private TimeRoomQuestRegistry givenExpectedAwards() {
+        LocalDateTime t = LocalDateTime.now(java.time.ZoneOffset.UTC);
+        when(awardRepository.findParticipantUserIds(EVENT_ID)).thenReturn(List.of(10L, 11L));
+        when(entityManager.getReference(eq(User.class), any())).thenAnswer(inv -> {
+            User u = new User();
+            u.setId(inv.getArgument(1));
+            return u;
+        });
+        when(reviewService.adjustedOverallRanking(EVENT_ID))
+                .thenReturn(List.of(new TimeRoomRankingService.RankRow(10L, 900, t)));
+        TimeRoomQuestHandler handler = mock(TimeRoomQuestHandler.class);
+        when(handler.key()).thenReturn("MEMORY_CARDS");
+        when(questRegistry.all()).thenReturn(List.of(handler));
+        when(reviewService.adjustedQuestRanking(EVENT_ID, "MEMORY_CARDS"))
+                .thenReturn(List.of(new TimeRoomRankingService.RankRow(10L, 800, t), new TimeRoomRankingService.RankRow(11L, 700, t)));
+        return questRegistry;
+    }
 
-        assertSame(existing, service.finalize(EVENT_ID, false));
+    private static TimeRoomAward second(Long userId, String questKey) {
+        User user = new User();
+        user.setId(userId);
+        return new TimeRoomAward(EVENT_ID, user, TimeRoomAwardTier.SECOND, questKey);
+    }
+
+    @Test
+    void nonForce_afterEnd_complete_returnsExistingWithoutRecalc() {
+        givenEventEndingAt(LocalDateTime.now(java.time.ZoneOffset.UTC).minusHours(1));
+        givenExpectedAwards();
+        List<TimeRoomAward> existing = List.of(award(TimeRoomAwardTier.FIRST, false, 10L), second(11L, "MEMORY_CARDS"));
+        when(awardRepository.findByEventId(EVENT_ID)).thenReturn(existing);
+        List<TimeRoomAward> withUser = List.of(award(true));
+        when(awardRepository.findByEventIdWithUser(EVENT_ID)).thenReturn(withUser);
+
+        assertSame(withUser, service.finalize(EVENT_ID, false));
         verify(awardRepository, never()).deleteAll(any());
+        verify(awardRepository, never()).saveAll(argThat((List<TimeRoomAward> l) -> l.stream().anyMatch(a -> a.getTier() != TimeRoomAwardTier.PARTICIPANT)));
+        verify(reviewService, never()).requireReadyForAwards(EVENT_ID); // 이미 확정된 결과를 돌려줄 뿐
+    }
+
+    @Test
+    void nonForce_partialPreviousResult_insertsOnlyMissing() {
+        givenEventEndingAt(LocalDateTime.now(java.time.ZoneOffset.UTC).minusHours(1));
+        givenExpectedAwards();
+        // 과거에 FIRST 만 저장되고 SECOND 가 빠진 상태
+        when(awardRepository.findByEventId(EVENT_ID)).thenReturn(List.of(award(TimeRoomAwardTier.FIRST, false, 10L)));
+
+        service.finalize(EVENT_ID, false);
+
+        verify(reviewService).requireReadyForAwards(EVENT_ID);
+        verify(awardRepository, never()).deleteAll(any());
+        verify(awardRepository).saveAll(argThat((List<TimeRoomAward> l) ->
+                l.size() == 1 && l.get(0).getTier() == TimeRoomAwardTier.SECOND
+                        && l.get(0).getUser().getId() == 11L && "MEMORY_CARDS".equals(l.get(0).getQuestKey())));
+    }
+
+    @Test
+    void nonForce_conflictingExisting_409WithoutChanges() {
+        givenEventEndingAt(LocalDateTime.now(java.time.ZoneOffset.UTC).minusHours(1));
+        givenExpectedAwards();
+        // 기대(FIRST=10, SECOND MEMORY_CARDS=11)와 다른 사람이 FIRST 로 저장돼 있음
+        when(awardRepository.findByEventId(EVENT_ID)).thenReturn(List.of(award(TimeRoomAwardTier.FIRST, false, 99L)));
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.finalize(EVENT_ID, false));
+        assertEquals(HttpStatus.CONFLICT, e.getStatusCode());
+        verify(awardRepository, never()).deleteAll(any());
+        verify(awardRepository, never()).saveAll(any());
     }
 
     @Test
     void finalize_notAllQuestsConfirmed_rejectedWith409AndNothingDeleted() {
-        givenEventEndingAt(LocalDateTime.now(KST).minusHours(1));
+        givenEventEndingAt(LocalDateTime.now(java.time.ZoneOffset.UTC).minusHours(1));
         when(awardRepository.countByEventIdAndTierIn(eq(EVENT_ID), any())).thenReturn(0L);
         doThrow(new ResponseStatusException(HttpStatus.CONFLICT, "모든 퀘스트 1위를 먼저 확정해 주세요."))
                 .when(reviewService).requireReadyForAwards(EVENT_ID);
@@ -142,7 +203,7 @@ class TimeRoomAwardFinalizeGuardTest {
 
     @Test
     void finalize_staleConfirmation_rejectedWith409() {
-        givenEventEndingAt(LocalDateTime.now(KST).minusHours(1));
+        givenEventEndingAt(LocalDateTime.now(java.time.ZoneOffset.UTC).minusHours(1));
         when(awardRepository.countByEventIdAndTierIn(eq(EVENT_ID), any())).thenReturn(0L);
         doThrow(new ResponseStatusException(HttpStatus.CONFLICT, "확정 이후 순위가 바뀐 퀘스트가 있어요. 다시 확정해 주세요."))
                 .when(reviewService).requireReadyForAwards(EVENT_ID);
@@ -155,7 +216,7 @@ class TimeRoomAwardFinalizeGuardTest {
 
     @Test
     void force_deliveredParticipantOnly_recalculatesRankedAndKeepsParticipants() {
-        givenEventEndingAt(LocalDateTime.now(KST).minusHours(1));
+        givenEventEndingAt(LocalDateTime.now(java.time.ZoneOffset.UTC).minusHours(1));
         when(awardRepository.countByEventIdAndTierIn(eq(EVENT_ID), any())).thenReturn(1L);
         TimeRoomAward oldSecond = award(TimeRoomAwardTier.SECOND, false, 1L);
         TimeRoomAward deliveredTree = award(TimeRoomAwardTier.PARTICIPANT, true, 2L);

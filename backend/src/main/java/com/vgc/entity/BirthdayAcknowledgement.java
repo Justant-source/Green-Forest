@@ -1,5 +1,6 @@
 package com.vgc.entity;
 
+import com.vgc.util.AppTime;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -30,7 +31,7 @@ public class BirthdayAcknowledgement {
     private LocalDateTime confirmedAt;
 
     @PrePersist
-    protected void onCreate() { this.confirmedAt = LocalDateTime.now(); }
+    protected void onCreate() { this.confirmedAt = AppTime.nowUtc(); }
 
     public Long getId() { return id; }
     public User getAdminUser() { return adminUser; }

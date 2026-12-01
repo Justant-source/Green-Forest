@@ -1,5 +1,6 @@
 package com.vgc.entity;
 
+import com.vgc.util.AppTime;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -7,9 +8,10 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "users", indexes = {
     @Index(name = "idx_users_party", columnList = "party_id"),
-    @Index(name = "idx_users_nickname", columnList = "nickname"),
     @Index(name = "idx_users_total_drops", columnList = "total_drops DESC")
 })
+// 변경된 컬럼만 UPDATE: 오래 들고 있던 엔티티 save 가 원자적 물방울 증감(total_drops/earned_drops)을 덮어쓰지 않게 한다.
+@org.hibernate.annotations.DynamicUpdate
 public class User {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -26,6 +28,7 @@ public class User {
 
     private String name;
 
+    @Column(columnDefinition = "enum('USER','ADMIN')")
     private String role = "USER";
 
     // --- 그린 포레스트 신규 필드 ---
@@ -90,7 +93,7 @@ public class User {
 
     @PrePersist
     protected void onCreate() {
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = AppTime.nowUtc();
     }
 
     // Getters and setters

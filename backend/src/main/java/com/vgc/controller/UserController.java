@@ -4,6 +4,7 @@ import com.vgc.entity.*;
 import com.vgc.repository.DropTransactionRepository;
 import com.vgc.repository.UserRepository;
 import com.vgc.service.DropService;
+import com.vgc.util.AppTime;
 import com.vgc.util.BirthMonthDay;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -11,7 +12,6 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -155,7 +155,7 @@ public class UserController {
                     map.put("reasonType", tx.getReasonType().name());
                     map.put("reasonLabel", tx.getReasonType().getLabel());
                     map.put("reasonDetail", publicDetail(tx.getReasonDetail()));
-                    map.put("createdAt", tx.getCreatedAt().toString());
+                    map.put("createdAt", AppTime.isoUtc(tx.getCreatedAt()));
                     return map;
                 });
     }
@@ -177,8 +177,17 @@ public class UserController {
         User sender = userRepository.findByEmail(authentication.getName())
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
-        String receiverNickname = (String) body.get("receiverNickname");
-        int amount = ((Number) body.get("amount")).intValue();
+        Object receiverRaw = body.get("receiverNickname");
+        Object amountRaw = body.get("amount");
+        if (!(receiverRaw instanceof String receiverNickname) || receiverNickname.isBlank()) {
+            throw new RuntimeException("받는 유저를 입력해주세요.");
+        }
+        if (!(amountRaw instanceof Number amountNum)
+                || amountNum.doubleValue() != Math.rint(amountNum.doubleValue())
+                || Math.abs(amountNum.doubleValue()) > Integer.MAX_VALUE) {
+            throw new RuntimeException("선물할 수량은 정수여야 합니다.");
+        }
+        int amount = amountNum.intValue();
 
         User receiver = userRepository.findByNickname(receiverNickname)
                 .orElseThrow(() -> new RuntimeException("받는 유저를 찾을 수 없습니다."));
@@ -209,7 +218,7 @@ public class UserController {
         }
 
         user.setPassword(passwordEncoder.encode(newPassword));
-        user.setPasswordChangedAt(LocalDateTime.now());
+        user.setPasswordChangedAt(AppTime.nowUtc()); // UTC 벽시계
         userRepository.save(user);
 
         return Map.of("status", "changed");
@@ -239,7 +248,7 @@ public class UserController {
         map.put("totalDrops", user.getTotalDrops());
         map.put("birthMonth", user.getBirthMonth());
         map.put("birthDay", user.getBirthDay());
-        map.put("createdAt", user.getCreatedAt().toString());
+        map.put("createdAt", AppTime.isoUtc(user.getCreatedAt()));
         return map;
     }
 
@@ -260,8 +269,20 @@ public class UserController {
         return map;
     }
 
-    /** 공개용 — 개인정보(주소·전화) 제외. */
+    /** 공개용 — 타인 조회. 이메일(로그인 ID)·주소·전화·생일·role 등 개인정보 제외. */
     private Map<String, Object> userToPublicMap(User user) {
-        return buildBaseMap(user);
+        Map<String, Object> full = buildBaseMap(user);
+        Map<String, Object> map = new LinkedHashMap<>();
+        for (String key : PUBLIC_FIELDS) {
+            map.put(key, full.get(key));
+        }
+        return map;
     }
+
+    private static final java.util.List<String> PUBLIC_FIELDS = java.util.List.of(
+            "id", "nickname", "name",
+            "plantType", "plantTypeLabel", "plantName",
+            "jobClass", "jobClassLabel", "jobClassLabelEn",
+            "element", "elementLabel", "difficulty", "difficultyLabel",
+            "partyId", "partyName", "totalDrops", "createdAt");
 }

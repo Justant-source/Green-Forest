@@ -1,5 +1,6 @@
 package com.vgc.controller;
 
+import com.vgc.util.AppTime;
 import com.vgc.entity.Notification;
 import com.vgc.entity.User;
 import com.vgc.repository.UserRepository;
@@ -65,10 +66,9 @@ public class NotificationController {
         map.put("title", n.getTitle());
         map.put("body", n.getBody());
         map.put("relatedPostId", n.getRelatedPostId());
-        map.put("relatedQuestId", n.getRelatedQuestId());
         map.put("relatedRequestKind", n.getRelatedRequestKind() != null ? n.getRelatedRequestKind().name() : null);
         map.put("isRead", n.isRead());
-        map.put("createdAt", n.getCreatedAt().toString());
+        map.put("createdAt", AppTime.isoUtc(n.getCreatedAt()));
         return map;
     }
 }

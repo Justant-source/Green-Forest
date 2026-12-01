@@ -1,5 +1,6 @@
 package com.vgc.service.event.photobingo;
 
+import com.vgc.util.AppTime;
 import com.vgc.entity.User;
 import com.vgc.entity.event.Event;
 import com.vgc.entity.event.EventStatus;
@@ -134,7 +135,7 @@ public class PhotoBingoService {
         try {
             String url = imageStorageService.upload(file);
             cell.setImageUrl(url);
-            cell.setUploadedAt(LocalDateTime.now());
+            cell.setUploadedAt(AppTime.nowUtc());
             cell.setScoreStatus(CellScoreStatus.PENDING);
             cell.setScoreComment(null);
             cell.setScoredBy(null);

@@ -9,6 +9,7 @@ import com.vgc.service.ConversationService;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.MessageDeliveryException;
 import org.springframework.messaging.handler.annotation.DestinationVariable;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
@@ -35,8 +36,11 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final JwtUtil jwtUtil;
 
-    public WebSocketConfig(JwtUtil jwtUtil) {
+    private final StompSubscriptionGuard guard;
+
+    public WebSocketConfig(JwtUtil jwtUtil, StompSubscriptionGuard guard) {
         this.jwtUtil = jwtUtil;
+        this.guard = guard;
     }
 
     @Override
@@ -57,17 +61,37 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
             @Override
             public Message<?> preSend(Message<?> message, MessageChannel channel) {
                 StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
-                if (accessor != null && StompCommand.CONNECT.equals(accessor.getCommand())) {
+                if (accessor == null || accessor.getCommand() == null) {
+                    return message;
+                }
+                StompCommand command = accessor.getCommand();
+
+                if (StompCommand.CONNECT.equals(command)) {
+                    // 유효한 JWT 없이는 CONNECT 거부 (프론트는 CONNECT 네이티브 헤더 Authorization 으로 전달)
                     List<String> authHeader = accessor.getNativeHeader("Authorization");
-                    if (authHeader != null && !authHeader.isEmpty()) {
-                        String token = authHeader.get(0);
-                        if (token.startsWith("Bearer ")) {
-                            token = token.substring(7);
-                        }
-                        if (jwtUtil.validateToken(token)) {
-                            String email = jwtUtil.extractEmail(token);
-                            accessor.setUser(new UsernamePasswordAuthenticationToken(email, null, List.of()));
-                        }
+                    if (authHeader == null || authHeader.isEmpty() || authHeader.get(0) == null) {
+                        throw new MessageDeliveryException("Unauthorized");
+                    }
+                    String token = authHeader.get(0);
+                    if (token.startsWith("Bearer ")) {
+                        token = token.substring(7);
+                    }
+                    if (!jwtUtil.validateToken(token)) {
+                        throw new MessageDeliveryException("Unauthorized");
+                    }
+                    String email = jwtUtil.extractEmail(token);
+                    if (!guard.userExists(email)) {
+                        throw new MessageDeliveryException("Unauthorized");
+                    }
+                    accessor.setUser(new UsernamePasswordAuthenticationToken(email, null, List.of()));
+                } else if (StompCommand.SUBSCRIBE.equals(command) || StompCommand.SEND.equals(command)) {
+                    Principal user = accessor.getUser();
+                    if (user == null) {
+                        throw new MessageDeliveryException("Unauthorized");
+                    }
+                    if (StompCommand.SUBSCRIBE.equals(command)
+                            && !guard.canSubscribe(user.getName(), accessor.getDestination())) {
+                        throw new MessageDeliveryException("Forbidden");
                     }
                 }
                 return message;

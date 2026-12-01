@@ -30,7 +30,7 @@ export interface Event {
   type: EventType;
   title: string;
   description?: string | null;
-  startAt: string; // ISO LocalDateTime
+  startAt: string; // ISO instant (Z)
   endAt: string;
   status: EventStatus;
   config: PhotoBingoConfig | null;

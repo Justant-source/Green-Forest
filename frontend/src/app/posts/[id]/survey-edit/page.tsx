@@ -13,7 +13,7 @@ import {
 } from "@/lib/api";
 import { toMediaUrl } from "@/lib/api";
 import { Survey, SurveyOption } from "@/types";
-import { datetimeLocalToNaive, naiveToDatetimeLocal } from "@/lib/datetime";
+import { isoToKstLocalInput, kstLocalInputToIso } from "@/lib/datetime";
 
 export default function SurveyEditPage() {
   const { id } = useParams<{ id: string }>();
@@ -40,7 +40,7 @@ export default function SurveyEditPage() {
   const loadData = async (preserveEdits = false) => {
     const [post, sv] = await Promise.all([getPost(postId), getSurveyByPost(postId)]);
     setTitle((prev) => (preserveEdits ? prev : post.title));
-    const newClosesAt = naiveToDatetimeLocal(sv.closesAt);
+    const newClosesAt = isoToKstLocalInput(sv.closesAt);
     setClosesAt((prev) => (preserveEdits ? prev : newClosesAt));
     setSurvey(sv);
 
@@ -136,7 +136,7 @@ export default function SurveyEditPage() {
     }
     setSaving(true);
     try {
-      const closesAtIso = datetimeLocalToNaive(closesAt);
+      const closesAtIso = kstLocalInputToIso(closesAt);
       await updateSurveyMeta(survey.id, title, closesAtIso);
 
       const adminOptions = survey.options.filter((o) => !o.addedByUser);

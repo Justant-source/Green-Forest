@@ -46,6 +46,19 @@ public class TimeRoomAttempt {
     @Column(name = "idempotency_key", length = 100)
     private String idempotencyKey;
 
+    // 부정 사용 사후 조사용 요청 출처 (2026-12-01, 모두 nullable)
+    @Column(name = "start_ip", length = 64)
+    private String startIp;
+
+    @Column(name = "start_user_agent", length = 300)
+    private String startUserAgent;
+
+    @Column(name = "submit_ip", length = 64)
+    private String submitIp;
+
+    @Column(name = "submit_user_agent", length = 300)
+    private String submitUserAgent;
+
     public TimeRoomAttempt() {}
 
     public TimeRoomAttempt(Long eventId, User user, String questKey, int attemptNo,
@@ -81,4 +94,12 @@ public class TimeRoomAttempt {
     public void setScore(Integer score) { this.score = score; }
     public String getIdempotencyKey() { return idempotencyKey; }
     public void setIdempotencyKey(String idempotencyKey) { this.idempotencyKey = idempotencyKey; }
+    public String getStartIp() { return startIp; }
+    public void setStartIp(String startIp) { this.startIp = startIp; }
+    public String getStartUserAgent() { return startUserAgent; }
+    public void setStartUserAgent(String startUserAgent) { this.startUserAgent = startUserAgent; }
+    public String getSubmitIp() { return submitIp; }
+    public void setSubmitIp(String submitIp) { this.submitIp = submitIp; }
+    public String getSubmitUserAgent() { return submitUserAgent; }
+    public void setSubmitUserAgent(String submitUserAgent) { this.submitUserAgent = submitUserAgent; }
 }

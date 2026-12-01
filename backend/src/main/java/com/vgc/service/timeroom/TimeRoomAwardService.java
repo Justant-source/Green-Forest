@@ -1,5 +1,6 @@
 package com.vgc.service.timeroom;
 
+import com.vgc.util.AppTime;
 import com.vgc.entity.User;
 import com.vgc.entity.event.Event;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -15,6 +16,8 @@ import com.vgc.repository.timeroom.TimeRoomBestRepository;
 import com.vgc.repository.timeroom.TimeRoomEntryRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -22,7 +25,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -49,8 +51,20 @@ public class TimeRoomAwardService {
     private final TimeRoomAttemptRepository attemptRepository;
     private final TimeRoomReviewService reviewService;
 
+    /**
+     * 자기 프록시. 점령전 점수 동기화(syncScores = REQUIRES_NEW)를 트랜잭션 시작 전에 끝내기 위해,
+     * 비트랜잭션 진입 메서드가 동기화 후 이 프록시로 트랜잭션 메서드를 호출한다(자기 호출은 프록시를 안 거치므로).
+     * 단위 테스트(new 로 생성)에서는 null → this 로 폴백.
+     */
+    @Autowired
+    @Lazy
+    private TimeRoomAwardService self;
+
+    private TimeRoomAwardService proxy() {
+        return self != null ? self : this;
+    }
+
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final double CLIENT_GAP_LIMIT_MS = 1500.0;
 
     public TimeRoomAwardService(EventRepository eventRepository,
@@ -73,8 +87,8 @@ public class TimeRoomAwardService {
         this.reviewService = reviewService;
     }
 
-    private static LocalDateTime nowKst() {
-        return LocalDateTime.now(KST);
+    private static LocalDateTime nowUtc() {
+        return AppTime.nowUtc();
     }
 
     /**
@@ -94,8 +108,8 @@ public class TimeRoomAwardService {
                             a.getUser().getNickname(),
                             a.getAttemptNo(),
                             a.getScore(),
-                            a.getStartedAt() != null ? a.getStartedAt().toString() : null,
-                            a.getSubmittedAt() != null ? a.getSubmittedAt().toString() : null,
+                            a.getStartedAt() != null ? AppTime.isoUtc(a.getStartedAt()) : null,
+                            a.getSubmittedAt() != null ? AppTime.isoUtc(a.getSubmittedAt()) : null,
                             f.serverElapsedMs(),
                             f.clientElapsedMs(),
                             f.begun(),
@@ -121,8 +135,8 @@ public class TimeRoomAwardService {
                 a.getQuestKey(),
                 a.getAttemptNo(),
                 a.getScore(),
-                a.getStartedAt() != null ? a.getStartedAt().toString() : null,
-                a.getSubmittedAt() != null ? a.getSubmittedAt().toString() : null,
+                a.getStartedAt() != null ? AppTime.isoUtc(a.getStartedAt()) : null,
+                a.getSubmittedAt() != null ? AppTime.isoUtc(a.getSubmittedAt()) : null,
                 audit,
                 computeFlags(audit));
     }
@@ -208,11 +222,16 @@ public class TimeRoomAwardService {
     /**
      * 시상 미리보기 (저장 안 함).
      * 멱등성: 같은 eventId로 여러 번 호출해도 같은 결과.
+     * 점령전 동기화(REQUIRES_NEW)를 읽기 트랜잭션 시작 전에 끝낸다(커넥션 이중 점유 방지).
      */
-    @Transactional(readOnly = true)
     public List<TimeRoomAward> preview(Long eventId) {
-        territoryService.syncScores(eventId); // 점령전 점수를 최신으로(별도 트랜잭션, 이후 읽기보다 먼저)
-        Event event = eventRepository.findById(eventId)
+        territoryService.syncScores(eventId);
+        return proxy().previewTx(eventId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<TimeRoomAward> previewTx(Long eventId) {
+        eventRepository.findById(eventId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "이벤트를 찾을 수 없습니다."));
 
         return calculateAwards(eventId);
@@ -221,35 +240,67 @@ public class TimeRoomAwardService {
     /**
      * 시상 확정 (비관적 락으로 직렬화).
      * 멱등성: 이미 확정되어 있으면 기존 결과 반환. force=true면 재계산.
+     *
+     * 트랜잭션 밖에서 종료 시각을 확인하고 점령전 점수를 동기화(REQUIRES_NEW)한 뒤, 프록시로 트랜잭션 구간을 연다.
+     * 트랜잭션 안에서 syncScores 를 부르면 한 요청이 커넥션 2개를 잡아 풀 고갈로 멈춘 적이 있다.
      */
-    @Transactional
     public List<TimeRoomAward> finalize(Long eventId, boolean force) {
         Event event = eventRepository.findById(eventId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "이벤트를 찾을 수 없습니다."));
 
         // 종료 전 확정 금지: territory 1등 점수 등이 종료 시점에 확정되므로 종료 전 확정하면 잘못된 결과가 고정된다.
-        if (event.getEndAt() != null && nowKst().isBefore(event.getEndAt())) {
+        if (event.getEndAt() != null && nowUtc().isBefore(event.getEndAt())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이벤트 종료 후에 확정할 수 있어요.");
         }
 
         territoryService.syncScores(eventId); // 점령전 점수를 최신으로(별도 트랜잭션, 이후 읽기보다 먼저)
 
+        return proxy().finalizeTx(eventId, force);
+    }
+
+    /**
+     * 시상 확정 트랜잭션 구간. 1·2등 상 전체(FIRST + 퀘스트별 SECOND)를 하나의 트랜잭션에서 all-or-nothing 으로 저장한다.
+     * - 기존 1·2등 행이 기대 집합과 같으면 그대로 반환(멱등).
+     * - 기대 집합의 진부분집합이면(과거 부분 저장) 빠진 행만 채운다.
+     * - 기대 집합과 어긋나면 409. force 면 지급 기록이 없을 때만 지우고 다시 계산한다.
+     * 유니크 키 (event_id,user_id,tier,quest_key): FIRST 는 quest_key=NULL 이라 MySQL 이 NULL 을 서로 다른 값으로 취급해
+     * DB 가 중복을 막지 못한다. 그래서 event 행 락 + 아래 키 비교로 막는다.
+     */
+    @Transactional
+    public List<TimeRoomAward> finalizeTx(Long eventId, boolean force) {
         // event 행 FOR UPDATE로 락 (직렬화)
         entityManager.find(Event.class, eventId, LockModeType.PESSIMISTIC_WRITE);
 
-        // 이미 확정되었는지 확인: 1·2등 상이 있으면 확정된 것 (3등은 참여 즉시 생기므로 판단에서 뺀다)
-        long existingCount = awardRepository.countByEventIdAndTierIn(eventId, RANKED_TIERS);
-        if (existingCount > 0 && !force) {
-            // 이미 확정됨 - 기존 결과 반환
-            syncParticipantAwards(eventId);
-            return awardRepository.findByEventIdWithUser(eventId);
+        List<TimeRoomAward> existing = awardRepository.findByEventId(eventId).stream()
+                .filter(a -> RANKED_TIERS.contains(a.getTier()))
+                .toList();
+
+        if (!existing.isEmpty() && !force) {
+            List<TimeRoomAward> expected = calculateAwards(eventId).stream()
+                    .filter(a -> RANKED_TIERS.contains(a.getTier()))
+                    .toList();
+            Set<String> have = existing.stream().map(TimeRoomAwardService::awardKey).collect(Collectors.toSet());
+            Set<String> want = expected.stream().map(TimeRoomAwardService::awardKey).collect(Collectors.toSet());
+            if (have.equals(want)) {
+                // 이미 확정됨 - 기존 결과 반환
+                syncParticipantAwards(eventId);
+                return awardRepository.findByEventIdWithUser(eventId);
+            }
+            if (want.containsAll(have)) {
+                // 과거 부분 저장: 빠진 행만 채운다(기존 행·지급 기록은 건드리지 않음)
+                reviewService.requireReadyForAwards(eventId);
+                List<TimeRoomAward> missing = expected.stream()
+                        .filter(a -> !have.contains(awardKey(a)))
+                        .toList();
+                awardRepository.saveAll(missing);
+                syncParticipantAwards(eventId);
+                return awardRepository.findByEventIdWithUser(eventId);
+            }
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "이미 확정된 시상이 현재 계산 결과와 달라요. 확인 후 강제 재계산(force)으로 다시 확정해 주세요.");
         }
 
-        // 기존 1·2등 상을 삭제하고 재계산 (force 모드). 3등(참여) 상과 그 수령 기록은 건드리지 않는다.
-        List<TimeRoomAward> existing = (force && existingCount > 0)
-                ? awardRepository.findByEventId(eventId).stream().filter(a -> RANKED_TIERS.contains(a.getTier())).toList()
-                : List.of();
-        // 지급 기록 보호: 1·2등 중 한 건이라도 지급 완료면 재계산하지 않는다.
+        // 지급 기록 보호: 1·2등 중 한 건이라도 지급 완료면 재계산하지 않는다. (force 로 기존 1·2등을 지우는 경우만 해당)
         if (existing.stream().anyMatch(TimeRoomAward::isDelivered)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 지급 처리된 상이 있어 재계산할 수 없어요.");
         }
@@ -258,6 +309,7 @@ public class TimeRoomAwardService {
         reviewService.requireReadyForAwards(eventId);
 
         if (!existing.isEmpty()) {
+            // 기존 1·2등 상을 삭제하고 재계산 (force 모드). 3등(참여) 상과 그 수령 기록은 건드리지 않는다.
             awardRepository.deleteAll(existing);
             // 같은 (event,user,tier,quest) 키를 재삽입하므로 DELETE를 먼저 반영 (Hibernate는 INSERT를 DELETE보다 먼저 flush)
             awardRepository.flush();
@@ -269,6 +321,11 @@ public class TimeRoomAwardService {
         awardRepository.saveAll(ranked);
         syncParticipantAwards(eventId);
         return awardRepository.findByEventIdWithUser(eventId);
+    }
+
+    /** 시상 행 식별 키: tier|userId|questKey (questKey NULL 은 빈 문자열). */
+    private static String awardKey(TimeRoomAward a) {
+        return a.getTier().name() + "|" + a.getUser().getId() + "|" + (a.getQuestKey() == null ? "" : a.getQuestKey());
     }
 
     private static final Set<TimeRoomAwardTier> RANKED_TIERS = EnumSet.of(TimeRoomAwardTier.FIRST, TimeRoomAwardTier.SECOND);
@@ -383,7 +440,7 @@ public class TimeRoomAwardService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "상을 찾을 수 없습니다."));
         if (award.isDelivered()) return award;
         award.setDelivered(true);
-        award.setDeliveredAt(nowKst());
+        award.setDeliveredAt(nowUtc());
         if (memo != null && !memo.isBlank()) {
             String m = memo.trim();
             award.setDeliveryMemo(m.length() > 255 ? m.substring(0, 255) : m);

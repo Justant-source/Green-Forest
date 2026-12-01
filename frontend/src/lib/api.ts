@@ -1,6 +1,6 @@
 import {
   Post, Comment, PageResponse, CategoryInfo, CategoryRequestInfo,
-  ConversationInfo, ChatMessage, User, Quest, Notification,
+  ConversationInfo, ChatMessage, User, Notification,
   LeaderboardEntry, PartyMember, DropTransaction,
   AdminUser, AdminParty, AdminStats, AdminPost, AdminPostPage,
   AttendanceCheckinInfo, TodayBoard, AttendanceMonth, AttendancePhrase,
@@ -399,45 +399,6 @@ export async function getPartyMembers(partyId: number, period?: string): Promise
   return res.json();
 }
 
-// ========== 퀘스트 ==========
-
-export async function getQuests(): Promise<Quest[]> {
-  const res = await fetch(`${BASE_URL}/quests`, {
-    headers: authHeaders(),
-    cache: "no-store",
-  });
-  if (!res.ok) throw new Error("Failed to fetch quests");
-  return res.json();
-}
-
-export async function getQuest(id: number): Promise<Quest> {
-  const res = await fetch(`${BASE_URL}/quests/${id}`, {
-    headers: authHeaders(),
-    cache: "no-store",
-  });
-  if (!res.ok) throw new Error("Failed to fetch quest");
-  return res.json();
-}
-
-export async function castVote(questId: number, votedForOption: string): Promise<{ status: string }> {
-  const res = await fetch(`${BASE_URL}/quests/${questId}/vote`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...authHeaders() },
-    body: JSON.stringify({ votedForOption }),
-  });
-  if (!res.ok) throw new Error("Failed to cast vote");
-  return res.json();
-}
-
-export async function getVoteResults(questId: number): Promise<Record<string, number>> {
-  const res = await fetch(`${BASE_URL}/quests/${questId}/votes`, {
-    headers: authHeaders(),
-    cache: "no-store",
-  });
-  if (!res.ok) throw new Error("Failed to fetch vote results");
-  return res.json();
-}
-
 // ========== 알림 ==========
 
 export async function getNotifications(
@@ -695,59 +656,13 @@ export async function deductDrops(userId: number, amount: number, reason: string
   if (!res.ok) throw new Error("Failed to deduct drops");
 }
 
-export async function createAdminQuest(data: {
-  title: string;
-  description: string;
-  rewardDrops: number;
-  startDate: string;
-  endDate: string;
-  targetType?: string;
-  targetPartyId?: number | null;
-  maxCompletionsPerUser?: number;
-  isVoteType?: boolean;
-}): Promise<{ id: number; title: string; status: string }> {
-  const res = await fetch(`${BASE_URL}/admin/quests`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...authHeaders() },
-    body: JSON.stringify(data),
-  });
-  if (!res.ok) throw new Error("Failed to create quest");
-  return res.json();
-}
-
-export async function updateAdminQuest(id: number, data: {
-  title: string;
-  description: string;
-  rewardDrops: number;
-  startDate: string;
-  endDate: string;
-  targetType?: string;
-  targetPartyId?: number | null;
-  maxCompletionsPerUser?: number;
-  isActive?: boolean;
-}): Promise<void> {
-  const res = await fetch(`${BASE_URL}/admin/quests/${id}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json", ...authHeaders() },
-    body: JSON.stringify(data),
-  });
-  if (!res.ok) throw new Error("Failed to update quest");
-}
-
-export async function deleteAdminQuest(id: number): Promise<void> {
-  const res = await fetch(`${BASE_URL}/admin/quests/${id}`, {
-    method: "DELETE",
-    headers: authHeaders(),
-  });
-  if (!res.ok) throw new Error("Failed to delete quest");
-}
-
 export async function getAdminStats(): Promise<AdminStats> {
   const res = await fetch(`${BASE_URL}/admin/stats`, {
     headers: authHeaders(),
     cache: "no-store",
   });
-  if (!res.ok) throw new Error("Failed to fetch stats");
+  // 관리자 페이지가 403(권한 없음)을 구분해 홈으로 보낼 수 있도록 status 를 실어 보낸다
+  if (!res.ok) throw Object.assign(new Error("Failed to fetch stats"), { status: res.status });
   return res.json();
 }
 

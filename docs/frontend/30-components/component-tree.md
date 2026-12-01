@@ -1,6 +1,6 @@
 ---
 title: L3 — 페이지 · Context · 컴포넌트
-last_updated: 2026-11-30
+last_updated: 2026-12-01
 ---
 
 # frontend/30-components/component-tree
@@ -27,7 +27,6 @@ last_updated: 2026-11-30
 | `/attendance/me` | `frontend/src/app/attendance/me/page.tsx` |
 | `/gacha` | `frontend/src/app/gacha/page.tsx` (회원 선물 뽑기 보장 상품 섹션 포함) |
 | `/gacha/me` | `frontend/src/app/gacha/me/page.tsx` |
-| `/quests` | `frontend/src/app/quests/page.tsx` |
 | `/garden` | `frontend/src/app/garden/page.tsx` |
 | `/ranking` | `frontend/src/app/ranking/page.tsx` |
 | `/conversations` | `frontend/src/app/conversations/page.tsx` |

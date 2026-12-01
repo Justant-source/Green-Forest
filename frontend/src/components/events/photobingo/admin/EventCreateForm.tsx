@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { adminCreateEvent } from "@/lib/events/api";
+import { kstLocalInputToIso } from "@/lib/datetime";
 import type { CreateEventRequest } from "@/lib/events/types";
 
 const DEFAULT_THEMES = [
@@ -15,12 +16,6 @@ const DEFAULT_THEMES = [
   "🦶 초록 잔디 밟은 발 인증",
   "🎨 '초록'이 아닌 색의 자연물",
 ];
-
-/** "2026-04-22T15:00" (브라우저 local datetime-input) → "2026-04-22T15:00:00" (서버 LocalDateTime) */
-function toServerTime(v: string): string {
-  if (!v) return v;
-  return v.length === 16 ? v + ":00" : v;
-}
 
 interface Props {
   onCreated: () => void;
@@ -61,14 +56,14 @@ export default function EventCreateForm({ onCreated, onCancel }: Props) {
         type,
         title: title.trim(),
         description: description.trim() || undefined,
-        startAt: "2026-08-10T06:00:00",
-        endAt: "2026-08-21T00:00:00",
+        startAt: kstLocalInputToIso("2026-08-10T06:00"),
+        endAt: kstLocalInputToIso("2026-08-21T00:00"),
         config: null,
         photoExhibitionConfig: {
-          submissionStart: "2026-08-10T06:00:00",
-          submissionEnd: "2026-08-15T00:00:00",
-          reviewEnd: "2026-08-17T00:00:00",
-          votingEnd: "2026-08-21T00:00:00",
+          submissionStart: kstLocalInputToIso("2026-08-10T06:00"),
+          submissionEnd: kstLocalInputToIso("2026-08-15T00:00"),
+          reviewEnd: kstLocalInputToIso("2026-08-17T00:00"),
+          votingEnd: kstLocalInputToIso("2026-08-21T00:00"),
         },
       };
       setSaving(true);
@@ -89,8 +84,8 @@ export default function EventCreateForm({ onCreated, onCancel }: Props) {
       type: "PHOTO_BINGO",
       title: title.trim(),
       description: description.trim() || undefined,
-      startAt: toServerTime(startAt),
-      endAt: toServerTime(endAt),
+      startAt: kstLocalInputToIso(startAt),
+      endAt: kstLocalInputToIso(endAt),
       config: {
         themes: themes.map((t) => t.trim()),
         rewards: { line3, line5, blackout },

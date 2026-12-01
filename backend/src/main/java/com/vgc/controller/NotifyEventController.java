@@ -1,5 +1,6 @@
 package com.vgc.controller;
 
+import com.vgc.util.AppTime;
 import com.vgc.entity.OutboundEvent;
 import com.vgc.repository.OutboundEventRepository;
 import io.swagger.v3.oas.annotations.Hidden;
@@ -39,7 +40,7 @@ public class NotifyEventController {
             m.put("id", e.getId());
             m.put("eventType", e.getEventType());
             m.put("payload", e.getPayload());
-            m.put("createdAt", e.getCreatedAt().toString());
+            m.put("createdAt", AppTime.isoUtc(e.getCreatedAt()));
             return m;
         }).collect(Collectors.toList());
     }

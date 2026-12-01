@@ -5,7 +5,7 @@ import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import {
-  AdminUser, AdminParty, AdminStats, Quest,
+  AdminUser, AdminParty, AdminStats,
   CategoryInfo, CategoryRequestInfo,
   AttendancePhrase, GachaPrizeInfo, AdminDeliveryItem, AdminAttendanceDeliveryItem, AdminPost,
   UpcomingBirthday, AdminSurveyDelivery,
@@ -15,8 +15,7 @@ import {
   getPendingCategoryRequests, approveCategoryRequest, rejectCategoryRequest,
   getAdminUsers, updateAdminUser, resetAdminUserPassword, deleteAdminUser,
   getAdminParties, createAdminParty, deleteAdminParty,
-  getAdminStats, getQuests,
-  createAdminQuest, deleteAdminQuest,
+  getAdminStats,
   awardDrops, deductDrops,
   adminListAnnouncements, adminCreateAnnouncement, adminUpdateAnnouncement, adminActivateAnnouncement,
   adminDeactivateAllAnnouncements, adminDeleteAnnouncement,
@@ -38,9 +37,9 @@ import RequestAdminPanel from "@/components/admin/RequestAdminPanel";
 import TimeRoomAdminPanel from "@/components/admin/TimeRoomAdminPanel";
 import BirthMonthDaySelect from "@/components/BirthMonthDaySelect";
 import { formatBirthMonthDay } from "@/lib/birthMonthDay";
-import { formatKstDate, formatKstDateTime, toDatetimeLocalKst } from "@/lib/datetime";
+import { formatKstDate, formatKstDateTime, isoToKstLocalInput, kstLocalInputToIso } from "@/lib/datetime";
 
-type AdminTab = "dashboard" | "users" | "parties" | "quests" | "drops" | "categories" | "announce" | "attendance" | "gacha" | "posts" | "events" | "survey-deliveries" | "requests" | "time-room";
+type AdminTab = "dashboard" | "users" | "parties" | "drops" | "categories" | "announce" | "attendance" | "gacha" | "posts" | "events" | "survey-deliveries" | "requests" | "time-room";
 
 const PLANT_OPTIONS = [
   { value: "TABLE_PALM", label: "테이블야자" },
@@ -64,9 +63,6 @@ export default function AdminPage() {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [parties, setParties] = useState<AdminParty[]>([]);
 
-  // Quests
-  const [quests, setQuests] = useState<Quest[]>([]);
-
   // Categories
   const [categories, setCategories] = useState<CategoryInfo[]>([]);
   const [requests, setRequests] = useState<CategoryRequestInfo[]>([]);
@@ -76,12 +72,6 @@ export default function AdminPage() {
   const [dropAmount, setDropAmount] = useState("");
   const [dropReason, setDropReason] = useState("");
   const [dropMode, setDropMode] = useState<"award" | "deduct">("award");
-
-  // Quest create form
-  const [questForm, setQuestForm] = useState({
-    title: "", description: "", rewardDrops: "50",
-    startDate: "", endDate: "", isVoteType: false,
-  });
 
   // Category create
   const [newCatName, setNewCatName] = useState("");
@@ -175,11 +165,11 @@ export default function AdminPage() {
 
   const loadAllData = async () => {
     try {
-      const [s, u, p, q, cats, reqs, phr, prz, anns, birthdays, regOpen] = await Promise.all([
-        getAdminStats(),
+      // 첫 관리자 API 호출: 서버가 403(관리자 아님)이면 localStorage 기반 게이팅이 어긋난 것이므로 홈으로 보낸다
+      const s = await getAdminStats();
+      const [u, p, cats, reqs, phr, prz, anns, birthdays, regOpen] = await Promise.all([
         getAdminUsers(),
         getAdminParties(),
-        getQuests(),
         getAdminCategories(),
         getPendingCategoryRequests(),
         adminListPhrases(),
@@ -191,7 +181,6 @@ export default function AdminPage() {
       setStats(s);
       setUsers(u);
       setParties(p);
-      setQuests(q);
       setCategories(cats);
       setRequests(reqs);
       setPhrases(phr);
@@ -200,6 +189,10 @@ export default function AdminPage() {
       setUpcomingBirthdays(birthdays);
       setRegistrationOpen(regOpen);
     } catch (error) {
+      if ((error as { status?: number } | null)?.status === 403) {
+        router.replace("/");
+        return;
+      }
       console.error("Failed to load admin data:", error);
     } finally {
       setLoading(false);
@@ -221,7 +214,6 @@ export default function AdminPage() {
     { key: "users", label: "유저" },
     { key: "posts", label: "게시글" },
     { key: "parties", label: "파티" },
-    { key: "quests", label: "퀘스트" },
     { key: "events", label: "이벤트" },
     { key: "time-room", label: "시간의 방" },
     { key: "drops", label: "물방울" },
@@ -401,68 +393,6 @@ export default function AdminPage() {
                     try {
                       await deleteAdminParty(p.id);
                       setParties((prev) => prev.filter((pp) => pp.id !== p.id));
-                    } catch { alert("삭제 실패"); }
-                  }}
-                  className="text-sm text-red-500 hover:text-red-700 font-medium"
-                >
-                  삭제
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Quests */}
-      {tab === "quests" && (
-        <div className="space-y-6">
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              try {
-                await createAdminQuest({
-                  title: questForm.title,
-                  description: questForm.description,
-                  rewardDrops: Number(questForm.rewardDrops),
-                  startDate: questForm.startDate,
-                  endDate: questForm.endDate,
-                  isVoteType: questForm.isVoteType,
-                });
-                const data = await getQuests();
-                setQuests(data);
-                setQuestForm({ title: "", description: "", rewardDrops: "50", startDate: "", endDate: "", isVoteType: false });
-              } catch { alert("퀘스트 생성 실패"); }
-            }}
-            className="bg-white p-4 rounded-xl border space-y-3"
-          >
-            <h3 className="font-semibold text-sm">퀘스트 생성</h3>
-            <div className="grid grid-cols-2 gap-3">
-              <input value={questForm.title} onChange={(e) => setQuestForm((f) => ({ ...f, title: e.target.value }))} placeholder="퀘스트 제목" className="px-3 py-2 border border-gray-300 rounded-lg text-sm col-span-2 focus:outline-none focus:ring-2 focus:ring-forest-500" required />
-              <textarea value={questForm.description} onChange={(e) => setQuestForm((f) => ({ ...f, description: e.target.value }))} placeholder="설명" className="px-3 py-2 border border-gray-300 rounded-lg text-sm col-span-2 resize-none focus:outline-none focus:ring-2 focus:ring-forest-500" rows={2} required />
-              <input type="number" value={questForm.rewardDrops} onChange={(e) => setQuestForm((f) => ({ ...f, rewardDrops: e.target.value }))} placeholder="보상 물방울" className="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-forest-500" required />
-              <label className="flex items-center gap-2 text-sm cursor-pointer">
-                <input type="checkbox" checked={questForm.isVoteType} onChange={(e) => setQuestForm((f) => ({ ...f, isVoteType: e.target.checked }))} className="w-4 h-4 accent-forest-500" />
-                투표 퀘스트
-              </label>
-              <input type="date" value={questForm.startDate} onChange={(e) => setQuestForm((f) => ({ ...f, startDate: e.target.value }))} className="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-forest-500" required />
-              <input type="date" value={questForm.endDate} onChange={(e) => setQuestForm((f) => ({ ...f, endDate: e.target.value }))} className="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-forest-500" required />
-            </div>
-            <button type="submit" className="px-4 py-2 bg-forest-500 text-white rounded-lg text-sm font-medium hover:bg-forest-600 transition-colors">생성</button>
-          </form>
-
-          <div className="space-y-2">
-            {quests.map((q) => (
-              <div key={q.id} className="flex items-center justify-between px-4 py-3 bg-white rounded-lg border">
-                <div>
-                  <div className="font-medium text-sm">{q.title}</div>
-                  <div className="text-xs text-gray-400">{q.startDate} ~ {q.endDate} | +{q.rewardDrops} 물방울</div>
-                </div>
-                <button
-                  onClick={async () => {
-                    if (!confirm("퀘스트를 삭제하시겠습니까?")) return;
-                    try {
-                      await deleteAdminQuest(q.id);
-                      setQuests((prev) => prev.filter((qq) => qq.id !== q.id));
                     } catch { alert("삭제 실패"); }
                   }}
                   className="text-sm text-red-500 hover:text-red-700 font-medium"
@@ -1352,7 +1282,7 @@ export default function AdminPage() {
               if (!annTitle.trim() || !annContent.trim()) return;
               try {
                 if (annType === "EVENT" && (!annUrl.startsWith("/events/") || !annLabel.trim())) return alert("이벤트 링크와 버튼 문구를 입력하세요.");
-                await adminCreateAnnouncement(annTitle.trim(), annContent.trim(), { type: annType, relatedUrl: annUrl || undefined, relatedLabel: annLabel || undefined, expiresAt: annExpires ? annExpires + ":00" : undefined });
+                await adminCreateAnnouncement(annTitle.trim(), annContent.trim(), { type: annType, relatedUrl: annUrl || undefined, relatedLabel: annLabel || undefined, expiresAt: annExpires ? kstLocalInputToIso(annExpires) : undefined });
                 const updated = await adminListAnnouncements();
                 setAnnouncements(updated);
                 setAnnTitle("");
@@ -1467,7 +1397,7 @@ export default function AdminPage() {
                                 expiresAt: a.type === "BIRTHDAY"
                                   ? undefined
                                   : editAnnType === "EVENT"
-                                    ? (editAnnExpires ? (editAnnExpires.length === 16 ? editAnnExpires + ":00" : editAnnExpires) : "")
+                                    ? kstLocalInputToIso(editAnnExpires)
                                     : "",
                               });
                               setAnnouncements(await adminListAnnouncements());
@@ -1504,7 +1434,7 @@ export default function AdminPage() {
                           setEditAnnType(a.type === "EVENT" ? "EVENT" : "MANUAL");
                           setEditAnnUrl(a.relatedUrl ?? "");
                           setEditAnnLabel(a.relatedLabel ?? "");
-                          setEditAnnExpires(a.expiresAt ? toDatetimeLocalKst(a.expiresAt) : "");
+                          setEditAnnExpires(a.expiresAt ? isoToKstLocalInput(a.expiresAt) : "");
                         }}
                         className="text-xs px-3 py-1.5 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 font-medium"
                       >
@@ -1554,7 +1484,7 @@ export default function AdminPage() {
         <PostsPanel categories={categories} />
       )}
 
-      {/* Quest Events */}
+      {/* Events */}
       {tab === "events" && <EventAdminTab />}
 
       {/* 시간의 방 */}

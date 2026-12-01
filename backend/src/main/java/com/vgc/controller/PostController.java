@@ -47,7 +47,6 @@ public class PostController {
             @RequestParam("title") String title,
             @RequestParam("content") String content,
             @RequestParam("category") String category,
-            @RequestParam(value = "questId", required = false) Long questId,
             @RequestParam(value = "anonymous", required = false, defaultValue = "false") boolean anonymous,
             @RequestParam(value = "taggedNicknames", required = false) String taggedNicknamesStr,
             @RequestParam(value = "images", required = false) List<MultipartFile> images,
@@ -59,7 +58,6 @@ public class PostController {
         request.setTitle(title);
         request.setContent(content);
         request.setCategory(category);
-        request.setQuestId(questId);
         request.setAnonymous(anonymous);
 
         if (taggedNicknamesStr != null && !taggedNicknamesStr.isBlank()) {

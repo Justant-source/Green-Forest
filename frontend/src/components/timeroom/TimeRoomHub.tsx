@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { IconClock, IconTrophy } from "./christmas/XmasIcons";
 import { useRouter } from "next/navigation";
 import TimeRoomQuestCards from "./TimeRoomQuestCards";
@@ -16,7 +16,7 @@ import {
   StringLights,
   XmasBackButton,
 } from "./christmas/ChristmasDecor";
-import { parseKstWall } from "@/lib/datetime";
+import { parseServerInstant } from "@/lib/datetime";
 import type { TimeRoomState, QuestAttempt } from "@/lib/timeroom/api";
 
 interface TimeRoomHubProps {
@@ -33,8 +33,8 @@ interface TimeRoomHubProps {
 function useEndCountdown(state: TimeRoomState): string | null {
   const [text, setText] = useState<string | null>(null);
   useEffect(() => {
-    const end = parseKstWall(state.endAt)?.getTime();
-    const server = parseKstWall(state.serverNow)?.getTime();
+    const end = parseServerInstant(state.endAt)?.getTime();
+    const server = parseServerInstant(state.serverNow)?.getTime();
     if (!end || !server) return undefined;
     const offset = server - Date.now();
     const update = () => {
@@ -55,6 +55,8 @@ function useEndCountdown(state: TimeRoomState): string | null {
   return text;
 }
 
+const KO_COUNT = ["", "한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열"];
+
 /** 산타·루돌프·트리가 있는 상단 히어로 */
 function XmasHero({ state, ended }: { state: TimeRoomState; ended: boolean }) {
   const countdown = useEndCountdown(state);
@@ -67,7 +69,9 @@ function XmasHero({ state, ended }: { state: TimeRoomState; ended: boolean }) {
           <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-yellow-200">Merry Christmas</p>
           <h1 className="mt-0.5 whitespace-nowrap text-xl font-black leading-tight drop-shadow">2026 시간의 방</h1>
           <p className="mt-1 text-xs text-red-100">
-            {ended ? "올해의 선물 상자가 모두 열렸어요" : "다섯 개의 선물 상자에 도전하세요"}
+            {ended
+              ? "올해의 선물 상자가 모두 열렸어요"
+              : `${KO_COUNT[state.quests.length] ? KO_COUNT[state.quests.length] + " " : state.quests.length}개의 선물 상자에 도전하세요`}
           </p>
         </div>
         <Rudolph className="xmas-bob h-20 w-16 shrink-0 drop-shadow-lg" />
@@ -110,6 +114,8 @@ export default function TimeRoomHub({
   const [activeQuestKey, setActiveQuestKey] = useState<string | null>(initialQuestKey ?? null);
   const [attempt, setAttempt] = useState<QuestAttempt | null>(null);
   const [showRanking, setShowRanking] = useState(initialView === "ranking");
+  // 앱 안에서 push 로 들어온 적이 있을 때만 router.back() 을 쓴다(직접 링크 방문자가 사이트를 벗어나지 않게)
+  const navigatedInAppRef = useRef(false);
 
   // Update showRanking and activeQuestKey when view or questKey changes
   useEffect(() => {
@@ -131,17 +137,19 @@ export default function TimeRoomHub({
   };
 
   const handleShowRanking = () => {
+    navigatedInAppRef.current = true;
     router.push(`/time-room/${eventId}?view=ranking`);
   };
 
   // 랭킹에서 시간의 방으로: 히스토리를 한 칸 되돌린 뒤 허브 주소로 교체한다.
   // (직접 링크로 랭킹에 들어온 경우에도 사이트를 벗어나지 않고 허브가 보이게)
   const handleCloseRanking = () => {
-    router.back();
+    if (navigatedInAppRef.current) router.back();
     router.replace(`/time-room/${eventId}`);
   };
 
   const handleQuestSelect = (quest: TimeRoomState["quests"][0], att: QuestAttempt) => {
+    navigatedInAppRef.current = true;
     router.push(`/time-room/${eventId}?quest=${quest.key}`);
     setActiveQuestKey(quest.key);
     setAttempt(att);

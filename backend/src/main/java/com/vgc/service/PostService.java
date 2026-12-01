@@ -15,7 +15,6 @@ import com.vgc.repository.PostImageRepository;
 import com.vgc.repository.PostLikeRepository;
 import com.vgc.repository.PostRepository;
 import com.vgc.repository.PostTagRepository;
-import com.vgc.repository.QuestCompletionRepository;
 import com.vgc.repository.UserRepository;
 import com.vgc.util.AppTime;
 import org.springframework.data.domain.Page;
@@ -48,7 +47,6 @@ public class PostService {
     private final DropService dropService;
     private final UserRepository userRepository;
     private final PostTagRepository postTagRepository;
-    private final QuestCompletionRepository questCompletionRepository;
     private final PlantGrowthService plantGrowthService;
     private final ActivityLogService activityLogService;
 
@@ -57,7 +55,7 @@ public class PostService {
                        BookmarkRepository bookmarkRepository, CategoryRepository categoryRepository,
                        ImageStorageService imageStorageService, DropService dropService,
                        UserRepository userRepository, PostTagRepository postTagRepository,
-                       QuestCompletionRepository questCompletionRepository, PlantGrowthService plantGrowthService,
+                       PlantGrowthService plantGrowthService,
                        ActivityLogService activityLogService) {
         this.postRepository = postRepository;
         this.commentRepository = commentRepository;
@@ -69,7 +67,6 @@ public class PostService {
         this.dropService = dropService;
         this.userRepository = userRepository;
         this.postTagRepository = postTagRepository;
-        this.questCompletionRepository = questCompletionRepository;
         this.plantGrowthService = plantGrowthService;
         this.activityLogService = activityLogService;
     }
@@ -159,7 +156,6 @@ public class PostService {
         post.setContent(request.getContent());
         post.setCategory(category);
         post.setAuthor(author);
-        post.setQuestId(request.getQuestId());
         post.setAnonymous(request.isAnonymous());
 
         Post saved = postRepository.save(post);
@@ -380,7 +376,6 @@ public class PostService {
         }
 
         activityLogService.logPostDelete(user.getId(), user.getNickname(), id);
-        questCompletionRepository.deleteByPostId(id);
         postTagRepository.deleteByPostId(id);
         bookmarkRepository.deleteByPostId(id);
         postLikeRepository.deleteByPostId(id);

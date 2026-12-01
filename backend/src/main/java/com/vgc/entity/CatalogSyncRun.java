@@ -1,5 +1,6 @@
 package com.vgc.entity;
 
+import com.vgc.util.AppTime;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -33,7 +34,7 @@ public class CatalogSyncRun {
     @PrePersist
     protected void onCreate() {
         if (this.startedAt == null) {
-            this.startedAt = LocalDateTime.now();
+            this.startedAt = AppTime.nowUtc();
         }
     }
 

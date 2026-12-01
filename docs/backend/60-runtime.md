@@ -1,6 +1,6 @@
 ---
 title: L6 Runtime — 스케줄 · WebSocket · 배포 루프
-last_updated: 2026-11-30
+last_updated: 2026-12-01
 ---
 
 # backend/60-runtime — 자동화 작업 · WebSocket · 운영
@@ -51,7 +51,7 @@ last_updated: 2026-11-30
 - `frontend/src/lib/websocket.ts`
 - `frontend/src/components/ChatRoom.tsx`
 
-프론트 기본 URL: `NEXT_PUBLIC_WS_URL` 또는 `ws://localhost:8080/ws`.
+프론트 기본 URL: `NEXT_PUBLIC_WS_URL`, 없으면 `NEXT_PUBLIC_API_BASE_URL` 에서 유도(`…/api` → `ws(s)://…/ws`). CONNECT 는 유효한 JWT 필수, `/topic/messages/{id}` 구독은 대화 참여자만(2026-12-01).
 
 ---
 
@@ -108,4 +108,4 @@ stdout에 배너만 보이면:
 docker run --rm -v green-forest-prod_logs_prod:/app/logs --entrypoint="" green-forest-prod-backend:latest sh -c "tail -100 /app/logs/error.log"
 ```
 
-백업 크론: `scripts/backup-prod.sh` (서버 crontab `0 3 * * *` KST).
+백업 크론: `scripts/backup-prod.sh` (서버 crontab `0 3 * * *` KST). 기본 저장 위치 `/home/justant/Data/gf-db-backups/prod/<YYYY-MM-DD>/` (2026-12-01 변경, `BACKUP_BASE_DIR` 로 override). 이전 위치 `/home/justant/backups/green-forest` 는 이력을 복사한 뒤 더 이상 쓰지 않는다(수동 삭제 대기).

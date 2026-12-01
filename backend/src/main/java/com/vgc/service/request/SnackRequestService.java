@@ -1,5 +1,6 @@
 package com.vgc.service.request;
 
+import com.vgc.util.AppTime;
 import com.vgc.dto.request.AdminSnackCatalogItemResponse;
 import com.vgc.dto.request.AdminSnackRequestResponse;
 import com.vgc.dto.request.SnackCatalogCardResponse;
@@ -179,7 +180,7 @@ public class SnackRequestService {
         if (pending.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, EMPTY_GROUP_MESSAGE);
         }
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = AppTime.nowUtc();
         for (SnackRequest request : pending) {
             markPurchased(request, now);
             snackRequestRepository.save(request);
@@ -191,7 +192,7 @@ public class SnackRequestService {
     @Transactional
     public void purchaseOne(Long requestId) {
         SnackRequest request = requirePendingForAdmin(requestId);
-        markPurchased(request, LocalDateTime.now());
+        markPurchased(request, AppTime.nowUtc());
         snackRequestRepository.save(request);
         notifyPurchased(request);
     }
@@ -203,7 +204,7 @@ public class SnackRequestService {
         request.setStatus(RequestStatus.REJECTED);
         request.setRejectReason(reason);
         request.setRejectNote(storedNote);
-        request.setRejectedAt(LocalDateTime.now());
+        request.setRejectedAt(AppTime.nowUtc());
         request.setPendingOwnerId(null);
         snackRequestRepository.save(request);
         notifyRejected(request);
@@ -220,7 +221,7 @@ public class SnackRequestService {
         request.setStatus(RequestStatus.REJECTED);
         request.setRejectReason(reason);
         request.setRejectNote(storedNote);
-        request.setRejectedAt(LocalDateTime.now());
+        request.setRejectedAt(AppTime.nowUtc());
         request.setPurchasedAt(null);
         request.setPendingOwnerId(null);
         snackRequestRepository.save(request);
@@ -235,7 +236,7 @@ public class SnackRequestService {
         if (pending.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, EMPTY_GROUP_MESSAGE);
         }
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = AppTime.nowUtc();
         for (SnackRequest request : pending) {
             request.setStatus(RequestStatus.REJECTED);
             request.setRejectReason(reason);
@@ -402,7 +403,7 @@ public class SnackRequestService {
         String body = name + " " + request.getQuantity() + "개";
         notificationService.createNotification(
                 request.getUser(), NotificationType.REQUEST, PURCHASE_TITLE, body,
-                null, null, RequestKind.SNACK);
+                null, RequestKind.SNACK);
     }
 
     private void notifyRejected(SnackRequest request) {
@@ -417,7 +418,7 @@ public class SnackRequestService {
         }
         notificationService.createNotification(
                 request.getUser(), NotificationType.REQUEST, REJECT_TITLE, body.toString(),
-                null, null, RequestKind.SNACK);
+                null, RequestKind.SNACK);
     }
 
     private Pageable defaultDisplayOrder(Pageable pageable) {
@@ -513,6 +514,6 @@ public class SnackRequestService {
     }
 
     private static String iso(LocalDateTime value) {
-        return value == null ? null : value.toString();
+        return AppTime.isoUtc(value);
     }
 }

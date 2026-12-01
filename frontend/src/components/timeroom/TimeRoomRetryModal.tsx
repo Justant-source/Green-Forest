@@ -10,6 +10,8 @@ interface TimeRoomRetryModalProps {
   myDrops: number;
   onConfirm: () => Promise<void>;
   onCancel: () => void;
+  /** 재도전 요청 실패 메시지(모달 안에 표시) */
+  errorMessage?: string | null;
 }
 
 export default function TimeRoomRetryModal({
@@ -18,6 +20,7 @@ export default function TimeRoomRetryModal({
   myDrops,
   onConfirm,
   onCancel,
+  errorMessage,
 }: TimeRoomRetryModalProps) {
   const [loading, setLoading] = useState(false);
   const insufficientDrops = myDrops < cost;
@@ -42,6 +45,12 @@ export default function TimeRoomRetryModal({
         {insufficientDrops && (
           <div className={xmasNotice.error}>
             물방울이 부족합니다. {cost - myDrops}💧 더 필요해요.
+          </div>
+        )}
+
+        {errorMessage && (
+          <div className={xmasNotice.error} role="alert">
+            {errorMessage}
           </div>
         )}
 

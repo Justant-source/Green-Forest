@@ -1,6 +1,6 @@
 ---
 title: L1 Context — backend 경계 · 액터 · 외부 의존
-last_updated: 2026-11-29
+last_updated: 2026-12-01
 ---
 
 # backend/10-context — 비즈니스 도메인 · 외부 의존성 · 액터
@@ -13,7 +13,7 @@ last_updated: 2026-11-29
 
 사내 커뮤니티 플랫폼 **그린 포레스트**의 서버. 게시판·댓글·설문·출석·가챠·퀘스트·정원(식물)·랭킹·요청(간식·사무용품)·실시간 채팅·사진전·포토빙고를 HTTP/WebSocket으로 제공한다.
 
-스택 (코드 기준): Spring Boot 3.2.5, Java 17 (`backend/build.gradle`), Spring Security 6 + JWT, MySQL 8.0, Spring Data JPA.
+스택 (코드 기준): Spring Boot 3.2.5, 소스 레벨 Java 17 (`backend/build.gradle`; 빌드·실행은 JDK/JRE 21 이미지 `eclipse-temurin:21` — 후속 결정 사항), Spring Security 6 + JWT, MySQL 8.0, Spring Data JPA.
 
 **LLM 연동은 없다.**
 

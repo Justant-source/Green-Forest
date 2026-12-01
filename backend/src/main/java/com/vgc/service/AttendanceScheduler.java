@@ -5,7 +5,6 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
-import java.time.ZoneId;
 
 @Component
 public class AttendanceScheduler {
@@ -18,7 +17,7 @@ public class AttendanceScheduler {
 
     @Scheduled(cron = "0 0 11 * * MON-FRI", zone = "Asia/Seoul")
     public void drawDailyWinner() {
-        LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
+        LocalDate today = com.vgc.util.AppTime.todayKst();
         if (KoreanHolidays.isHoliday(today)) {
             return;
         }

@@ -1,5 +1,6 @@
 package com.vgc.entity;
 
+import com.vgc.util.AppTime;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.vgc.entity.User;
 import jakarta.persistence.*;
@@ -52,12 +53,12 @@ public class Comment {
 
     @PrePersist
     protected void onCreate() {
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = AppTime.nowUtc();
     }
 
     @PreUpdate
     protected void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.nowUtc();
     }
 
     // Getters and setters

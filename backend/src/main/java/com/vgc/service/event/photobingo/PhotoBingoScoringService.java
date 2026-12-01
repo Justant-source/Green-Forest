@@ -1,5 +1,6 @@
 package com.vgc.service.event.photobingo;
 
+import com.vgc.util.AppTime;
 import com.vgc.entity.NotificationType;
 import com.vgc.entity.User;
 import com.vgc.entity.event.Event;
@@ -105,7 +106,7 @@ public class PhotoBingoScoringService {
         cell.setScoreStatus(target);
         cell.setScoreComment(comment);
         cell.setScoredBy(admin);
-        cell.setScoredAt(LocalDateTime.now());
+        cell.setScoredAt(AppTime.nowUtc());
         postSyncService.syncPost(cell.getSubmission());
         return cell;
     }
@@ -149,11 +150,11 @@ public class PhotoBingoScoringService {
                 dropService.awardEventReward(sub.getUser(), reward, memo);
                 notificationService.createNotification(sub.getUser(), NotificationType.EVENT_REWARD,
                         "이벤트 보상 지급", memo + " — 💧" + reward + " 물방울을 받았어요!",
-                        null, null);
+                        null);
             } else {
                 notificationService.createNotification(sub.getUser(), NotificationType.EVENT_REWARD,
                         "이벤트 결과", event.getTitle() + " 결과: " + lines + "줄 달성. 다음에 꼭 빙고!",
-                        null, null);
+                        null);
             }
             // 최종 집계 결과(achievedLines/finalRewardDrops)를 Post 마커에도 반영
             postSyncService.syncPost(sub);

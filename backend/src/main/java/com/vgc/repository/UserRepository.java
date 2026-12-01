@@ -59,6 +59,24 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("UPDATE User u SET u.totalDrops = u.totalDrops - :n WHERE u.id = :id AND u.totalDrops >= :n")
     int deductDrops(@Param("id") Long id, @Param("n") int n);
 
+    /** 원자적 물방울 증감(하한 없음). earned 는 양수 거래분만 전달. 엔티티 setter+save 대신 이것만 쓴다. */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+    @Query("UPDATE User u SET u.totalDrops = u.totalDrops + :n, u.earnedDrops = u.earnedDrops + :earned WHERE u.id = :id")
+    int addDrops(@Param("id") Long id, @Param("n") int n, @Param("earned") int earned);
+
+    /**
+     * 관리자 회수/조정용 원자적 증감. total_drops·earned_drops 모두 0 미만으로 내려가지 않는다(users CHECK total_drops >= 0 의 최후 방어선).
+     * 원장과 잔고를 맞추려면 호출자가 행 잠금 + findTotalDrops 로 실제 적용량을 먼저 계산해 넘겨야 한다.
+     */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+    @Query("UPDATE User u SET u.totalDrops = CASE WHEN u.totalDrops + :n < 0 THEN 0 ELSE u.totalDrops + :n END, "
+         + "u.earnedDrops = CASE WHEN u.earnedDrops + :earned < 0 THEN 0 ELSE u.earnedDrops + :earned END "
+         + "WHERE u.id = :id")
+    int adjustDropsClamped(@Param("id") Long id, @Param("n") int n, @Param("earned") int earned);
+
     @Query("SELECT u.totalDrops FROM User u WHERE u.id = :id")
     Integer findTotalDrops(@Param("id") Long id);
+
+    @Query("SELECT u.earnedDrops FROM User u WHERE u.id = :id")
+    Integer findEarnedDrops(@Param("id") Long id);
 }

@@ -106,7 +106,7 @@ class SnackRequestAdminServiceTest {
         assertThat(purchased.getRejectedAt()).isNotNull();
         verify(notificationService).createNotification(
                 eq(user), eq(NotificationType.REQUEST), anyString(), anyString(),
-                isNull(), isNull(), eq(RequestKind.SNACK));
+                isNull(), eq(RequestKind.SNACK));
     }
 
     @Test
@@ -137,7 +137,6 @@ class SnackRequestAdminServiceTest {
             eq(NotificationType.REQUEST),
             eq("간식 구매 완료"),
             anyString(),
-            isNull(),
             isNull(),
             eq(RequestKind.SNACK));
     }

@@ -103,4 +103,30 @@ public interface TimeRoomWishRepository extends JpaRepository<TimeRoomWish, Long
            "w.aiAttempts = 0, w.aiClaimedAt = NULL " +
            "WHERE w.id = :id AND (w.aiStatus IS NULL OR w.aiStatus <> com.vgc.entity.timeroom.WishAiStatus.GRADING)")
     int resetToPending(@Param("id") Long id);
+
+    /**
+     * 채점 결과 반영(compare-and-set). 선점 토큰(GRADING + ai_attempts + ai_claimed_at)이 그대로일 때만 쓴다.
+     * 더 새로운 선점/재채점이 있었다면 0 을 반환(낡은 결과는 버림). ai_override_bonus 는 건드리지 않는다.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE TimeRoomWish w SET w.aiStatus = com.vgc.entity.timeroom.WishAiStatus.DONE, " +
+           "w.aiBonus = :bonus, w.aiDetail = :detail, w.aiGradedAt = :gradedAt " +
+           "WHERE w.id = :id AND w.aiStatus = com.vgc.entity.timeroom.WishAiStatus.GRADING " +
+           "AND w.aiAttempts = :attempts AND w.aiClaimedAt = :claimedAt")
+    int completeGrading(@Param("id") Long id, @Param("bonus") int bonus, @Param("detail") String detail,
+                        @Param("gradedAt") LocalDateTime gradedAt, @Param("attempts") Integer attempts,
+                        @Param("claimedAt") LocalDateTime claimedAt);
+
+    /** 채점 실패 반영(compare-and-set): 선점 토큰이 그대로일 때만 FAILED 로. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE TimeRoomWish w SET w.aiStatus = com.vgc.entity.timeroom.WishAiStatus.FAILED " +
+           "WHERE w.id = :id AND w.aiStatus = com.vgc.entity.timeroom.WishAiStatus.GRADING " +
+           "AND w.aiAttempts = :attempts AND w.aiClaimedAt = :claimedAt")
+    int failGrading(@Param("id") Long id, @Param("attempts") Integer attempts,
+                    @Param("claimedAt") LocalDateTime claimedAt);
+
+    /** 관리자 수동 가산만 갱신(다른 컬럼은 건드리지 않아 채점 결과를 덮어쓰지 않는다). null 이면 해제. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE TimeRoomWish w SET w.aiOverrideBonus = :bonus WHERE w.id = :id")
+    int updateOverrideBonus(@Param("id") Long id, @Param("bonus") Integer bonus);
 }

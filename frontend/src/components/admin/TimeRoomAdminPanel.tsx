@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { nickWithName } from "@/lib/displayName";
+import { formatKstDateTime, parseServerInstant } from "@/lib/datetime";
 import {
   timeRoomAdminApi,
   TimeRoomAwardPreview,
@@ -44,16 +45,16 @@ interface EventInfo {
   id: number;
   title: string;
   type: string;
+  startAt?: string | null;
   endAt?: string | null;
 }
 
-/** 이벤트 종료 여부 (KST 벽시계 기준). endAt 없으면 null(판단 불가 → 서버 판단에 맡김). */
+/** 이벤트 종료 여부 (instant 비교). endAt 없으면 null(판단 불가 → 서버 판단에 맡김). */
 function isEventEnded(endAt: string | null | undefined): boolean | null {
   if (!endAt) return null;
-  const end = new Date(endAt);
-  if (isNaN(end.getTime())) return null;
-  const nowKst = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Seoul" }));
-  return nowKst.getTime() >= end.getTime();
+  const end = parseServerInstant(endAt);
+  if (!end) return null;
+  return Date.now() >= end.getTime();
 }
 
 function formatMs(ms: number | null): string {
@@ -95,7 +96,14 @@ export default function TimeRoomAdminPanel() {
       const timeRoomEvents = allEvents.filter((e: EventInfo) => e.type === "TIME_ROOM");
       setEvents(timeRoomEvents);
       if (timeRoomEvents.length > 0) {
-        setEventId(timeRoomEvents[0].id);
+        // 가장 최근(시작일 기준) 이벤트를 기본 선택. 시작일이 같거나 없으면 id 큰 쪽
+        const latest = [...timeRoomEvents].sort((a: EventInfo, b: EventInfo) => {
+          const sa = a.startAt ?? "";
+          const sb = b.startAt ?? "";
+          if (sa !== sb) return sa < sb ? 1 : -1;
+          return b.id - a.id;
+        })[0];
+        setEventId(latest.id);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "이벤트 로드 실패");
@@ -136,7 +144,7 @@ export default function TimeRoomAdminPanel() {
       setDeliveries(await timeRoomAdminApi.getAwards(eventId, status));
       setError(null);
     } catch (e) {
-      setDeliveries([]);
+      // 일시적 폴링 오류로 목록을 비우지 않는다(이전 목록 유지 + 오류 표시)
       setError(e instanceof Error ? e.message : "수령 목록 로드 실패");
     }
   }, [eventId]);
@@ -187,11 +195,15 @@ export default function TimeRoomAdminPanel() {
   const endedState = isEventEnded(selectedEvent?.endAt);
   const finalizeBlocked = endedState === false;
   const endLabel = selectedEvent?.endAt
-    ? new Date(selectedEvent.endAt).toLocaleString("ko-KR")
+    ? formatKstDateTime(selectedEvent.endAt)
     : null;
 
   const handleFinalize = async () => {
     if (!eventId) return;
+    const ok = window.confirm(
+      `"${selectedEvent?.title ?? `이벤트 #${eventId}`}" 시상을 확정합니다.\n\n현재 점수 기준으로 1·2·3등 시상이 생성되며, 이후 변경하려면 재계산(force)이 필요합니다. 계속하시겠습니까?`
+    );
+    if (!ok) return;
     setBusy(true);
     setError(null);
     try {
@@ -457,7 +469,7 @@ export default function TimeRoomAdminPanel() {
                       </div>
                       {(d.deliveredAt || d.deliveryMemo) && (
                         <div className="text-xs text-gray-400 mt-0.5">
-                          {d.deliveredAt && <>전달완료 {new Date(d.deliveredAt).toLocaleString("ko-KR")}</>}
+                          {d.deliveredAt && <>전달완료 {formatKstDateTime(d.deliveredAt)}</>}
                           {d.deliveryMemo && <span className="ml-2 text-gray-500">메모: {d.deliveryMemo}</span>}
                         </div>
                       )}
@@ -523,7 +535,7 @@ export default function TimeRoomAdminPanel() {
                         {nickWithName(a.userNickname, a.userName)}
                       </td>
                       <td className="border border-gray-300 px-2 py-1 text-xs text-gray-600">
-                        {a.deliveredAt ? new Date(a.deliveredAt).toLocaleString("ko-KR") : "-"}
+                        {a.deliveredAt ? formatKstDateTime(a.deliveredAt) : "-"}
                       </td>
                     </tr>
                   ))}
