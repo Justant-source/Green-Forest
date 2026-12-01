@@ -1,6 +1,7 @@
 package com.vgc.controller;
 
 import com.vgc.util.AppTime;
+import io.swagger.v3.oas.annotations.Operation;
 import com.vgc.dto.request.AdminSnackCatalogItemResponse;
 import com.vgc.dto.request.AdminSnackRequestResponse;
 import com.vgc.dto.request.CatalogSyncStatusResponse;
@@ -73,12 +74,14 @@ public class AdminRequestController {
         this.userRepository = userRepository;
     }
 
+    @Operation(summary = "간식 신청 품목별 대기 묶음 조회")
     @GetMapping("/snacks/grouped")
     public List<SnackGroupedPendingResponse> listGroupedSnacks(Authentication authentication) {
         requireAdmin(authentication);
         return snackRequestService.listGroupedPending();
     }
 
+    @Operation(summary = "간식 신청 처리 이력 조회 (status 필터)")
     @GetMapping("/snacks/history")
     public List<AdminSnackRequestResponse> listSnackHistory(
             @RequestParam(defaultValue = "ALL") String status,
@@ -87,14 +90,18 @@ public class AdminRequestController {
         return snackRequestService.listHistory(status);
     }
 
+    @Operation(summary = "간식 신청 일괄 처리 (구매·거절·대기 복구)",
+            description = "dryRun=true 면 같은 검증과 대상 산정만 수행해 affected 를 돌려주고, 저장·알림·주문 회차 생성은 하지 않는다. 이때 batchId 는 null.")
     @PostMapping("/snacks/bulk")
     public SnackBulkActionResponse bulkSnackAction(
             @RequestBody SnackBulkActionRequest body,
+            @RequestParam(defaultValue = "false") boolean dryRun,
             Authentication authentication) {
         User admin = requireAdmin(authentication);
-        return snackRequestService.bulk(admin, body);
+        return snackRequestService.bulk(admin, body, dryRun);
     }
 
+    @Operation(summary = "간식 신청 메모 저장 (notify 로 알림 여부 선택)")
     @PostMapping("/snacks/{id}/memo")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void saveSnackMemo(
@@ -105,6 +112,7 @@ public class AdminRequestController {
         snackRequestService.saveMemo(id, body.getMemo(), body.getNotify());
     }
 
+    @Operation(summary = "거절된 간식 신청을 대기 또는 구매 완료로 복구")
     @PostMapping("/snacks/{id}/restore")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void restoreSnackRequest(
@@ -115,6 +123,7 @@ public class AdminRequestController {
         snackRequestService.restore(id, body.getTarget(), body.getMemo());
     }
 
+    @Operation(summary = "간식 주문 회차 목록 조회")
     @GetMapping("/snacks/batches")
     public List<SnackOrderBatchResponse> listSnackBatches(
             @RequestParam(defaultValue = "50") int limit,
@@ -123,6 +132,7 @@ public class AdminRequestController {
         return snackRequestService.listBatches(limit);
     }
 
+    @Operation(summary = "간식 주문 회차 정보 수정")
     @PatchMapping("/snacks/batches/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void updateSnackBatch(
@@ -133,6 +143,7 @@ public class AdminRequestController {
         snackRequestService.updateBatch(id, body);
     }
 
+    @Operation(summary = "대기 중인 간식 신청을 주문 회차에 추가")
     @PostMapping("/snacks/batches/{id}/attach")
     public SnackBulkActionResponse attachSnackBatch(
             @PathVariable Long id,
@@ -142,6 +153,7 @@ public class AdminRequestController {
         return snackRequestService.attachToBatch(id, body.getRequestIds());
     }
 
+    @Operation(summary = "간식 신청 내보내기 (CSV 또는 JSON)")
     @GetMapping("/snacks/export")
     public ResponseEntity<?> exportSnackRequests(
             @RequestParam(defaultValue = "PENDING") String status,
@@ -161,6 +173,7 @@ public class AdminRequestController {
         return ResponseEntity.ok().headers(headers).body(snackRequestExportService.exportCsv(normalized));
     }
 
+    @Operation(summary = "품목 기본 주문 수량 변경 (1~50)")
     @PatchMapping("/catalog/{catalogItemId}/default-order-qty")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void updateDefaultOrderQty(
@@ -171,6 +184,7 @@ public class AdminRequestController {
         snackRequestService.updateDefaultOrderQty(catalogItemId, body.getDefaultOrderQty());
     }
 
+    @Operation(summary = "품목의 대기 신청 전체 구매 처리")
     @PostMapping("/snacks/items/{catalogItemId}/purchase")
     public PurchaseCountResponse purchaseSnackItem(
             @PathVariable Long catalogItemId,
@@ -179,12 +193,14 @@ public class AdminRequestController {
         return new PurchaseCountResponse(snackRequestService.purchaseAllPendingForItem(catalogItemId));
     }
 
+    @Operation(summary = "간식 신청 1건 구매 처리")
     @PostMapping("/snacks/{id}/purchase")
     public void purchaseSnackRequest(@PathVariable Long id, Authentication authentication) {
         requireAdmin(authentication);
         snackRequestService.purchaseOne(id);
     }
 
+    @Operation(summary = "구매 완료된 간식 신청을 거절로 변경")
     @PostMapping("/snacks/{id}/reject-purchased")
     public void rejectPurchasedSnackRequest(
             @PathVariable Long id,
@@ -195,6 +211,7 @@ public class AdminRequestController {
         snackRequestService.rejectPurchased(id, reason, body.getNote());
     }
 
+    @Operation(summary = "품목의 대기 신청 전체 거절")
     @PostMapping("/snacks/items/{catalogItemId}/reject")
     public PurchaseCountResponse rejectSnackItem(
             @PathVariable Long catalogItemId,
@@ -206,6 +223,7 @@ public class AdminRequestController {
                 snackRequestService.rejectAllPendingForItem(catalogItemId, reason, body.getNote()));
     }
 
+    @Operation(summary = "간식 신청 1건 거절")
     @PostMapping("/snacks/{id}/reject")
     public void rejectSnackRequest(
             @PathVariable Long id,
@@ -216,6 +234,7 @@ public class AdminRequestController {
         snackRequestService.rejectOne(id, reason, body.getNote());
     }
 
+    @Operation(summary = "비품 신청 목록 조회 (status 생략 시 대기)")
     @GetMapping("/supplies")
     public List<SupplyAdminResponse> listSupplies(
             @RequestParam(required = false) String status,
@@ -226,6 +245,7 @@ public class AdminRequestController {
                 .collect(Collectors.toList());
     }
 
+    @Operation(summary = "비품 신청 처리 이력 조회")
     @GetMapping("/supplies/history")
     public List<SupplyAdminResponse> listSupplyHistory(Authentication authentication) {
         requireAdmin(authentication);
@@ -234,12 +254,14 @@ public class AdminRequestController {
                 .collect(Collectors.toList());
     }
 
+    @Operation(summary = "비품 신청 구매 처리")
     @PostMapping("/supplies/{id}/purchase")
     public void purchaseSupplyRequest(@PathVariable Long id, Authentication authentication) {
         requireAdmin(authentication);
         supplyRequestService.purchase(id);
     }
 
+    @Operation(summary = "비품 신청 거절")
     @PostMapping("/supplies/{id}/reject")
     public void rejectSupplyRequest(
             @PathVariable Long id,
@@ -250,12 +272,14 @@ public class AdminRequestController {
         supplyRequestService.reject(id, reason, body.getNote());
     }
 
+    @Operation(summary = "간식 카탈로그 분류 목록 조회")
     @GetMapping("/catalog/categories")
     public List<SnackSsgCategoryResponse> listCatalogCategories(Authentication authentication) {
         requireAdmin(authentication);
         return snackRequestService.listCategories();
     }
 
+    @Operation(summary = "간식 카탈로그 관리자 목록 조회 (검색·페이징)")
     @GetMapping("/catalog")
     public Page<AdminSnackCatalogItemResponse> listAdminCatalog(
             @RequestParam(defaultValue = "") String q,
@@ -269,6 +293,7 @@ public class AdminRequestController {
                 q, includeUnavailable, parseCategory(category), catalogPage(page, size));
     }
 
+    @Operation(summary = "품목 사용자 노출 숨김 설정")
     @PatchMapping("/catalog/{id}/visibility")
     public void setCatalogVisibility(
             @PathVariable Long id,
@@ -278,6 +303,7 @@ public class AdminRequestController {
         snackCatalogSyncService.setVisibility(id, body.isHiddenFromUsers());
     }
 
+    @Operation(summary = "분류 단위 사용자 노출 숨김 설정")
     @PatchMapping("/catalog/categories/{category}/visibility")
     public void setCategoryVisibility(
             @PathVariable String category,
@@ -287,6 +313,7 @@ public class AdminRequestController {
         snackCatalogSyncService.setCategoryVisibility(parseCategory(category), body.isHiddenFromUsers());
     }
 
+    @Operation(summary = "간식 카탈로그 SSG 동기화 실행")
     @PostMapping("/catalog/sync")
     public CatalogSyncStatusResponse syncCatalog(Authentication authentication) {
         User admin = requireAdmin(authentication);
@@ -294,6 +321,7 @@ public class AdminRequestController {
         return snackCatalogSyncService.getStatus();
     }
 
+    @Operation(summary = "간식 카탈로그 동기화 상태 조회")
     @GetMapping("/catalog/sync/status")
     public CatalogSyncStatusResponse catalogSyncStatus(Authentication authentication) {
         requireAdmin(authentication);

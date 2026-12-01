@@ -3,6 +3,7 @@ package com.vgc.config;
 import com.vgc.security.JwtAuthenticationFilter;
 import com.vgc.security.BotTokenFilter;
 import com.vgc.security.NotifyTokenFilter;
+import com.vgc.security.AgentKeyFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -29,16 +30,19 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final BotTokenFilter botTokenFilter;
     private final NotifyTokenFilter notifyTokenFilter;
+    private final AgentKeyFilter agentKeyFilter;
 
     @org.springframework.beans.factory.annotation.Value("${app.cors.allowed-origins}")
     private String allowedOrigins;
 
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
                           BotTokenFilter botTokenFilter,
-                          NotifyTokenFilter notifyTokenFilter) {
+                          NotifyTokenFilter notifyTokenFilter,
+                          AgentKeyFilter agentKeyFilter) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.botTokenFilter = botTokenFilter;
         this.notifyTokenFilter = notifyTokenFilter;
+        this.agentKeyFilter = agentKeyFilter;
     }
 
     @Bean
@@ -59,7 +63,10 @@ public class SecurityConfig {
                         // 0-1. Notify polling - NotifyTokenFilter 에서 Bearer 토큰 검증
                         .requestMatchers("/api/notify/**").authenticated()
 
-                        // 0-2. Swagger UI / OpenAPI 스펙 - 공개 (prod 는 nginx 에서 차단)
+                        // 0-2. 에이전트 전용 API 문서 - ROLE_AGENT(X-Agent-Key) 만 허용. permitAll 보다 먼저 와야 한다.
+                        .requestMatchers("/v3/api-docs/agent").hasRole("AGENT")
+
+                        // 0-3. Swagger UI / OpenAPI 스펙 - 공개 (prod 는 nginx 에서 차단)
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
 
                         // 1. 인증 불필요 - 공개 API
@@ -153,7 +160,9 @@ public class SecurityConfig {
                 )
                 .addFilterBefore(botTokenFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(notifyTokenFilter, UsernamePasswordAuthenticationFilter.class)
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                // AgentKeyFilter 는 JWT 필터 뒤에 둔다: 뒤에서 JWT 가 Authentication 을 덮어쓰면 허용 목록이 우회된다.
+                .addFilterAfter(agentKeyFilter, JwtAuthenticationFilter.class);
 
         return http.build();
     }
@@ -189,6 +198,13 @@ public class SecurityConfig {
     @Bean
     public FilterRegistrationBean<NotifyTokenFilter> notifyFilterRegistration(NotifyTokenFilter filter) {
         FilterRegistrationBean<NotifyTokenFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
+    public FilterRegistrationBean<AgentKeyFilter> agentKeyFilterRegistration(AgentKeyFilter filter) {
+        FilterRegistrationBean<AgentKeyFilter> registration = new FilterRegistrationBean<>(filter);
         registration.setEnabled(false);
         return registration;
     }

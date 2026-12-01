@@ -1,6 +1,6 @@
 ---
 title: L1 Context — backend 경계 · 액터 · 외부 의존
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # backend/10-context — 비즈니스 도메인 · 외부 의존성 · 액터
@@ -49,6 +49,13 @@ JWT (`backend/src/main/java/com/vgc/security/JwtUtil.java`). 필터 체인: `bac
 인증 필수 경로:
 - `/api/requests/**` — 카탈로그·신청 조회·관리.
 - `/api/time-room/**` — 모든 엔드포인트 (진입·상태·퀘스트·랭킹).
+
+### AI 에이전트 키 (`X-Agent-Key`)
+
+- `AgentKeyFilter` (`backend/src/main/java/com/vgc/security/AgentKeyFilter.java`): 헤더 `X-Agent-Key` 가 있을 때만 동작한다. `JwtAuthenticationFilter` 뒤에 등록. 유효하면 `ROLE_ADMIN`+`ROLE_AGENT` 를 부여하고 요청 속성 `agentKeyId`/`agentKeyName` 을 심는다. 무효·폐기·만료 401.
+- 허용 목록(`AgentKeyFilter.isAllowed`, 그 외 403): `GET /api/admin/**`(단 `/api/admin/agent-keys` 제외), `/api/admin/requests/**` 전 메서드, `GET /v3/api-docs/agent`. `..`·`//`·`%`·`;`·`\` 포함 경로는 거부.
+- 키는 `agent_api_keys` 에 SHA-256 해시만 저장(평문은 발급 응답에서 1회). 에이전트 계정 `pickle-agent`(role ADMIN, 로그인 불가 비밀번호). 키 발급·조회·폐기는 사람 ADMIN 만(`/api/admin/agent-keys`).
+- `/api/bot/**`, `/api/notify/**` 는 변경 없음.
 
 ---
 

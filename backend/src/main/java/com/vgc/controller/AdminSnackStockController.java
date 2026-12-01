@@ -1,5 +1,6 @@
 package com.vgc.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
 import com.vgc.dto.request.SnackStockCheckRequest;
 import com.vgc.dto.request.SnackStockCheckResponse;
 import com.vgc.entity.User;
@@ -26,6 +27,7 @@ public class AdminSnackStockController {
         this.userRepository = userRepository;
     }
 
+    @Operation(summary = "SSG 판매 상태 수동 확인", description = "catalogItemIds 를 주면 해당 품목만 SSG 에서 확인한다.")
     @PostMapping("/catalog/stock-check")
     public SnackStockCheckResponse checkStock(@RequestBody(required = false) SnackStockCheckRequest body,
                                               Authentication authentication) {

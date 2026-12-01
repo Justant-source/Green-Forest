@@ -55,4 +55,11 @@ public interface SnackRequestRepository extends JpaRepository<SnackRequest, Long
     @Query("select r.orderBatch.id, count(r) from SnackRequest r "
             + "where r.orderBatch.id in :batchIds group by r.orderBatch.id")
     List<Object[]> countByOrderBatchIds(@Param("batchIds") Collection<Long> batchIds);
+
+    /** 에이전트 개요용: 상태별 신청 건수. */
+    long countByStatus(RequestStatus status);
+
+    /** 에이전트 개요용: 상태별 신청에 포함된 서로 다른 품목 수. */
+    @Query("select count(distinct r.catalogItem.id) from SnackRequest r where r.status = :status")
+    long countDistinctCatalogItemIdByStatus(@Param("status") RequestStatus status);
 }

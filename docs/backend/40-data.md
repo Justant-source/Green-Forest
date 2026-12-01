@@ -1,6 +1,6 @@
 ---
 title: L4 Data — MySQL 스키마 · 마이그레이션
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # backend/40-data — MySQL 스키마 · 마이그레이션
@@ -306,3 +306,8 @@ prod 수작업 SQL 파일명: `prod_2026_09_08_requests.sql`, `prod_2026_09_08_s
 - 이전 규약에서 저장된 raw 값: zone 없는 `now()` 는 실제 UTC+9h, KST 변형 값과 관리자 입력(이벤트 기간, 설문 마감, 공지 만료)은 UTC+18h, 서버 `NOW()`/DEFAULT 는 이미 UTC. 출석 `checkin_at`, 지급 `delivered_at`, `winner_drawn_at`, `password_changed_at`, `surveys.closes_at` 는 2026-09-08 경 회귀로 혼재하여 결정 규칙(`created_at` 과의 차, 임계 시각)으로 분기한다. 규칙은 스크립트 주석 참조.
 - 이전 버그(일일 상한·가챠·리더보드·주간 리포트가 00:00 KST 가 아니라 09:00 KST 에 리셋)는 `kst*RangeUtc` 로 해결된다.
 - 실행 순서와 prod 사전 점검은 `docs/shared/70-policy.md` §8.
+
+### AI 에이전트 접근 테이블 (2026-12-02)
+
+- `agent_api_keys`, `admin_audit_log` 신규. 스크립트: `backend/db-migrations/prod_2026_12_02_agent_keys.sql`(에이전트 계정 `pickle-agent` INSERT 포함), `backend/db-migrations/prod_2026_12_02_admin_audit_log.sql`, 각 `_ROLLBACK.sql`. prod 는 `ddl-auto=validate` 이므로 **SQL 먼저 → 백엔드 이미지 나중**.
+- 롤백 시 감사 로그가 있으면 `admin_audit_log` 삭제로 기록이 사라진다.

@@ -1,6 +1,6 @@
 ---
 title: L3 — 엔티티 · enum · 관계
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # backend/30-components/entity-and-enum
@@ -76,3 +76,8 @@ last_updated: 2026-12-01
 | `SnackSsgCategory` | 과자/간식 하위: SNACK, COOKIE, SAND, PIE, BABY, TRADITIONAL, ANJU, CANDY, JELLY, CHOCOLATE, CEREAL, ICE_CREAM |
 
 `NotificationType`에 `REQUEST("요청")` 상수가 있다. `Notification.relatedRequestKind`는 `RequestKind`.
+
+## 2026-12-02 에이전트 접근
+
+- `AgentApiKey` (`backend/src/main/java/com/vgc/entity/AgentApiKey.java`, `agent_api_keys`): name, keyPrefix, keyHash(SHA-256), user, createdAt, lastUsedAt, expiresAt, revokedAt.
+- `AdminAuditLog` (`backend/src/main/java/com/vgc/entity/AdminAuditLog.java`, `admin_audit_log`): actorEmail, actorType(USER|AGENT, 문자열), agentKeyId/Name, method, path, query, status, durationMs, ip.

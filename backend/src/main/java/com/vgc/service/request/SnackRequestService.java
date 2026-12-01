@@ -522,6 +522,15 @@ public class SnackRequestService {
      */
     @Transactional
     public SnackBulkActionResponse bulk(User admin, SnackBulkActionRequest body) {
+        return bulk(admin, body, false);
+    }
+
+    /**
+     * dryRun=true: 같은 검증과 대상 산정을 수행하고 affected 만 채운다. 저장·알림·회차 생성은 하지 않으며 batchId 는 null.
+     * 외부 호출이나 비동기 이벤트가 없어 트랜잭션 롤백에 의존하지 않고 변경 단계를 건너뛴다.
+     */
+    @Transactional
+    public SnackBulkActionResponse bulk(User admin, SnackBulkActionRequest body, boolean dryRun) {
         if (body == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "요청 본문이 필요합니다.");
         }
@@ -596,6 +605,11 @@ public class SnackRequestService {
                 restoredKeys.add(key);
             }
             eligible.add(r);
+        }
+
+        if (dryRun) {
+            response.setAffected(eligible.size());
+            return response;
         }
 
         LocalDateTime now = AppTime.nowUtc();

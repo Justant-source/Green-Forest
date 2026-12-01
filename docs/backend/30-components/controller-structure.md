@@ -1,6 +1,6 @@
 ---
 title: L3 — 컨트롤러 분류 · HTTP 매핑
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # backend/30-components/controller-structure
@@ -233,3 +233,10 @@ Idempotency-Key 범위: 사용자별 스코프.
 
 **물방울.** 잔액 증감은 전부 원자적 UPDATE(`UserRepository.addDrops`/`deductDrops`/`adjustDropsClamped`). 뽑기·선물은 잔액 부족 시 400. `User` 는 `@DynamicUpdate`.
 
+## 2026-12-02 AI 에이전트 접근
+
+- `AgentKeyAdminController` `/api/admin/agent-keys`: POST(발급, 평문 키 1회 반환)·GET(목록)·DELETE `/{id}`(폐기). 에이전트 키로는 403.
+- `AdminAuditController` `GET /api/admin/audit-logs?actorType=&actor=&from=&to=&page=&size=`: 감사 로그 조회(size 최대 200). 기록은 `AdminAuditInterceptor`(`/api/admin/**` 쓰기 요청 + 에이전트의 모든 요청, 본문 미저장).
+- `AdminAgentOverviewController`: `GET /api/admin/agent/overview`(대기 건수·마지막 동기화·카탈로그 수·진행 이벤트), `GET /api/admin/time-room/{eventId}/participation`(퀘스트별 참여자 수·활동 0 사용자).
+- `POST /api/admin/requests/snacks/bulk?dryRun=true`: 검증만 하고 저장·알림 없이 `affected` 를 돌려준다(`batchId` null).
+- OpenAPI 그룹 `agent`: `GET /v3/api-docs/agent`(`AgentKey` 인증 필요). prod nginx 는 이 경로만 연다(`nginx/nginx.prod.conf`). Swagger UI 는 닫힘.

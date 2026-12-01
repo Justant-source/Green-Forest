@@ -35,4 +35,13 @@ public interface TimeRoomAttemptRepository extends JpaRepository<TimeRoomAttempt
     List<TimeRoomAttempt> findSubmittedForAudit(@Param("eventId") Long eventId,
                                                 @Param("questKey") String questKey,
                                                 Pageable pageable);
+
+    /** 에이전트 참여 현황용: 이벤트에 시도 기록이 한 번이라도 있는 사용자 id (미제출 포함). */
+    @Query("SELECT DISTINCT a.user.id FROM TimeRoomAttempt a WHERE a.eventId = :eventId")
+    List<Long> findDistinctUserIdsByEventId(@Param("eventId") Long eventId);
+
+    /** 에이전트 참여 현황용: 퀘스트별 시도 기록이 있는 서로 다른 사용자 수. [questKey, count] */
+    @Query("SELECT a.questKey, COUNT(DISTINCT a.user.id) FROM TimeRoomAttempt a "
+            + "WHERE a.eventId = :eventId GROUP BY a.questKey")
+    List<Object[]> countDistinctUsersByQuestKey(@Param("eventId") Long eventId);
 }

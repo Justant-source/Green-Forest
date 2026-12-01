@@ -12,4 +12,7 @@ public interface CatalogSyncRunRepository extends JpaRepository<CatalogSyncRun, 
     Optional<CatalogSyncRun> findFirstByStatusOrderByFinishedAtDesc(CatalogSyncStatus status);
 
     boolean existsByStatus(CatalogSyncStatus status);
+
+    /** 에이전트 개요용: 상태와 무관한 가장 최근 동기화 실행. */
+    Optional<CatalogSyncRun> findFirstByOrderByStartedAtDesc();
 }

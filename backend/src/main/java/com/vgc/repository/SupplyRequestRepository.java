@@ -20,4 +20,7 @@ public interface SupplyRequestRepository extends JpaRepository<SupplyRequest, Lo
             + "where r.status in (com.vgc.entity.RequestStatus.PURCHASED, com.vgc.entity.RequestStatus.REJECTED) "
             + "order by coalesce(r.purchasedAt, r.rejectedAt, r.updatedAt) desc")
     List<SupplyRequest> findProcessedWithUser();
+
+    /** 에이전트 개요용: 상태별 비품 신청 건수. */
+    long countByStatus(RequestStatus status);
 }

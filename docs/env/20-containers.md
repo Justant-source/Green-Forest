@@ -1,6 +1,6 @@
 ---
 title: L2 Containers — Compose 토폴로지
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # env/20-containers — Docker Compose · 포트 · 볼륨
@@ -45,6 +45,8 @@ flowchart TB
 | nginx | `greenforest-nginx-dev` | `greenforest-nginx-prod` |
 
 nginx 프록시: dev `http://backend:8080`, prod `http://backend:9090` (`nginx/nginx.dev.conf`, `nginx/nginx.prod.conf`).
+
+prod nginx 는 `/v3/api-docs/agent` 한 경로만 backend 로 프록시한다(에이전트 OpenAPI 스펙). `/swagger-ui`·`/v3/api-docs` 는 닫혀 있다 (`nginx/nginx.prod.conf`).
 
 backend/frontend는 **호스트에 포트를 열지 않는다.** 외부는 nginx만.
 
