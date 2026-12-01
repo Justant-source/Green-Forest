@@ -38,6 +38,28 @@ class SsgSnackCatalogParserTest {
     }
 
     @Test
+    void API_목록의_품절과_판매중지를_읽는다() {
+        String json = "{\"data\":{\"dataList\":["
+                + "{\"item\":{\"itemId\":\"1\",\"itemNm\":\"판매중\",\"priceInfo\":{\"a\":1},"
+                + "\"soldOutYn\":\"N\",\"stoppedSellingYn\":\"N\"}},"
+                + "{\"item\":{\"itemId\":\"2\",\"itemNm\":\"일시품절\",\"priceInfo\":{\"a\":1},"
+                + "\"soldOutYn\":\"Y\",\"stoppedSellingYn\":\"N\"}},"
+                + "{\"item\":{\"itemId\":\"3\",\"itemNm\":\"판매중지\","
+                + "\"soldOutYn\":\"N\",\"stoppedSellingYn\":\"Y\"}}]}}";
+        List<SsgParsedItem> items = parser.parse(json);
+        assertThat(items).extracting(SsgParsedItem::getSoldOut).containsExactly(false, true, true);
+    }
+
+    @Test
+    void HTML_목록은_soldOutMessage로_품절을_읽고_필드가_없으면_null() {
+        String html = "{\"itemId\":\"1\",\"itemName\":\"판매중\",\"festa\":{\"code\":null},\"soldOutMessage\":\"\"}"
+                + "{\"itemId\":\"2\",\"itemName\":\"품절\",\"soldOutMessage\":\"품절\"}"
+                + "{\"itemId\":\"3\",\"itemName\":\"모름\"}";
+        List<SsgParsedItem> items = parser.parse(html);
+        assertThat(items).extracting(SsgParsedItem::getSoldOut).containsExactly(false, true, null);
+    }
+
+    @Test
     void 빈_html은_빈_리스트() {
         assertThat(parser.parse("")).isEmpty();
         assertThat(parser.parse("   ")).isEmpty();

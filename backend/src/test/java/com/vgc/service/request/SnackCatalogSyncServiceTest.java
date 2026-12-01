@@ -178,6 +178,39 @@ class SnackCatalogSyncServiceTest {
         verify(syncRunRepository, never()).save(any());
     }
 
+    @Test
+    void 목록의_품절_상태를_저장하고_바뀐_시각을_남긴다() {
+        stubSyncStart();
+        SnackCatalogItem existing = new SnackCatalogItem();
+        existing.setSsgItemId("100001");
+        existing.setCategory(SnackSsgCategory.SNACK);
+        existing.setName("새우깡");
+        existing.setStockStatus(com.vgc.entity.SnackStockStatus.IN_STOCK);
+        SsgParsedItem soldOut = new SsgParsedItem("100001", "새우깡",
+                "https://www.ssg.com/item/itemView.ssg?itemId=100001", null);
+        soldOut.setSoldOut(true);
+        SsgParsedItem unknown = new SsgParsedItem("100002", "꼬깔콘",
+                "https://www.ssg.com/item/itemView.ssg?itemId=100002", null);
+        when(client.fetchAllPages()).thenReturn(List.of(soldOut, unknown));
+        when(catalogItemRepository.findBySsgItemIdAndCategory("100001", SnackSsgCategory.SNACK))
+                .thenReturn(Optional.of(existing));
+        when(catalogItemRepository.findBySsgItemIdAndCategory("100002", SnackSsgCategory.SNACK))
+                .thenReturn(Optional.empty());
+        when(catalogItemRepository.findByCategory(SnackSsgCategory.SNACK)).thenReturn(List.of(existing));
+        ArgumentCaptor<SnackCatalogItem> saved = ArgumentCaptor.forClass(SnackCatalogItem.class);
+        when(catalogItemRepository.save(saved.capture())).thenAnswer(inv -> inv.getArgument(0));
+
+        sut.sync(admin);
+
+        assertThat(existing.getStockStatus()).isEqualTo(com.vgc.entity.SnackStockStatus.SOLD_OUT);
+        assertThat(existing.getStockChangedAt()).isNotNull();
+        assertThat(existing.getStockCheckedAt()).isEqualTo(existing.getStockChangedAt());
+        SnackCatalogItem created = saved.getAllValues().stream()
+                .filter(i -> "100002".equals(i.getSsgItemId())).findFirst().orElseThrow();
+        assertThat(created.getStockStatus()).isEqualTo(com.vgc.entity.SnackStockStatus.UNKNOWN);
+        assertThat(created.getStockCheckedAt()).isNull();
+    }
+
     private void stubSyncStart() {
         when(syncRunRepository.existsByStatus(CatalogSyncStatus.RUNNING)).thenReturn(false);
         when(syncRunRepository.save(any(CatalogSyncRun.class))).thenAnswer(inv -> inv.getArgument(0));

@@ -166,6 +166,9 @@ public class SnackRequestService {
         if (item.isHiddenFromUsers()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "숨김 처리된 상품입니다.");
         }
+        if (item.getStockStatus() == SnackStockStatus.SOLD_OUT) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "SSG에서 품절된 상품입니다.");
+        }
 
         SnackRequest request = new SnackRequest();
         request.setUser(user);
@@ -1077,7 +1080,8 @@ public class SnackRequestService {
         int pendingQty = pendingByItem.getOrDefault(item.getId(), 0);
         int myPendingQty = mine == null ? 0 : mine.getQuantity();
         Long myRequestId = mine == null ? null : mine.getId();
-        boolean canRequest = item.isAvailable() && !item.isHiddenFromUsers() && myPendingQty == 0;
+        boolean canRequest = item.isAvailable() && !item.isHiddenFromUsers()
+                && item.getStockStatus() != SnackStockStatus.SOLD_OUT && myPendingQty == 0;
 
         SnackCatalogCardResponse response = new SnackCatalogCardResponse();
         response.setId(item.getId());

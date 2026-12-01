@@ -3,6 +3,7 @@ package com.vgc.service.request;
 import com.vgc.entity.RequestStatus;
 import com.vgc.entity.SnackCatalogItem;
 import com.vgc.entity.SnackRequest;
+import com.vgc.entity.SnackStockStatus;
 import com.vgc.entity.User;
 import com.vgc.repository.SnackCatalogItemRepository;
 import com.vgc.repository.SnackRequestRepository;
@@ -60,6 +61,17 @@ class SnackRequestServiceTest {
             .thenReturn(Optional.empty());
         assertThatThrownBy(() -> sut.create(user, 10L, 1))
             .isInstanceOf(ResponseStatusException.class);
+    }
+
+    @Test
+    void SSG_품절_상품_신규신청_거부() {
+        visible.setStockStatus(SnackStockStatus.SOLD_OUT);
+        when(catalogRepo.findById(10L)).thenReturn(Optional.of(visible));
+        when(requestRepo.findByUserIdAndCatalogItemIdAndStatus(2L, 10L, RequestStatus.PENDING))
+            .thenReturn(Optional.empty());
+        assertThatThrownBy(() -> sut.create(user, 10L, 1))
+            .isInstanceOf(ResponseStatusException.class)
+            .hasMessageContaining("품절");
     }
 
     @Test

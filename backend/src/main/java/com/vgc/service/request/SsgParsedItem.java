@@ -8,6 +8,8 @@ public class SsgParsedItem {
     private String ssgUrl;
     private String imageUrl;
     private SnackSsgCategory category = SnackSsgCategory.SNACK;
+    /** SSG 목록 기준 품절·판매중지 여부. 목록에 판매 상태 필드가 없으면 null(모름). */
+    private Boolean soldOut;
 
     public SsgParsedItem() {
     }
@@ -63,5 +65,13 @@ public class SsgParsedItem {
 
     public void setCategory(SnackSsgCategory category) {
         this.category = category == null ? SnackSsgCategory.SNACK : category;
+    }
+
+    public Boolean getSoldOut() {
+        return soldOut;
+    }
+
+    public void setSoldOut(Boolean soldOut) {
+        this.soldOut = soldOut;
     }
 }

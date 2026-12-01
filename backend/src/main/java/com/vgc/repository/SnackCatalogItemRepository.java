@@ -22,10 +22,12 @@ public interface SnackCatalogItemRepository extends JpaRepository<SnackCatalogIt
     List<Long> findIdsMissingImage();
 
     @Query("select distinct i.category from SnackCatalogItem i "
-            + "where i.available = true and i.hiddenFromUsers = false")
+            + "where i.available = true and i.hiddenFromUsers = false "
+            + "and i.stockStatus <> com.vgc.entity.SnackStockStatus.SOLD_OUT")
     List<SnackSsgCategory> findVisibleCategories();
 
     @Query("select i from SnackCatalogItem i where i.available = true and i.hiddenFromUsers = false "
+            + "and i.stockStatus <> com.vgc.entity.SnackStockStatus.SOLD_OUT "
             + "and (:category is null or i.category = :category) "
             + "and (:q = '' or lower(i.name) like lower(concat('%', :q, '%')))")
     Page<SnackCatalogItem> findVisibleCatalog(@Param("q") String q,
@@ -35,6 +37,8 @@ public interface SnackCatalogItemRepository extends JpaRepository<SnackCatalogIt
     @Query("select i from SnackCatalogItem i where "
             + "exists (select r from SnackRequest r where r.catalogItem = i "
             + "and r.status = com.vgc.entity.RequestStatus.PENDING) "
+            + "and i.available = true and i.hiddenFromUsers = false "
+            + "and i.stockStatus <> com.vgc.entity.SnackStockStatus.SOLD_OUT "
             + "and (:category is null or i.category = :category) "
             + "and (:q = '' or lower(i.name) like lower(concat('%', :q, '%')))")
     Page<SnackCatalogItem> findRequestedCatalog(@Param("q") String q,

@@ -19,19 +19,32 @@ public class SsgSnackCatalogParser {
     private static final Pattern ITEM_IMG_URL = stringField("itemImgUrl");
     private static final Pattern IMG_URL = stringField("imgUrl");
     private static final Pattern ITEM_IMG = stringField("itemImg");
+    /** frontapi 목록: soldOutYn=Y(일시품절), stoppedSellingYn=Y(판매중지). */
+    private static final Pattern SOLD_OUT_YN = stringField("soldOutYn");
+    private static final Pattern STOPPED_SELLING_YN = stringField("stoppedSellingYn");
+    /** m.ssg.com 테마 HTML: soldOutMessage 가 비어 있지 않으면 품절. */
+    private static final Pattern SOLD_OUT_MESSAGE = stringField("soldOutMessage");
 
     public List<SsgParsedItem> parse(String html) {
         if (html == null || html.isBlank()) {
             return List.of();
         }
         Map<String, SsgParsedItem> byId = new LinkedHashMap<>();
+        List<int[]> idSpans = new ArrayList<>();
+        List<String> idValues = new ArrayList<>();
         Matcher idMatcher = ITEM_ID.matcher(html);
         while (idMatcher.find()) {
-            String itemId = idMatcher.group(1);
+            idSpans.add(new int[]{idMatcher.start(), idMatcher.end()});
+            idValues.add(idMatcher.group(1));
+        }
+        for (int n = 0; n < idSpans.size(); n++) {
+            String itemId = idValues.get(n);
             if (byId.containsKey(itemId)) {
                 continue;
             }
-            String object = objectAround(html, idMatcher.start(), idMatcher.end());
+            int idStart = idSpans.get(n)[0];
+            int idEnd = idSpans.get(n)[1];
+            String object = objectAround(html, idStart, idEnd);
             String name = firstNonBlank(firstField(ITEM_NM, object), firstField(ITEM_NAME, object));
             if (name == null || name.isBlank()) {
                 continue;
@@ -41,9 +54,32 @@ public class SsgSnackCatalogParser {
                     firstField(IMG_URL, object),
                     firstField(ITEM_IMG, object));
             String ssgUrl = itemViewUrl(itemId);
-            byId.put(itemId, new SsgParsedItem(itemId, name, ssgUrl, absolutizeNullable(image)));
+            SsgParsedItem parsed = new SsgParsedItem(itemId, name, ssgUrl, absolutizeNullable(image));
+            // 판매 상태 필드는 중첩 객체 뒤에 있어 objectAround 범위 밖일 수 있다. 다음 다른 상품의 itemId 까지 본다.
+            int regionEnd = html.length();
+            for (int k = n + 1; k < idSpans.size(); k++) {
+                if (!idValues.get(k).equals(itemId)) {
+                    regionEnd = idSpans.get(k)[0];
+                    break;
+                }
+            }
+            parsed.setSoldOut(soldOut(html.substring(idStart, regionEnd)));
+            byId.put(itemId, parsed);
         }
         return new ArrayList<>(byId.values());
+    }
+
+    static Boolean soldOut(String region) {
+        String soldOutYn = firstField(SOLD_OUT_YN, region);
+        String stoppedYn = firstField(STOPPED_SELLING_YN, region);
+        if (soldOutYn != null || stoppedYn != null) {
+            return "Y".equalsIgnoreCase(soldOutYn) || "Y".equalsIgnoreCase(stoppedYn);
+        }
+        String message = firstField(SOLD_OUT_MESSAGE, region);
+        if (message != null) {
+            return !message.isBlank();
+        }
+        return null;
     }
 
     private static Pattern stringField(String key) {

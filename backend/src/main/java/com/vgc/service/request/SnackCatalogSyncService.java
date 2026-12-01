@@ -5,6 +5,7 @@ import com.vgc.entity.CatalogSyncRun;
 import com.vgc.entity.CatalogSyncStatus;
 import com.vgc.entity.SnackCatalogItem;
 import com.vgc.entity.SnackSsgCategory;
+import com.vgc.entity.SnackStockStatus;
 import com.vgc.entity.User;
 import com.vgc.repository.CatalogSyncRunRepository;
 import com.vgc.repository.SnackCatalogItemRepository;
@@ -164,6 +165,14 @@ public class SnackCatalogSyncService {
             item.setHiddenFromUsers(SnackHideRules.matches(parsed.getName()));
         }
         // 이미지는 갱신 요청 밖에서 받는다(SnackCatalogImageFiller). 여기서는 SSG 원본 주소만 갱신한다.
+        if (parsed.getSoldOut() != null) {
+            SnackStockStatus judged = parsed.getSoldOut() ? SnackStockStatus.SOLD_OUT : SnackStockStatus.IN_STOCK;
+            if (item.getStockStatus() != judged) {
+                item.setStockStatus(judged);
+                item.setStockChangedAt(seenAt);
+            }
+            item.setStockCheckedAt(seenAt);
+        }
         catalogItemRepository.save(item);
     }
 
