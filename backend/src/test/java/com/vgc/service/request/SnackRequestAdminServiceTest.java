@@ -75,7 +75,7 @@ class SnackRequestAdminServiceTest {
     }
 
     @Test
-    void POLICY_거절은_note를_저장하지_않음() {
+    void POLICY_거절도_note를_저장함() {
         SnackRequest pending = pendingRequest(1L, user, 1);
         when(requestRepo.findById(1L)).thenReturn(Optional.of(pending));
         when(requestRepo.save(any(SnackRequest.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -84,7 +84,7 @@ class SnackRequestAdminServiceTest {
 
         ArgumentCaptor<SnackRequest> captor = ArgumentCaptor.forClass(SnackRequest.class);
         verify(requestRepo).save(captor.capture());
-        assertThat(captor.getValue().getRejectNote()).isNull();
+        assertThat(captor.getValue().getRejectNote()).isEqualTo("관리자 메모");
         assertThat(captor.getValue().getRejectReason()).isEqualTo(RequestRejectReason.POLICY);
         assertThat(captor.getValue().getStatus()).isEqualTo(RequestStatus.REJECTED);
     }

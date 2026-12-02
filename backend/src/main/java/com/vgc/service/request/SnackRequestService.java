@@ -445,7 +445,15 @@ public class SnackRequestService {
             }
             return trimmed;
         }
-        return null;
+        // OTHER 외 사유(재고부족 등)도 선택 메모를 저장한다. 비어 있으면 null.
+        String trimmed = note == null ? "" : note.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (trimmed.length() > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "거절 메모는 100자 이내로 입력해 주세요.");
+        }
+        return trimmed;
     }
 
     private void markPurchased(SnackRequest request, LocalDateTime now) {
@@ -474,7 +482,7 @@ public class SnackRequestService {
         String label = reason != null ? reason.getLabel() : "";
         StringBuilder body = new StringBuilder();
         body.append(name).append(" · ").append(label);
-        if (reason == RequestRejectReason.OTHER && request.getRejectNote() != null) {
+        if (request.getRejectNote() != null && !request.getRejectNote().isBlank()) {
             body.append(" · ").append(request.getRejectNote());
         }
         notificationService.createNotification(
